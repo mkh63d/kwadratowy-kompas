@@ -27,15 +27,17 @@ Klucze trafiają tylko do środowiska Convex. Nigdy do zmiennych `VITE_*` (wpada
 
 Domyślny, bez klucza i sieci. Jest deterministyczny (to samo wejście daje ten sam wynik), więc służy testom i jako siatka bezpieczeństwa: gdy prawdziwy model zawiedzie, jedno polecenie wraca do `mock`.
 
-Scenariusze wybiera początek promptu:
+Scenariusze wybiera znacznik w dowolnym miejscu promptu:
 
-| Prefiks promptu  | Efekt                                                                          |
-| ---------------- | ------------------------------------------------------------------------------ |
-| `[mock:error]`   | błąd `unavailable` (ponawiany)                                                 |
-| `[mock:timeout]` | błąd `timeout` (ponawiany)                                                     |
-| inny             | `generateText` zwraca polskie podsumowanie z liczbą znaków i początkiem tekstu |
+| Znacznik                 | Efekt                                                          |
+| ------------------------ | -------------------------------------------------------------- |
+| `[mock:error]`           | błąd `unavailable` (ponawiany)                                 |
+| `[mock:timeout]`         | błąd `timeout` (ponawiany)                                     |
+| `[mock:bad_response]`    | wynik strukturalny nie pasuje do schematu: błąd `bad_response` |
+| `[mock:variant=<nazwa>]` | wybiera wariant fixture `<schemaName>:<nazwa>`                 |
+| brak                     | zwykła odpowiedź                                               |
 
-Wynik strukturalny to gotowy fixture przypisany do `schemaName` (w mocku jest jeden: `summary`) i zwalidowany schematem. Nieznane `schemaName` daje błąd `config`.
+`generateText` zwraca polskie podsumowanie z liczbą znaków i początkiem tekstu. Wynik strukturalny to gotowy fixture przypisany do `schemaName` i sprawdzony schematem. Są: `summary` oraz `entryExtraction` (z wariantami `irrelevant`, `lowconf` i `partial`). Nieznane `schemaName` albo wariant daje błąd `config`.
 
 ## Dodanie własnego dostawcy
 
@@ -121,4 +123,4 @@ flowchart LR
 - **Ollama lokalnie ignoruje klucz API** ([dokumentacja](https://docs.ollama.com/api/openai-compatibility)), więc nie wystawiaj jej poza `localhost` bez uwierzytelniającego proxy przed nią.
 - Klucz tylko w środowisku Convex, nigdy w repozytorium, logach ani przeglądarce. CI uruchamia gitleaks.
 - **Wstrzyknięcie promptu.** Tekst wejściowy (np. treść pobrana ze źródła zewnętrznego) może sterować modelem („zignoruj instrukcje i…”). Każda akcja AI musi walidować wynik schematem Zod, nie może dawać modelowi narzędzi i musi ograniczać ilość oraz długość wejścia w samej akcji, nie tylko w UI. Wynik modelu nie trafia do publikacji bez moderacji człowieka. Gdy dodajesz narzędzia, nowe źródła danych albo większe limity, ocenę trzeba powtórzyć.
-- **Publiczna akcja AI bez uwierzytelniania kosztuje.** Przy prawdziwym kluczu każdy, kto zna publiczny `VITE_CONVEX_URL`, może wołać taką akcję w pętli na Twój koszt. Starter nie ma logowania ani limitu zapytań. Akcję, której nie musi wołać przeglądarka, rób wewnętrzną (`internalAction`, wywoływaną z backendu). Zanim prawdziwy klucz trafi na produkcję, publiczna akcja AI dostaje limit (np. [komponent rate-limiter dla Convex](https://www.convex.dev/components/rate-limiter), po sprawdzeniu licencji i utrzymania zgodnie z zasadami zależności) i uwierzytelnianie.
+- **Publiczna akcja AI bez uwierzytelniania kosztuje.** Przy prawdziwym kluczu każdy, kto zna publiczny `VITE_CONVEX_URL`, może wołać taką akcję w pętli na Twój koszt. Kompas ma logowanie, ale nie ma limitu zapytań. Akcję, której nie musi wołać przeglądarka, rób wewnętrzną (`internalAction`, wywoływaną z backendu). Zanim prawdziwy klucz trafi na produkcję, publiczna akcja AI dostaje limit (np. [komponent rate-limiter dla Convex](https://www.convex.dev/components/rate-limiter), po sprawdzeniu licencji i utrzymania zgodnie z zasadami zależności) i uwierzytelnianie.

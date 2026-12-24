@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 Rules for AI agents (and humans) working in this repo. The design lives in
-[specs/starter-architecture.md](specs/starter-architecture.md); user-facing docs (Polish) are in `docs/`
+[specs/starter-architecture.md](specs/starter-architecture.md) (tooling) and
+[specs/foundation.md](specs/foundation.md) (data model and shared contracts); user-facing docs (Polish) are in `docs/`
 and the README. This file does not repeat them, it says what you must do and never do.
 
 ## Docs
@@ -128,5 +129,6 @@ small fixes.
 
 - No secrets in the repo, logs or frontend bundle; only `VITE_*` reaches the browser, so no secret gets that prefix.
 - Never read or print `.env.local` or other `.env.*` files except `.env.example` and `.env.e2e`.
-- There is no authentication in the starter: add it before storing anything real.
+- Login and roles exist (`specs/foundation.md` §9). Keep registration closed to the public until e-mail
+  sending is rate limited.
 - CI runs gitleaks; do not commit anything that resembles a key.

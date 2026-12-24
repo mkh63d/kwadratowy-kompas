@@ -1,10 +1,11 @@
 # Starter architecture
 
-Status: implemented, synced with the code · Date: 2026-11-17
+Status: implemented (starter) · Date: 2026-11-17. Kompas has since added what
+[foundation.md](foundation.md) describes, including authentication, which §1 lists as out of scope;
+where the two differ, `foundation.md` wins.
 
 This document fixes the architecture of the HackNation engineering starter: a reusable repository
-that a small team clones at the start of a 24-hour hackathon. It is the source of truth for
-`specs/implementation-plan.md`. Every external fact is cited; the citation list is at the end
+that a small team clones at the start of a 24-hour hackathon. Every external fact is cited; the citation list is at the end
 (`[S1]`, `[S2]`, …). Versions were read from the npm registry on 2026-11-15.
 
 ## 1. Scope
@@ -290,7 +291,8 @@ normalization** (to `TextResult`), **error handling** (`AIProviderError`), **usa
 ### 6.3 Providers
 
 - **mock** (default; `AI_PROVIDER=mock` or unset). Deterministic: same input → same output.
-  Scenarios selected by a prompt prefix so tests and demos can force them: `[mock:error]` →
+  Scenarios selected by a marker anywhere in the prompt so tests and demos can force them
+  (full list in [foundation.md](foundation.md) §10.6): `[mock:error]` →
   `unavailable`, `[mock:timeout]` → `timeout`, otherwise a canned Polish summary derived from the
   input length/first words. Structured output returns a fixture registered per `schemaName`,
   validated by the given schema; unknown `schemaName` → `config` error.
@@ -379,6 +381,11 @@ Never open a model port to the internet to make an integration work.
 | Convex env                            | `AI_BASE_URL`, `AI_MODEL`                                                           | no                    | Required when provider is `openai-compatible`.                                                                     |
 | Convex env                            | `AI_API_KEY`                                                                        | **yes**               | Bearer token for the endpoint/gateway.                                                                             |
 | Convex env                            | `AI_TIMEOUT_MS` (20000), `AI_MAX_RETRIES` (1), `AI_STRUCTURED_MODE` (`json_schema`) | no                    | Defaults in brackets.                                                                                              |
+| Convex env                            | `EMAIL_PROVIDER`                                                                    | no                    | `log` (default, prints codes to the Convex logs) \| `resend`; `resend` on production.                              |
+| Convex env                            | `EMAIL_FROM`                                                                        | no                    | Sender address, required for `resend`.                                                                             |
+| Convex env                            | `EMAIL_API_KEY`                                                                     | **yes**               | Required for `resend`.                                                                                             |
+| Convex env                            | `SITE_URL`                                                                          | no                    | Frontend URL without a trailing slash, required by Convex Auth.                                                    |
+| Convex env                            | `JWT_PRIVATE_KEY`, `JWKS`                                                           | key **yes**           | Sign and verify login tokens.                                                                                      |
 | GitHub secrets                        | `CONVEX_DEPLOY_KEY`                                                                 | **yes**               | Production deploy key [S5].                                                                                        |
 | GitHub secrets                        | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`                                | token yes             | Vercel CLI deploy [S18].                                                                                           |
 | GitHub secrets                        | `SENTRY_AUTH_TOKEN`                                                                 | **yes**               | Optional, source map upload.                                                                                       |

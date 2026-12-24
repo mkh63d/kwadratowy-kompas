@@ -1,6 +1,6 @@
 # Architektura
 
-Ten dokument pokazuje, z czego składa się Kwadratowy Kompas, którędy płyną dane i jak dodać własną funkcję tak, żeby nie wchodzić w drogę reszcie zespołu. Architekturę przejęliśmy z szablonu; jej pełny projekt i źródła są w [specs/starter-architecture.md](../specs/starter-architecture.md).
+Ten dokument pokazuje, z czego składa się Kwadratowy Kompas, którędy płyną dane i jak dodać własną funkcję tak, żeby nie wchodzić w drogę reszcie zespołu. Architekturę przejęliśmy z szablonu; jej projekt i źródła są w [specs/starter-architecture.md](../specs/starter-architecture.md). Model danych i wspólne kontrakty Kompasu opisuje [specs/foundation.md](../specs/foundation.md).
 
 ## Elementy
 
@@ -32,6 +32,40 @@ flowchart LR
 - Mutacje (`mutations.ts`) zapisują dane i walidują wejście. Stałe wspólne dla backendu i UI (np. limit długości pola) trzymaj w osobnym pliku funkcji, który nie importuje niczego serwerowego.
 - Akcje (`actions.ts`) mogą wołać `fetch`, więc tylko one rozmawiają z modelem. Akcja czyta dane przez `ctx.runQuery(api.<nazwa>.queries.<funkcja>)`, buduje prompt i prosi dostawcę o ustrukturyzowaną odpowiedź zwalidowaną schematem Zod. Frontend nigdy nie widzi klucza ani nie łączy się z modelem.
 - Konfiguracja AI pochodzi ze zmiennych środowiska wdrożenia Convex (`npx convex env set ...`), nie z `.env.local`.
+
+## Funkcje i ich backend
+
+| Katalog w `convex/` | Co robi                                    | Stan                    |
+| ------------------- | ------------------------------------------ | ----------------------- |
+| `accounts`          | konta, role (`user`, `moderator`, `admin`) | działa (bez ekranów)    |
+| `switches`          | przełączniki kroków przepływu              | działa (bez ekranów)    |
+| `sources`           | źródła i tokeny `/ingest`                  | działa                  |
+| `health`            | `ping` dla banera o braku połączenia       | działa                  |
+| `entries`           | wpisy i publiczne zapytania                | zapytania i crony puste |
+| `ingest`            | przyjmowanie wpisów                        | `/ingest` odpowiada 501 |
+| `extraction`        | analiza AI                                 | pusta akcja             |
+| `discord`           | kolejka i wysyłka                          | wysyłka pusta           |
+
+Katalog `api/` to funkcje Vercel (MCP, podgląd linków, RSS, iCal, sitemap); na razie odpowiadają 501. Z `convex/` wolno w nich importować jako wartość tylko `_generated/api.js`, resztę przez `import type`. Importy względne mają rozszerzenie `.js`, a testy leżą w `api/_tests/`.
+
+## Reguła wrapperów
+
+Publiczne funkcje Convex powstają tylko przez wrappery z `convex/lib/functions.ts`: `publicQuery`, `userQuery`, `userMutation`, `moderatorQuery`, `moderatorMutation`, `adminQuery`, `adminMutation`. Wrapper sprawdza rolę, zanim ruszy Twój kod. Surowe `query`, `mutation` i `action` odrzuca ESLint oraz test `convex/lib/wrapperCoverage.test.ts`. Funkcje wewnętrzne (`internal*`) buduje się normalnie.
+
+## Wspólne helpery
+
+Nie zmieniaj tych danych „na skróty” przez `ctx.db`, bo helpery pilnują przy okazji reszty (Discord, wyszukiwarka, historia):
+
+- status wpisu: tylko `convex/lib/entries.ts` (`insertEntry`, `publishEntry`, `archiveEntry`, …),
+- stan surowej wiadomości: tylko `transitionRawItem` (`convex/lib/rawItems.ts`),
+- wysyłka na Discorda: tylko `enqueueDiscord` (`convex/lib/discordOutbox.ts`),
+- publiczna postać wpisu: tylko `toPublicEntry` (`convex/lib/publicEntry.ts`),
+- przełączniki: `isEnabled` i `setSwitch` (`convex/lib/switches.ts`),
+- role: `changeRole` (`convex/lib/roles.ts`).
+
+## Ograniczenie: dane osobowe
+
+**Serwer nie usuwa danych osobowych** z przyjmowanych treści (decyzja D25). Worker WhatsApp sam usuwa nazwy i numery nadawców przed wysłaniem. Tekst z formularza i ze scraperów, razem z nazwiskami, e-mailami i telefonami, które zawiera, trafia bez zmian do bazy i do dostawcy AI. Dlatego polityka prywatności i umowa powierzenia z dostawcą AI muszą to obejmować.
 
 ## Gdzie leży logika biznesowa
 
@@ -98,7 +132,7 @@ Zależność npm to też zmiana pliku wspólnego (`package.json`, lockfile): idz
 Lista jest w [.github/hot-files.txt](../.github/hot-files.txt) i to jedyne źródło prawdy dla skryptu `npm run overlap`, CI i `CLAUDE.md`:
 
 - `convex/schema.ts`, `convex/*/tables.ts` (oraz testy kontraktu `convex/schema.test.ts`, `convex/*/tables.test.ts`),
-- `convex/ai/**`, `convex/lib/**`,
+- `convex/ai/**`, `convex/lib/**`, `convex/http.ts`, `convex/auth.ts`, `convex/auth.config.ts`, `convex/crons.ts`, `api/_lib/**`,
 - `src/app/**`, `src/components/ui/**`, `src/lib/**`,
 - `package.json`, `package-lock.json`, `.github/**`, `.claude/**`, `CLAUDE.md`,
 - skrypty `scripts/hot-files-check.mjs`, `scripts/lib/hot-files.mjs`,

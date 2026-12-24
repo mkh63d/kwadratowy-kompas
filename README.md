@@ -161,6 +161,7 @@ Opisane tam: antywirus przechwytujący TLS, ścieżki i końce linii na Windowsi
 - [docs/ai-providers.md](docs/ai-providers.md): dostawcy AI i zmienne.
 - [docs/github-issues-workflow.md](docs/github-issues-workflow.md): issues, gałęzie, PR.
 - [docs/deployment.md](docs/deployment.md): wdrożenie Convex i Vercel.
+- [docs/runbook-bootstrap.md](docs/runbook-bootstrap.md): pierwsze uruchomienie: źródła, administrator, przełączniki, tokeny.
 - [docs/troubleshooting.md](docs/troubleshooting.md): typowe błędy.
 - [CONTRIBUTING.md](CONTRIBUTING.md): zasady zespołu. [CLAUDE.md](CLAUDE.md): reguły dla agentów.
 
