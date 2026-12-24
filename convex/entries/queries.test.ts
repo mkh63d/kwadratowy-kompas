@@ -1,9 +1,13 @@
 import { convexTest } from "convex-test";
-import type { FunctionArgs } from "convex/server";
-import { describe, expect, it } from "vitest";
+import type {
+  FunctionArgs,
+  FunctionReturnType,
+  PaginationResult,
+} from "convex/server";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { api } from "../_generated/api";
 import schema from "../schema";
-import { publicEntryValidator } from "../lib/publicEntry";
+import { publicEntryValidator, type PublicEntry } from "../lib/publicEntry";
 import { getBySlug, list, search, upcoming } from "./queries";
 
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
@@ -144,6 +148,21 @@ describe("entries.queries stubs (§10.2)", () => {
       limit: "required",
       includeSiteOnly: "optional",
     });
+  });
+
+  it("gives clients the final return types", () => {
+    expectTypeOf<FunctionReturnType<Queries["list"]>>().toEqualTypeOf<
+      PaginationResult<PublicEntry>
+    >();
+    expectTypeOf<
+      FunctionReturnType<Queries["getBySlug"]>
+    >().toEqualTypeOf<PublicEntry | null>();
+    expectTypeOf<FunctionReturnType<Queries["upcoming"]>>().toEqualTypeOf<
+      PublicEntry[]
+    >();
+    expectTypeOf<FunctionReturnType<Queries["search"]>>().toEqualTypeOf<
+      PublicEntry[]
+    >();
   });
 
   it("validates returns with publicEntryValidator", () => {

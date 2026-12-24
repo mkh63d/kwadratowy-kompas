@@ -4,10 +4,11 @@ import { z } from "zod";
 import { HomePage } from "../routes/HomePage";
 import { NotFoundPage } from "../routes/NotFoundPage";
 import { Layout, type NavItem } from "./Layout";
+import { RouteError } from "./RouteError";
 
 const featureSchema = z.object({
   path: z.string().regex(/^\/[^*]+$/, "path must start with / and be concrete"),
-  navLabel: z.string().min(1),
+  navLabel: z.string().min(1).optional(),
   order: z.number(),
   element: z.custom<ReactElement>(
     (value) => typeof value === "object" && value !== null,
@@ -38,17 +39,22 @@ export function buildRoutes(
   features: Feature[],
   offline: boolean,
 ): RouteObject[] {
-  const nav: NavItem[] = features.map((f) => ({
-    path: f.path,
-    label: f.navLabel,
-  }));
+  const nav: NavItem[] = features.flatMap((f) =>
+    f.navLabel ? [{ path: f.path, label: f.navLabel }] : [],
+  );
   return [
     {
       element: <Layout nav={nav} offline={offline} />,
       children: [
-        { path: "/", element: <HomePage /> },
-        ...features.map((f) => ({ path: f.path, element: f.element })),
-        { path: "*", element: <NotFoundPage /> },
+        {
+          // Below the layout route, so a failing page keeps the banner, menu and source link.
+          errorElement: <RouteError />,
+          children: [
+            { path: "/", element: <HomePage /> },
+            ...features.map((f) => ({ path: f.path, element: f.element })),
+            { path: "*", element: <NotFoundPage /> },
+          ],
+        },
       ],
     },
   ];

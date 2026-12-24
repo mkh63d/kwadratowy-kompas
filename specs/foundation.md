@@ -910,6 +910,10 @@ mismatch; otherwise XOR over every character, no early exit).
 | Vercel `api/`             | –                                                | `_lib/convex.ts` (real), `mcp.ts`, `og.ts`, `feed.ts`, `ical.ts`, `sitemap.ts` (501 stubs)                                 | 3.5 (mcp), 3.7 (og, sitemap), 3.1 (feed, ical) |
 | `seo`, `guide`, `reviews` | –                                                | –                                                                                                                          | 3.7, 4.4, 4.5                                  |
 
+Frontend routes: a feature's `navLabel` is optional; without it the route exists but has no menu link.
+A page that throws (in offline mode any Convex hook does, as there is no provider) is replaced by
+`RouteError` inside the layout, so the banner, menu and source link stay.
+
 ### 11.2 Hot files
 
 The list is `.github/hot-files.txt`; it includes `convex/http.ts`, `convex/auth.ts`,

@@ -1,11 +1,12 @@
 import {
   paginationOptsValidator,
   paginationResultValidator,
+  type PaginationResult,
 } from "convex/server";
 import { v } from "convex/values";
 import { entryTypeValidator, stageValidator } from "../lib/enums";
 import { publicQuery } from "../lib/functions";
-import { publicEntryValidator } from "../lib/publicEntry";
+import { publicEntryValidator, type PublicEntry } from "../lib/publicEntry";
 
 // Empty until 3.1; args and return types are final (spec §10.2).
 export const list = publicQuery({
@@ -21,13 +22,17 @@ export const list = publicQuery({
     paginationOpts: paginationOptsValidator,
   },
   returns: paginationResultValidator(publicEntryValidator),
-  handler: () => ({ page: [], isDone: true, continueCursor: "" }),
+  handler: (): PaginationResult<PublicEntry> => ({
+    page: [],
+    isDone: true,
+    continueCursor: "",
+  }),
 });
 
 export const getBySlug = publicQuery({
   args: { slug: v.string(), includeSiteOnly: v.optional(v.boolean()) },
   returns: v.union(publicEntryValidator, v.null()),
-  handler: () => null,
+  handler: (): PublicEntry | null => null,
 });
 
 export const upcoming = publicQuery({
@@ -37,7 +42,7 @@ export const upcoming = publicQuery({
     includeSiteOnly: v.optional(v.boolean()),
   },
   returns: v.array(publicEntryValidator),
-  handler: () => [],
+  handler: (): PublicEntry[] => [],
 });
 
 export const search = publicQuery({
@@ -48,5 +53,5 @@ export const search = publicQuery({
     includeSiteOnly: v.optional(v.boolean()),
   },
   returns: v.array(publicEntryValidator),
-  handler: () => [],
+  handler: (): PublicEntry[] => [],
 });

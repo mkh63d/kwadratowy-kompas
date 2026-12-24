@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildRoutes, collectFeatures } from "./router";
@@ -85,6 +85,30 @@ describe("app shell", () => {
     expect(
       screen.getByRole("heading", { name: "Demo page" }),
     ).toBeInTheDocument();
+  });
+
+  it("serves a route without navLabel but leaves it out of the menu", () => {
+    const features = collectFeatures({
+      "../features/demo/feature.tsx": {
+        default: { path: "/w/:slug", order: 1, element: <h1>Entry page</h1> },
+      },
+    });
+    renderAt("/w/demo", true, features);
+    expect(
+      screen.getByRole("heading", { name: "Entry page" }),
+    ).toBeInTheDocument();
+    const nav = screen.getByRole("navigation");
+    expect(within(nav).getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("rejects an empty navLabel", () => {
+    expect(() =>
+      collectFeatures({
+        bad: {
+          default: { path: "/x", navLabel: "", order: 1, element: <p /> },
+        },
+      }),
+    ).toThrow(/navLabel/);
   });
 
   it.each([

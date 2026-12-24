@@ -134,10 +134,16 @@ describe("hostile input", () => {
     expect(performance.now() - start).toBeLessThan(100);
   });
 
+  // The best of several runs: a busy machine can stall any single one, while the quadratic
+  // regex this guards against is over the limit on every run.
   it("scrubText stays fast on a run of newlines", () => {
-    const start = performance.now();
-    scrubText(`${"\n".repeat(8192)}x`);
-    expect(performance.now() - start).toBeLessThan(10);
+    const input = `${"\n".repeat(8192)}x`;
+    const durations = Array.from({ length: 7 }, () => {
+      const start = performance.now();
+      scrubText(input);
+      return performance.now() - start;
+    });
+    expect(Math.min(...durations)).toBeLessThan(10);
   });
 
   it("drops the tail beyond the cap instead of passing it through", () => {
