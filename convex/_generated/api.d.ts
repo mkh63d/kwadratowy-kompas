@@ -24,6 +24,7 @@ import type * as extraction_actions from "../extraction/actions.js";
 import type * as health_queries from "../health/queries.js";
 import type * as ingest_tables from "../ingest/tables.js";
 import type * as lib_discordOutbox from "../lib/discordOutbox.js";
+import type * as lib_email from "../lib/email.js";
 import type * as lib_entries from "../lib/entries.js";
 import type * as lib_enums from "../lib/enums.js";
 import type * as lib_errors from "../lib/errors.js";
@@ -65,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   "health/queries": typeof health_queries;
   "ingest/tables": typeof ingest_tables;
   "lib/discordOutbox": typeof lib_discordOutbox;
+  "lib/email": typeof lib_email;
   "lib/entries": typeof lib_entries;
   "lib/enums": typeof lib_enums;
   "lib/errors": typeof lib_errors;
