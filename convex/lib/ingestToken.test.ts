@@ -71,6 +71,10 @@ describe("parseIngestToken", () => {
     ["a leading space", ` kki.${SOURCE}.${secret}`],
     ["a trailing newline", `kki.${SOURCE}.${secret}\n`],
     ["an empty string", ""],
+    ["_ after the prefix", `kki_${SOURCE}.${secret}`],
+    [": after the prefix", `kki:${SOURCE}.${secret}`],
+    ["_ before the secret", `kki.${SOURCE}_${secret}`],
+    [": before the secret", `kki.${SOURCE}:${secret}`],
   ])("returns null for %s", (_, token) => {
     expect(parseIngestToken(token)).toBeNull();
   });
@@ -79,6 +83,13 @@ describe("parseIngestToken", () => {
 describe("hashIngestToken", () => {
   it("is the SHA-256 hex digest", async () => {
     await expect(hashIngestToken("abc")).resolves.toBe(ABC_DIGEST);
+  });
+
+  it("covers the whole token string, not only the secret", async () => {
+    const token = ["kki", "invented", "abc"].join(".");
+    await expect(hashIngestToken(token)).resolves.toBe(
+      "e8e6528e701c6e027cee4ab3be60b7409413dba140f9cff5362f7e1a93b4801f",
+    );
   });
 });
 

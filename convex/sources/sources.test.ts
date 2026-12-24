@@ -153,10 +153,37 @@ describe("internal.sources.cli.rotateIngestToken", () => {
 
   it("never prints any part of the token", async () => {
     const t = await newTest();
-    const { token } = await rotate(t, WHATSAPP);
-    await rotate(t, WHATSAPP);
+    const first = await rotate(t, WHATSAPP);
+    const second = await rotate(t, WHATSAPP);
     await revoke(t, WHATSAPP);
-    expectNoLeak(consoleOutput(), token);
+    expectNoLeak(consoleOutput(), first.token);
+    expectNoLeak(consoleOutput(), second.token);
+  });
+
+  it.each(["invented_scraper", "invented.scraper", "Invented"])(
+    "rejects the existing key %s that no token can carry",
+    async (key) => {
+      const t = await newTest();
+      await t.run((ctx) =>
+        ctx.db.insert("sources", {
+          key,
+          name: "Invented",
+          kind: "scraper",
+          noCrosspost: false,
+          newsSiteOnly: false,
+        }),
+      );
+      const before = await allSources(t);
+      await expect(errorCode(rotate(t, key))).resolves.toBe("invalid");
+      await expect(allSources(t)).resolves.toStrictEqual(before);
+    },
+  );
+
+  it("keeps not_found for an unknown key that no token can carry", async () => {
+    const t = await newTest();
+    await expect(errorCode(rotate(t, "no_such_source"))).resolves.toBe(
+      "not_found",
+    );
   });
 
   it.each([
@@ -226,6 +253,17 @@ describe("internal.sources.cli.revokeIngestToken", () => {
 });
 
 describe("internal.sources.queries.getIngestTokenHash", () => {
+  it.each(["manual", "form"] as const)(
+    "returns null once a source with a token becomes %s",
+    async (kind) => {
+      const t = await newTest();
+      await rotate(t, SCRAPER);
+      const { _id } = await sourceByKey(t, SCRAPER);
+      await t.run((ctx) => ctx.db.patch(_id, { kind }));
+      await expect(storedHash(t, SCRAPER)).resolves.toBeNull();
+    },
+  );
+
   it.each(["no-such-source", WHATSAPP, "manual"])(
     "returns null for %s without a token",
     async (sourceKey) => {

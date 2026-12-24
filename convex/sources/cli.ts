@@ -5,12 +5,18 @@ import {
   internalMutation,
   type MutationCtx,
 } from "../_generated/server";
-import type { SourceKind } from "../lib/enums";
 import { appError } from "../lib/errors";
-import { generateIngestToken, hashIngestToken } from "../lib/ingestToken";
+import {
+  generateIngestToken,
+  hashIngestToken,
+  parseIngestToken,
+} from "../lib/ingestToken";
+import { TOKEN_KINDS } from "./queries";
 
-// Only external HTTP senders authenticate with a token (D16).
-const TOKEN_KINDS: readonly SourceKind[] = ["whatsapp", "scraper"];
+// Any well-formed secret does: only the key part of the probe can fail to parse.
+function fitsInToken(sourceKey: string): boolean {
+  return parseIngestToken(`kki.${sourceKey}.${"A".repeat(43)}`) !== null;
+}
 
 async function getSource(ctx: MutationCtx, sourceKey: string) {
   const source = await ctx.db
@@ -46,6 +52,9 @@ export const setIngestTokenHash = internalMutation({
     const source = await getSource(ctx, sourceKey);
     if (!TOKEN_KINDS.includes(source.kind)) {
       appError("invalid", `Sources of kind "${source.kind}" take no token`);
+    }
+    if (!fitsInToken(source.key)) {
+      appError("invalid", "The source key cannot be part of a token");
     }
     await ctx.db.patch(source._id, {
       ingestTokenHash: tokenHash,
