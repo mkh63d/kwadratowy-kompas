@@ -8,6 +8,9 @@
  * @module
  */
 
+import type * as accounts_auth from "../accounts/auth.js";
+import type * as accounts_cli from "../accounts/cli.js";
+import type * as accounts_mutations from "../accounts/mutations.js";
 import type * as accounts_tables from "../accounts/tables.js";
 import type * as ai_config from "../ai/config.js";
 import type * as ai_index from "../ai/index.js";
@@ -15,6 +18,7 @@ import type * as ai_mock from "../ai/mock.js";
 import type * as ai_openaiCompatible from "../ai/openaiCompatible.js";
 import type * as ai_schemas_entryExtraction from "../ai/schemas/entryExtraction.js";
 import type * as ai_types from "../ai/types.js";
+import type * as auth from "../auth.js";
 import type * as discord_actions from "../discord/actions.js";
 import type * as discord_crons from "../discord/crons.js";
 import type * as discord_tables from "../discord/tables.js";
@@ -22,6 +26,7 @@ import type * as entries_queries from "../entries/queries.js";
 import type * as entries_tables from "../entries/tables.js";
 import type * as extraction_actions from "../extraction/actions.js";
 import type * as health_queries from "../health/queries.js";
+import type * as http from "../http.js";
 import type * as ingest_tables from "../ingest/tables.js";
 import type * as lib_discordOutbox from "../lib/discordOutbox.js";
 import type * as lib_email from "../lib/email.js";
@@ -31,6 +36,7 @@ import type * as lib_errors from "../lib/errors.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_publicEntry from "../lib/publicEntry.js";
 import type * as lib_rawItems from "../lib/rawItems.js";
+import type * as lib_roles from "../lib/roles.js";
 import type * as lib_switches from "../lib/switches.js";
 import type * as lib_testing_fixtures from "../lib/testing/fixtures.js";
 import type * as lib_visibility from "../lib/visibility.js";
@@ -50,6 +56,9 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  "accounts/auth": typeof accounts_auth;
+  "accounts/cli": typeof accounts_cli;
+  "accounts/mutations": typeof accounts_mutations;
   "accounts/tables": typeof accounts_tables;
   "ai/config": typeof ai_config;
   "ai/index": typeof ai_index;
@@ -57,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   "ai/openaiCompatible": typeof ai_openaiCompatible;
   "ai/schemas/entryExtraction": typeof ai_schemas_entryExtraction;
   "ai/types": typeof ai_types;
+  auth: typeof auth;
   "discord/actions": typeof discord_actions;
   "discord/crons": typeof discord_crons;
   "discord/tables": typeof discord_tables;
@@ -64,6 +74,7 @@ declare const fullApi: ApiFromModules<{
   "entries/tables": typeof entries_tables;
   "extraction/actions": typeof extraction_actions;
   "health/queries": typeof health_queries;
+  http: typeof http;
   "ingest/tables": typeof ingest_tables;
   "lib/discordOutbox": typeof lib_discordOutbox;
   "lib/email": typeof lib_email;
@@ -73,6 +84,7 @@ declare const fullApi: ApiFromModules<{
   "lib/functions": typeof lib_functions;
   "lib/publicEntry": typeof lib_publicEntry;
   "lib/rawItems": typeof lib_rawItems;
+  "lib/roles": typeof lib_roles;
   "lib/switches": typeof lib_switches;
   "lib/testing/fixtures": typeof lib_testing_fixtures;
   "lib/visibility": typeof lib_visibility;
