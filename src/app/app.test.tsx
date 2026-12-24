@@ -3,6 +3,8 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildRoutes, collectFeatures } from "./router";
 
+vi.mock("convex/react", () => ({ useQueries: () => ({ ping: undefined }) }));
+
 function renderAt(
   path: string,
   offline: boolean,
@@ -64,6 +66,17 @@ describe("app shell", () => {
     );
     expect(
       screen.getByRole("heading", { name: "Demo page" }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["/", true],
+    ["/nope", true],
+    ["/", false],
+  ])("shows the source link on %s (offline: %s)", (path, offline) => {
+    renderAt(path, offline);
+    expect(
+      screen.getByRole("link", { name: "Kod źródłowy" }),
     ).toBeInTheDocument();
   });
 

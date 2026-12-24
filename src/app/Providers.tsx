@@ -1,4 +1,5 @@
-import { ConvexProvider, ConvexReactClient } from "convex/react";
+import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { ConvexReactClient } from "convex/react";
 import { useMemo, type ReactNode } from "react";
 
 function ConvexBoundary({
@@ -9,7 +10,7 @@ function ConvexBoundary({
   children: ReactNode;
 }) {
   const client = useMemo(() => new ConvexReactClient(url), [url]);
-  return <ConvexProvider client={client}>{children}</ConvexProvider>;
+  return <ConvexAuthProvider client={client}>{children}</ConvexAuthProvider>;
 }
 
 export function Providers({
