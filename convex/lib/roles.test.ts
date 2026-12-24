@@ -15,6 +15,12 @@ function setup() {
 
 type T = ReturnType<typeof setup>;
 
+async function createConfirmedUser(t: T, role: Role) {
+  const { userId } = await createUser(t, { role });
+  await t.run((ctx) => ctx.db.patch(userId, { emailVerificationTime: 1 }));
+  return { userId };
+}
+
 function change(
   t: T,
   args: { userId: Id<"users">; to: Role; by?: Id<"users"> },
@@ -39,7 +45,7 @@ describe("changeRole", () => {
   it("changes the role and logs who did it", async () => {
     const t = setup();
     const admin = await createUser(t, { role: "admin" });
-    const user = await createUser(t, { role: "user" });
+    const user = await createConfirmedUser(t, "user");
     const before = Date.now();
 
     await change(t, {
@@ -62,7 +68,7 @@ describe("changeRole", () => {
 
   it("logs a change without an author when `by` is absent", async () => {
     const t = setup();
-    const { userId } = await createUser(t, { role: "user" });
+    const { userId } = await createConfirmedUser(t, "user");
     await change(t, { userId, to: "admin" });
     const { log } = await state(t);
     expect(log).toHaveLength(1);
@@ -99,6 +105,32 @@ describe("changeRole", () => {
     const { userId } = await createUser(t, { role: "admin" });
     await change(t, { userId, to: "admin" });
     expect(await state(t)).toStrictEqual({ roles: ["admin"], log: [] });
+  });
+
+  it.each<[Role, Role]>([
+    ["user", "moderator"],
+    ["user", "admin"],
+    ["moderator", "admin"],
+  ])(
+    "refuses to raise an unconfirmed account from %s to %s",
+    async (from, to) => {
+      const t = setup();
+      const { userId } = await createUser(t, { role: from });
+      expect(await errorCode(change(t, { userId, to }))).toBe("conflict");
+      expect(await state(t)).toStrictEqual({ roles: [from], log: [] });
+    },
+  );
+
+  it.each<[Role, Role]>([
+    ["admin", "moderator"],
+    ["admin", "user"],
+    ["moderator", "user"],
+  ])("lowers an unconfirmed account from %s to %s", async (from, to) => {
+    const t = setup();
+    await createUser(t, { role: "admin" });
+    const { userId } = await createUser(t, { role: from });
+    await change(t, { userId, to });
+    expect((await state(t)).roles).toStrictEqual(["admin", to]);
   });
 
   it("throws not_found for a user without a profile", async () => {

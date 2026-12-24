@@ -16,9 +16,20 @@ export async function changeRole(
   const from = profile.role;
   if (from === to) return;
   if (from === "admin") await assertAnotherAdmin(ctx);
+  if (to === "admin" || from === "user") {
+    await assertEmailConfirmed(ctx, userId);
+  }
 
   await ctx.db.patch(profile._id, { role: to });
   await ctx.db.insert("roleLog", { userId, from, to, at: Date.now(), by });
+}
+
+// Anyone can sign up with someone else's address; only a confirmed one proves ownership.
+async function assertEmailConfirmed(ctx: MutationCtx, userId: Id<"users">) {
+  const user = await ctx.db.get(userId);
+  if (user?.emailVerificationTime === undefined) {
+    appError("conflict", "The user has not confirmed their e-mail");
+  }
 }
 
 async function assertAnotherAdmin(ctx: MutationCtx) {

@@ -40,11 +40,8 @@ const EmailCode = Email({
     }),
 });
 
-function validatePasswordRequirements(password: unknown) {
-  if (
-    typeof password !== "string" ||
-    [...password].length < MIN_PASSWORD_LENGTH
-  ) {
+function validatePasswordRequirements(password: string) {
+  if ([...password].length < MIN_PASSWORD_LENGTH) {
     appError(
       "invalid",
       `Password must have at least ${MIN_PASSWORD_LENGTH} characters`,
@@ -64,29 +61,75 @@ const { options } = passwordConfig as unknown as {
   options: ConvexCredentialsUserConfig<DataModel>;
 };
 
-type Authorize = typeof options.authorize;
+export const emailSchema = z.string().trim().toLowerCase().pipe(z.email());
 
-const credentialsSchema = z.looseObject({
-  email: z.string(),
-  password: z.string().optional(),
-  newPassword: z.string().optional(),
-  code: z.string().optional(),
-});
+// Each flow gets only the keys it needs. The library acts on extra ones: `phone` is written
+// to the user, and `code` in the `reset` flow signs in without setting a new password.
+const credentialsSchema = z.discriminatedUnion("flow", [
+  z.object({
+    flow: z.enum(["signUp", "signIn"]),
+    email: emailSchema,
+    password: z.string(),
+  }),
+  z.object({ flow: z.literal("reset"), email: emailSchema }),
+  z.object({
+    flow: z.literal("reset-verification"),
+    email: emailSchema,
+    code: z.string(),
+    newPassword: z.string(),
+  }),
+  z.object({
+    flow: z.literal("email-verification"),
+    email: emailSchema,
+    code: z.string().optional(),
+    password: z.string().optional(),
+  }),
+]);
+
+type Credentials = z.infer<typeof credentialsSchema>;
+type AuthorizeCtx = Parameters<typeof options.authorize>[1];
+
+async function checkPassword(
+  ctx: AuthorizeCtx,
+  email: string,
+  password: string,
+) {
+  await retrieveAccount(ctx, {
+    provider: PROVIDER_ID,
+    account: { id: email, secret: password },
+  });
+}
 
 // The library's signUp flow checks the password of an existing account without the
 // failed-attempt limit, so the limited check has to run first.
 async function limitSignUpGuesses(
-  ctx: Parameters<Authorize>[1],
-  { email, password }: z.infer<typeof credentialsSchema>,
+  ctx: AuthorizeCtx,
+  email: string,
+  password: string,
 ) {
   try {
-    await retrieveAccount(ctx, {
-      provider: PROVIDER_ID,
-      account: { id: email, secret: password },
-    });
+    await checkPassword(ctx, email, password);
   } catch (error) {
     if (error instanceof Error && error.message === "InvalidAccountId") return;
     throw error;
+  }
+}
+
+async function runLimitedChecks(ctx: AuthorizeCtx, credentials: Credentials) {
+  if (credentials.flow === "signUp") {
+    const { email, password } = credentials;
+    validatePasswordRequirements(password);
+    await limitSignUpGuesses(ctx, email, password);
+  }
+  // Without the password, the owner of an address could confirm an account that a stranger
+  // registered with it, and the stranger's password would start to work.
+  if (
+    credentials.flow === "email-verification" &&
+    credentials.code !== undefined
+  ) {
+    const { email, password } = credentials;
+    if (password === undefined) appError("invalid", "Password is required");
+    await checkPassword(ctx, email, password);
   }
 }
 
@@ -96,10 +139,8 @@ export const passwordProvider = ConvexCredentials<DataModel>({
     // Convex validation errors quote the arguments, so a malformed call must not get that far.
     const credentials = credentialsSchema.safeParse(params);
     if (!credentials.success) appError("invalid", "Malformed credentials");
-    if (params.flow === "signUp") {
-      await limitSignUpGuesses(ctx, credentials.data);
-    }
-    return options.authorize(params, ctx);
+    await runLimitedChecks(ctx, credentials.data);
+    return options.authorize(credentials.data, ctx);
   },
 });
 

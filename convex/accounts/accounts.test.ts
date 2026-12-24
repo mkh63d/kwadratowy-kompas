@@ -158,7 +158,8 @@ function call(t: T, flow: string, params: Params = {}) {
 const signUp = (t: T, password: unknown = PASSWORD) =>
   call(t, "signUp", { password });
 const signIn = (t: T, password = PASSWORD) => call(t, "signIn", { password });
-const verify = (t: T, code: string) => call(t, "email-verification", { code });
+const verify = (t: T, code: string, password = PASSWORD) =>
+  call(t, "email-verification", { code, password });
 const resetPassword = (t: T, code: string, newPassword = NEW_PASSWORD) =>
   call(t, "reset-verification", { code, newPassword });
 
@@ -202,6 +203,13 @@ async function errorCode(promise: Promise<unknown>) {
   const error = await rejection(promise);
   expect(error).toBeInstanceOf(ConvexError);
   return (error as ConvexError<{ code: string }>).data.code;
+}
+
+async function expectUnconfirmed(t: T) {
+  const { users, accounts, sessions } = await rows(t);
+  expect(users[0]).not.toHaveProperty("emailVerificationTime");
+  expect(accounts[0]).not.toHaveProperty("emailVerified");
+  expect(sessions).toStrictEqual([]);
 }
 
 const signedIn = {
@@ -302,6 +310,22 @@ describe("sign-up", () => {
     expect(error.message).not.toContain(PASSWORD);
   });
 
+  it.each(["", "nonsense", "admin@example.com <jan@example.com>"])(
+    "rejects the address %j",
+    async (email) => {
+      const t = await openRegistration();
+      expect(
+        await errorCode(call(t, "signUp", { email, password: PASSWORD })),
+      ).toBe("invalid");
+      expect((await rows(t)).users).toStrictEqual([]);
+    },
+  );
+
+  it("answers a too short password the same way for a known address", async () => {
+    const t = await withVerifiedUser();
+    expect(await errorCode(signUp(t, "a".repeat(9)))).toBe("invalid");
+  });
+
   it("does not let clients use the code provider directly", async () => {
     const t = await openRegistration();
     await expect(
@@ -311,6 +335,73 @@ describe("sign-up", () => {
       }),
     ).rejects.toThrow("not configured");
     expect((await rows(t)).users).toStrictEqual([]);
+  });
+});
+
+describe("login input", () => {
+  it("treats spellings of one address as one account in every flow", async () => {
+    const t = await openRegistration();
+    const as = (email: string, flow: string, params: Params = {}) =>
+      call(t, flow, { email, ...params });
+    const password = PASSWORD;
+
+    await as(" Jan@Example.com ", "signUp", { password });
+    const code = lastCode();
+    expect(
+      await as("JAN@example.com", "email-verification", { code, password }),
+    ).toEqual(signedIn);
+    expect(await as("jan@EXAMPLE.com", "signIn", { password })).toEqual(
+      signedIn,
+    );
+    expect(await as("jaN@example.com", "signUp", { password })).toEqual(
+      signedIn,
+    );
+    await as("JAN@EXAMPLE.COM", "reset");
+    expect(
+      await as("Jan@example.com", "reset-verification", {
+        code: lastCode(),
+        newPassword: NEW_PASSWORD,
+      }),
+    ).toEqual(signedIn);
+
+    const { users, profiles, accounts } = await rows(t);
+    expect(users.map(({ email }) => email)).toStrictEqual([EMAIL]);
+    expect(profiles).toHaveLength(1);
+    expect(
+      accounts.map(({ providerAccountId }) => providerAccountId),
+    ).toStrictEqual([EMAIL]);
+  });
+
+  it.each(["+48666", 5])(
+    "ignores a stranger's phone %j in every flow",
+    async (phone) => {
+      const t = await openRegistration();
+      await call(t, "signUp", { password: PASSWORD, phone });
+      await call(t, "email-verification", { phone });
+      await call(t, "email-verification", {
+        code: lastCode(),
+        password: PASSWORD,
+        phone,
+      });
+      await call(t, "signIn", { password: PASSWORD, phone });
+      await call(t, "reset", { phone });
+      await call(t, "reset-verification", {
+        code: lastCode(),
+        newPassword: NEW_PASSWORD,
+        phone,
+      });
+      const { users, accounts, codes } = await rows(t);
+      expect(users).toHaveLength(1);
+      expect(accounts).toHaveLength(1);
+      expect(JSON.stringify({ users, accounts, codes })).not.toMatch(/phone/i);
+    },
+  );
+
+  it("rejects an unknown flow", async () => {
+    const t = await openRegistration();
+    expect(await errorCode(call(t, "magic", { password: PASSWORD }))).toBe(
+      "invalid",
+    );
   });
 });
 
@@ -348,18 +439,20 @@ describe("e-mailed code", () => {
     expect(await verify(t, lastCode())).toEqual(signedIn);
   });
 
-  it("works up to 15 minutes and not a millisecond longer", async () => {
-    const start = Date.now();
-    vi.setSystemTime(start);
+  it("works for 15 minutes", async () => {
+    // convex-test moves its clock forward with every transaction, hence the second of margin.
+    const second = 1000;
     const t = await openRegistration();
+    let sentAt = Date.now();
     await signUp(t);
-    vi.setSystemTime(start + 15 * MINUTE + 1);
+    vi.setSystemTime(sentAt + 15 * MINUTE + second);
     await expect(verify(t, lastCode())).rejects.toThrow(
       "Could not verify code",
     );
 
+    sentAt = Date.now();
     await signIn(t);
-    vi.setSystemTime(start + 30 * MINUTE + 1);
+    vi.setSystemTime(sentAt + 15 * MINUTE - second);
     expect(await verify(t, lastCode())).toEqual(signedIn);
   });
 
@@ -408,7 +501,82 @@ describe("password attempts", () => {
   );
 });
 
+describe("address registered by a stranger", () => {
+  it.each([
+    ["a wrong", { password: WRONG_PASSWORD }],
+    ["a missing", {}],
+  ])(
+    "is not confirmed with %s password, and the code stays valid",
+    async (_name, params) => {
+      const t = await openRegistration();
+      await signUp(t);
+      const code = lastCode();
+      await expect(
+        call(t, "email-verification", { code, ...params }),
+      ).rejects.toThrow();
+      await expectUnconfirmed(t);
+      expect(await verify(t, code)).toEqual(signedIn);
+    },
+  );
+
+  it("is not confirmed by a code sent through the reset flow", async () => {
+    const t = await openRegistration();
+    await signUp(t);
+    expect(await call(t, "reset", { code: lastCode() })).toEqual(notSignedIn);
+    await expectUnconfirmed(t);
+  });
+
+  it("limits password guesses made together with a code", async () => {
+    const t = await openRegistration();
+    await signUp(t);
+    const code = lastCode();
+    await repeat(10, () => verify(t, code, WRONG_PASSWORD));
+    await expect(verify(t, code)).rejects.toThrow("TooManyFailedAttempts");
+    await expectUnconfirmed(t);
+  });
+
+  it("goes to its owner through a reset, which ends the stranger's password", async () => {
+    const t = await openRegistration();
+    const strangerPassword = PASSWORD;
+    await signUp(t, strangerPassword);
+    await expect(signUp(t, NEW_PASSWORD)).rejects.toThrow("InvalidSecret");
+    await expect(verify(t, lastCode(), NEW_PASSWORD)).rejects.toThrow(
+      "InvalidSecret",
+    );
+
+    await call(t, "reset");
+    expect(await resetPassword(t, lastCode(), NEW_PASSWORD)).toEqual(signedIn);
+
+    await expect(signIn(t, strangerPassword)).rejects.toThrow("InvalidSecret");
+    await expect(signUp(t, strangerPassword)).rejects.toThrow("InvalidSecret");
+    expect(await signIn(t, NEW_PASSWORD)).toEqual(signedIn);
+    const { users, profiles } = await rows(t);
+    expect(users).toHaveLength(1);
+    expect(profiles).toHaveLength(1);
+  });
+});
+
 describe("password reset", () => {
+  it.each([
+    ["unconfirmed", openRegistration],
+    ["confirmed", withVerifiedUser],
+  ])(
+    "requires a code and writes nothing without one (%s account)",
+    async (_name, prepare) => {
+      const t = await prepare();
+      await signUp(t);
+      const before = await rows(t);
+      const mails = sentCodes.length;
+      expect(
+        await errorCode(
+          call(t, "reset-verification", { newPassword: NEW_PASSWORD }),
+        ),
+      ).toBe("invalid");
+      expect(await rows(t)).toStrictEqual(before);
+      expect(sentCodes).toHaveLength(mails);
+    },
+  );
+
   it("changes the password only with a valid code and ends other sessions", async () => {
     const t = await withVerifiedUser();
     const [oldSession] = (await rows(t)).sessions;
@@ -447,6 +615,7 @@ describe("api.accounts.mutations.setRole", () => {
     const t = setup();
     const admin = await createUser(t, { role: "admin" });
     const { userId } = await createUser(t, { role: "user" });
+    await t.run((ctx) => ctx.db.patch(userId, { emailVerificationTime: 1 }));
     await admin.asUser.mutation(api.accounts.mutations.setRole, {
       userId,
       role: "moderator",
@@ -463,6 +632,21 @@ describe("api.accounts.mutations.setRole", () => {
       to: "moderator",
       by: admin.userId,
     });
+  });
+
+  it("does not promote an account with an unconfirmed e-mail", async () => {
+    const t = setup();
+    const admin = await createUser(t, { role: "admin" });
+    const { userId } = await createUser(t, { role: "user" });
+    expect(
+      await errorCode(
+        admin.asUser.mutation(api.accounts.mutations.setRole, {
+          userId,
+          role: "admin",
+        }),
+      ),
+    ).toBe("conflict");
+    expect((await rows(t)).roleLog).toStrictEqual([]);
   });
 
   it.each<Role>(["user", "moderator"])(
@@ -539,10 +723,17 @@ describe("internal.accounts.cli.grantRole", () => {
     );
   });
 
-  it("throws not_found while the e-mail is unconfirmed", async () => {
+  it("accepts any spelling of the address and rejects a malformed one", async () => {
+    const t = await withVerifiedUser();
+    await grant(t, "moderator", " JAN@Example.com ");
+    expect((await rows(t)).profiles[0]?.role).toBe("moderator");
+    expect(await errorCode(grant(t, "admin", "jan"))).toBe("invalid");
+  });
+
+  it("throws conflict while the e-mail is unconfirmed", async () => {
     const t = await openRegistration();
     await signUp(t);
-    expect(await errorCode(grant(t, "admin"))).toBe("not_found");
+    expect(await errorCode(grant(t, "admin"))).toBe("conflict");
     expect((await rows(t)).profiles[0]?.role).toBe("user");
   });
 });
