@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { pauseInScope, releasePaused } from "../lib/discordOutbox";
 import { appError } from "../lib/errors";
+import { transitionRawItem } from "../lib/rawItems";
 import {
   isValidSwitchKey,
   type BacklogMode,
@@ -13,6 +14,7 @@ import {
 import { switchesTables } from "./tables";
 
 const BATCH_SIZE = 100;
+const EXTRACT_SPACING_MS = 2000;
 
 type Mode = BacklogMode | "pause";
 
@@ -48,15 +50,47 @@ function release(mode: "send" | "skip"): BatchHandler {
     );
 }
 
-// The `ai` work lands with T11; until then its batch makes no progress.
-const notImplemented: BatchHandler = (_ctx, { page, position }) =>
-  Promise.resolve({ done: false, page, position });
+// Items received after the choice are not backlog: ingest already follows the new switch value.
+function readWaiting(ctx: MutationCtx, { chosenAt, page, limit }: Batch) {
+  return ctx.db
+    .query("rawItems")
+    .withIndex("by_state", (q) =>
+      q.eq("state", "waiting_ai").lte("receivedAt", chosenAt),
+    )
+    .paginate({ cursor: page, numItems: limit });
+}
+
+const processWaiting: BatchHandler = async (ctx, batch) => {
+  const { page, isDone, continueCursor } = await readWaiting(ctx, batch);
+  for (const [index, item] of page.entries()) {
+    await ctx.scheduler.runAt(
+      batch.chosenAt + (batch.position + index) * EXTRACT_SPACING_MS,
+      internal.extraction.actions.extract,
+      { rawItemId: item._id },
+    );
+  }
+  return nextStep(
+    { isDone, page: continueCursor, handled: page.length },
+    batch.position,
+  );
+};
+
+const sendToManual: BatchHandler = async (ctx, batch) => {
+  const { page, isDone, continueCursor } = await readWaiting(ctx, batch);
+  for (const item of page) {
+    await transitionRawItem(ctx, item._id, "manual");
+  }
+  return nextStep(
+    { isDone, page: continueCursor, handled: page.length },
+    batch.position,
+  );
+};
 
 const HANDLERS: Record<
   "ai" | "discord",
   Partial<Record<Mode, BatchHandler>>
 > = {
-  ai: { process: notImplemented, onlyNew: notImplemented },
+  ai: { process: processWaiting, onlyNew: sendToManual },
   discord: { send: release("send"), skip: release("skip"), pause },
 };
 

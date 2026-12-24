@@ -685,8 +685,27 @@ describe("setSwitch: backlog chains (§6.3)", () => {
     },
   );
 
-  it.each(["mcp", "scraping", "promo.source:parp-rss"] as const)(
-    "schedules nothing for %s",
+  it.each(["process", "onlyNew"] as const)(
+    "schedules a chain for ai on with %s",
+    async (mode) => {
+      const t = setup();
+      await storeSwitch(t, "ai", false);
+
+      await t.run((ctx) =>
+        setSwitch(ctx, { key: "ai", enabled: true, backlog: mode }),
+      );
+
+      await expect(scheduledCalls(t)).resolves.toStrictEqual([
+        {
+          name: "switches/backlog:processBatch",
+          args: { key: "ai", mode, cursor: await startedBy(t) },
+        },
+      ]);
+    },
+  );
+
+  it.each(["ai", "mcp", "scraping", "promo.source:parp-rss"] as const)(
+    "schedules nothing for %s off",
     async (key) => {
       const t = setup();
       await t.run((ctx) => setSwitch(ctx, { key, enabled: false }));

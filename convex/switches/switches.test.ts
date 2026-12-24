@@ -4,8 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { AppErrorCode } from "../lib/errors";
 import type { OutboxAction, OutboxStatus, Role } from "../lib/enums";
+import { pauseInScope } from "../lib/discordOutbox";
 import { createUser } from "../lib/testing/fixtures";
 import schema from "../schema";
+
+vi.mock("../lib/discordOutbox", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/discordOutbox")>();
+  return { ...actual, pauseInScope: vi.fn(actual.pauseInScope) };
+});
 
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
 
@@ -349,28 +355,24 @@ describe("internal.switches.backlog.processBatch", () => {
     }));
   }
 
-  it.each(["process", "onlyNew"] as const)(
-    "warns and stalls without rescheduling when an ai %s batch makes no progress",
-    async (mode) => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const key = "ai";
-      const t = setup();
-      const chain = await startChain(t, key, mode);
-      for (const cursor of [
-        undefined,
-        chain,
-        encoded(chain, null, 0),
-        encoded(chain, "page-2", 200),
-      ]) {
-        await expect(run(t, key, mode, cursor)).resolves.toBe("stalled");
-      }
-      await expect(scheduled(t)).resolves.toStrictEqual([]);
-      expect(warn).toHaveBeenCalledTimes(4);
-      expect(warn).toHaveBeenCalledWith(
-        `Backlog chain stalled: mode "${mode}" for "ai"`,
-      );
-    },
-  );
+  it("warns and stalls without rescheduling when a batch makes no progress", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const t = setup();
+    const chain = await startChain(t, "discord", "pause");
+    const before = await scheduled(t);
+    vi.mocked(pauseInScope).mockResolvedValueOnce({
+      isDone: false,
+      page: "page-2",
+      handled: 0,
+    });
+    await expect(
+      run(t, "discord", "pause", encoded(chain, "page-2", 200)),
+    ).resolves.toBe("stalled");
+    await expect(scheduled(t)).resolves.toStrictEqual(before);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'Backlog chain stalled: mode "pause" for "discord"',
+    );
+  });
 
   it.each([
     { key: "discord", mode: "send" },
@@ -793,5 +795,134 @@ describe("discord backlog chains (§6.3)", () => {
       (run) => run.args.mode === "pause",
     );
     expect(pauseRuns).toHaveLength(2);
+  });
+});
+
+describe("ai backlog chains (§6.3)", () => {
+  function insertItem(t: T, externalId: string, receivedAt: number) {
+    return t.run((ctx) =>
+      ctx.db.insert("rawItems", {
+        sourceKey: "manual",
+        externalId,
+        text: "text",
+        receivedAt,
+        contentHash: "0".repeat(64),
+        state: "waiting_ai",
+      }),
+    );
+  }
+
+  async function seed(t: T, n: number) {
+    const ids = [];
+    for (let i = 0; i < n; i++) {
+      ids.push(await insertItem(t, `item-${i}`, Date.now() - n + i));
+    }
+    return ids;
+  }
+
+  function set(t: T, enabled: boolean, backlog?: "process" | "onlyNew") {
+    return t.mutation(internal.switches.cli.set, {
+      key: "ai",
+      enabled,
+      backlog,
+    });
+  }
+
+  const rawItems = (t: T) => t.run((ctx) => ctx.db.query("rawItems").collect());
+
+  async function jobs(t: T, name: string) {
+    return (await scheduled(t)).filter((job) => job.name === name);
+  }
+
+  const batches = (t: T) => jobs(t, "switches/backlog:processBatch");
+  const extractions = (t: T) => jobs(t, "extraction/actions:extract");
+
+  // Runs what is due now, not what those runs schedule in turn.
+  async function step(t: T) {
+    vi.runOnlyPendingTimers();
+    await t.finishInProgressScheduledFunctions();
+  }
+
+  function finish(t: T) {
+    return t.finishAllScheduledFunctions(vi.runAllTimers);
+  }
+
+  it("schedules one extract per waiting item, 2 s apart across batches", async () => {
+    const t = setup();
+    await set(t, false);
+    const ids = await seed(t, 250);
+
+    await set(t, true, "process");
+    await expect(extractions(t)).resolves.toStrictEqual([]);
+    const { switchLog } = await tables(t);
+    const start = switchLog.at(-1)!.at;
+    // A late batch must not shift the schedule.
+    vi.setSystemTime(start + 500);
+    await finish(t);
+
+    await expect(batches(t)).resolves.toHaveLength(3);
+    const calls = await extractions(t);
+    expect(
+      calls.map(({ args, scheduledTime }) => ({
+        args: args[0] as unknown,
+        after: Math.round(scheduledTime - start),
+      })),
+    ).toStrictEqual(
+      ids.map((rawItemId, n) => ({
+        args: { rawItemId },
+        after: n * 2000,
+      })),
+    );
+    expect(calls.every((job) => job.state.kind === "success")).toBe(true);
+  });
+
+  it("moves every waiting item to manual with onlyNew", async () => {
+    const t = setup();
+    await set(t, false);
+    await seed(t, 250);
+
+    await set(t, true, "onlyNew");
+    await finish(t);
+
+    const items = await rawItems(t);
+    expect(items.filter((item) => item.state === "manual")).toHaveLength(250);
+    expect(items.some((item) => "extraction" in item)).toBe(false);
+    await expect(batches(t)).resolves.toHaveLength(3);
+    await expect(extractions(t)).resolves.toStrictEqual([]);
+  });
+
+  it.each(["process", "onlyNew"] as const)(
+    "leaves items received after %s was chosen",
+    async (mode) => {
+      const t = setup();
+      await set(t, false);
+      await seed(t, 1);
+      await set(t, true, mode);
+      vi.setSystemTime(Date.now() + 1000);
+      await insertItem(t, "new", Date.now());
+      await finish(t);
+
+      const items = await rawItems(t);
+      expect(items.find((item) => item.externalId === "new")?.state).toBe(
+        "waiting_ai",
+      );
+      await expect(extractions(t)).resolves.toHaveLength(
+        mode === "process" ? 1 : 0,
+      );
+    },
+  );
+
+  it("makes no further writes once ai is switched off", async () => {
+    const t = setup();
+    await set(t, false);
+    await seed(t, 250);
+    await set(t, true, "onlyNew");
+    await step(t);
+
+    await set(t, false);
+    await finish(t);
+
+    const items = await rawItems(t);
+    expect(items.filter((item) => item.state === "manual")).toHaveLength(100);
   });
 });

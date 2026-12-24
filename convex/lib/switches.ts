@@ -228,8 +228,8 @@ export async function setSwitch(
     backlog,
     backlogCount: enabled && scope !== null ? count : undefined,
   });
-  const mode = enabled ? backlog : "pause";
-  if (scope === "discord" && mode !== undefined) {
+  const mode = enabled ? backlog : scope === "discord" ? "pause" : undefined;
+  if (mode !== undefined) {
     await ctx.scheduler.runAfter(0, internal.switches.backlog.processBatch, {
       key: validKey,
       mode,

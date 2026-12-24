@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createMockProvider } from "./mock";
+import {
+  ENTRY_EXTRACTION_SCHEMA_NAME,
+  EntryExtraction,
+} from "./schemas/entryExtraction";
 import { AIProviderError } from "./types";
 
 const summarySchema = z.object({
@@ -129,5 +133,73 @@ describe("mock provider", () => {
 
   it("exposes fixed provider info", () => {
     expect(provider.getProviderInfo()).toEqual({ id: "mock", model: "mock" });
+  });
+});
+
+describe("mock provider markers", () => {
+  const provider = createMockProvider();
+  const wrapped = (marker: string) =>
+    `Wyciągnij dane z tekstu.\n\n${marker} Nabór wniosków`;
+
+  function extract(prompt: string) {
+    return provider.generateStructuredOutput({
+      prompt,
+      schema: EntryExtraction,
+      schemaName: ENTRY_EXTRACTION_SCHEMA_NAME,
+    });
+  }
+
+  it("returns a relevant Łódź grant without a marker", async () => {
+    const { data } = await extract("Nabór wniosków");
+    expect(data).toMatchObject({
+      relevant: true,
+      type: "dofinansowanie",
+      location: "Łódź",
+    });
+  });
+
+  it.each([
+    { variant: "irrelevant", relevant: false, confidence: 0.9 },
+    { variant: "lowconf", relevant: false, confidence: 0.4 },
+    { variant: "partial", relevant: true, confidence: 0.8 },
+  ])(
+    "selects the $variant fixture from a marker inside the prompt",
+    async ({ variant, relevant, confidence }) => {
+      const { data } = await extract(wrapped(`[mock:variant=${variant}]`));
+      expect(data).toMatchObject({ relevant, confidence, deadline: null });
+    },
+  );
+
+  it.each([
+    { marker: "[mock:error]", code: "unavailable" },
+    { marker: "[mock:timeout]", code: "timeout" },
+    { marker: "[mock:bad_response]", code: "bad_response" },
+    { marker: "[mock:variant=nope]", code: "config" },
+  ])("fails with $code for $marker inside the prompt", async (scenario) => {
+    const error = await failure(extract(wrapped(scenario.marker)));
+    expect(error).toBeInstanceOf(AIProviderError);
+    expect(error.code).toBe(scenario.code);
+  });
+
+  it("reports bad_response for the marker on another object schema", async () => {
+    const error = await failure(
+      provider.generateStructuredOutput({
+        prompt: wrapped("[mock:bad_response]"),
+        schema: summarySchema,
+        schemaName: "summary",
+      }),
+    );
+    expect(error.code).toBe("bad_response");
+  });
+
+  it("has no extraction variants for other schemas", async () => {
+    const error = await failure(
+      provider.generateStructuredOutput({
+        prompt: "[mock:variant=partial]",
+        schema: summarySchema,
+        schemaName: "summary",
+      }),
+    );
+    expect(error.code).toBe("config");
   });
 });
