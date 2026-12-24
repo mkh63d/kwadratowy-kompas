@@ -242,8 +242,8 @@ the table. `convex/schema.ts` spreads every feature's tables plus `authTables`.
 | -------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `slug`                           | string            | Unique; immutable once `publishedAt` is set.                                                                                                                                            |
 | `type`                           | `EntryType`       |                                                                                                                                                                                         |
-| `title`                          | string            | ≤ 200 chars.                                                                                                                                                                            |
-| `summary`                        | string            | ≤ 400 chars.                                                                                                                                                                            |
+| `title`                          | string            | Meant to be ≤ 200 chars; not checked by any helper or schema.                                                                                                                           |
+| `summary`                        | string            | Meant to be ≤ 400 chars; not checked by any helper or schema.                                                                                                                           |
 | `body`                           | string?           |                                                                                                                                                                                         |
 | `organizer`, `location`          | string?           |                                                                                                                                                                                         |
 | `isOnline`                       | boolean?          |                                                                                                                                                                                         |
@@ -390,7 +390,9 @@ Index `by_userId_at [userId, at]`.
 `getAuthUserId(ctx)` → `profiles.by_userId`; signed in without a profile = unauthenticated.
 No public mutation/action builders (D6). Internal builders are used directly.
 `ctx.viewer` is read on every call, so a role change applies at once. An access token issued before a
-sign-out or password reset keeps working until it expires (up to 1 h).
+sign-out or password reset keeps working until it expires (up to 1 h). New JWT keys reject old access
+tokens (after about a minute) but do **not** end sessions; deleting `authSessions` rows does
+(`docs/runbook-bootstrap.md` §6).
 
 ### 5.2 Errors (`convex/lib/errors.ts`)
 
@@ -731,7 +733,7 @@ on. On production set `EMAIL_PROVIDER=resend` before auth is first deployed, and
 | `setFeatured(ctx, id, until \| null)`         | `published` only                                                                                            | `pin` / `unpin`.                                                                                                                                                                                                                                                                                                                                                 |
 | `archiveEntry(ctx, id, reason)`               | `published` → `archived`                                                                                    | sets `archiveReason`, clears `featuredUntil`; `archive`.                                                                                                                                                                                                                                                                                                         |
 | `withdrawEntry(ctx, id, reason)`              | `published` \| `archived` → `withdrawn`                                                                     | sets `withdrawReason`, clears `featuredUntil`; `delete`.                                                                                                                                                                                                                                                                                                         |
-| `mergeEntry(ctx, dupId, targetId, { by })`    | dup `pending` → `rejected`; dup `published`/`archived` → `withdrawn` (`duplicate`); target status unchanged | preconditions, else `conflict`: `dupId ≠ targetId`; neither terminal; neither has `mergedInto` (no chains). Sets `dup.mergedInto`; target `attributionSourceKeys` ∪= dup's (+ dup `sourceKey` if that source has `attribution` or `newsSiteOnly`), `noCrosspost` \|\|= dup's; target `update` only if target is `published`.                                     |
+| `mergeEntry(ctx, dupId, targetId, { by })`    | dup `pending` → `rejected`; dup `published`/`archived` → `withdrawn` (`duplicate`); target status unchanged | preconditions, else `conflict`: `dupId ≠ targetId`; neither terminal; neither has `mergedInto`. Sets `dup.mergedInto`; target `attributionSourceKeys` ∪= dup's (+ dup `sourceKey` if that source has `attribution` or `newsSiteOnly`), `noCrosspost` \|\|= dup's; target `update` only if target is `published`.                                                 |
 | `uniqueSlug(ctx, title)`                      | –                                                                                                           | diacritics folded, `[a-z0-9-]`, ≤ 60 chars, `-2`, `-3`…                                                                                                                                                                                                                                                                                                          |
 
 Terminal statuses: `rejected`, `withdrawn`. Archived entries can be restored or withdrawn.
@@ -788,8 +790,8 @@ type PublicEntry = {
 ```
 
 `toPublicEntry` throws `invalid` for an entry that was never published. Attributions and promos come
-only from `attributionSourceKeys`, so a source with a `promoLine` but neither `attribution` nor
-`newsSiteOnly` shows no promo.
+only from `attributionSourceKeys`, so a source with a `promoLine` but no `attribution` shows no promo
+on its own entries (`newsSiteOnly` adds the key only in `mergeEntry`).
 Never includes `createdBy`, `rawItemId`, `discord*`, `mergedInto`, `searchText`, `sourceRef`.
 
 - Public queries in `convex/entries/queries.ts` (stubs in 2.1 returning empty results with the final
@@ -918,7 +920,7 @@ The list is `.github/hot-files.txt`; it includes `convex/http.ts`, `convex/auth.
 - `tsconfig.api.json` (includes `api`, types `node`, `module: ESNext`, `moduleResolution: bundler`),
   referenced from `tsconfig.json`; ESLint covers it.
 - ESLint, `api/**`: relative imports need the `.js` extension (Vercel runs ES modules); from `convex/`
-  only `_generated/api.js` may be imported as a value, everything else with `import type`.
+  only `_generated/api.js` may be imported as a value, everything else with `import type`. The rule does not see a computed `import()` (template or variable).
 - `api/_lib/convex.ts`: `getConvexClient(): ConvexHttpClient` from `CONVEX_URL`, a new client per call
   (throws a clear config error when unset); `siteUrl()` from `SITE_URL`, which has **no trailing
   slash**.
@@ -940,7 +942,7 @@ never `AUTH_LOG_LEVEL=DEBUG` or `AUTH_LOG_SECRETS=true`. Vercel env `CONVEX_URL`
 deploy secrets, Spend Management, domain. `deploy.yml`: run `sources/seed:run` and a health check
 (`ping` against the URL baked into the bundle) after deploy. Ingest tokens for external senders.
 On a preview, call every `/api/*` (501 expected) and check the rewrites, also `/w/<slug>/` with a
-trailing slash; `vercel build` does not stop on type errors. Smoke-test a Discord backlog on a real
+trailing slash; `vercel build` does not stop on type errors. Apply to Convex for Open Source. Smoke-test a Discord backlog on a real
 backend (the `_creationTime` cut-off was tested only with `convex-test`). `DISCORD_BOT_TOKEN` waits
 for 3.3.
 
@@ -952,37 +954,52 @@ for 3.3.
 - Entry writes only via §10.1; raw-item state only via `transitionRawItem`; Discord only via
   `enqueueDiscord`; public output only via `toPublicEntry`.
 - 3.1: clamp `limit`/`numItems` (≤ 20 where stated) and filter with `isListed`/`isViewable` before
-  `toPublicEntry`. One test per query with and without `includeSiteOnly`. Opportunity views call
-  `list` with `from: now`; the news section uses `list({ type: "news", order: "desc",
-includeSiteOnly: true })`. `archivePastDeadline` archives published entries (`expired`) when
-  `deadline ?? endsAt ?? startsAt` is in the past; entries with none of the three are never
-  auto-archived. Search ranks entries with diacritics higher, because the folded copy in
-  `searchText` repeats every word; append only the words that change.
+  `toPublicEntry`. One test per query (`list`, `getBySlug` → `null`, `upcoming` and `search` still
+  filling up to `limit`) with and without `includeSiteOnly`; `search` is bounded by the 1024-hit scan
+  (§10.2). Opportunity views call `list` with `from: now`; the news section uses
+  `list({ type: "news", order: "desc", includeSiteOnly: true })`. `archivePastDeadline` archives
+  published entries (`expired`) when `deadline ?? endsAt ?? startsAt` is in the past; entries with none
+  of the three are never auto-archived. Search ranks entries with diacritics higher, because the
+  folded copy in `searchText` repeats every word; append only the words that change.
+- **Open product decision before 3.1:** `from: now` filters on `sortAt`, so it hides undated entries
+  and events under way. Example: a call with no deadline published last week (`sortAt` =
+  `publishedAt`), or a two-day hackathon on its second day, is missing from the opportunity views.
+- **Open product decision before 3.1:** archiving looks at `deadline` first. Example: a training with
+  sign-up until 1 March, held on 15 March, is archived as `expired` on 2 March.
 - 3.2: the "enter code" screen sends `password` with `code`; when sign-up fails for an existing
   account, offer a reset. The backend banner covers only the first answer, not a later disconnect, and
   a route that throws loses the layout and the source link. With readable but not writable storage a
-  signed-in user looks signed out.
+  signed-in user looks signed out. No screen or function lets an admin end a user's sessions yet.
 - 3.4: `submit` rate limit 10/24 h (`rate_limited`), `submitForm` switch; text stored as received
-  (D25). `/ingest` keeps the §7 check order and answers 403 `source_mismatch`. `ingestRaw` checks
+  (D25). `/ingest` keeps the §7 check order and answers 403 `source_mismatch` when the body `source` differs from the token's `sourceKey`. `ingestRaw` checks
   duplicates and length, inserts with `transitionRawItem` and sets `receivedAt = Date.now()` in the
   mutation.
-- External senders (4.1): on 401 keep the items and re-send them after the token is updated.
+- External senders (4.1): the wa-worker reads its per-source token from `INGEST_TOKEN`; on 401 keep the items and re-send them after the token is updated.
 - 3.5: MCP server info includes the repository URL (AGPL §13); `sponsored` and attribution in every
   result; a readable message when `mcp` is off. Import the MCP SDK only from `api/mcp.ts`.
-- 3.1/3.5/3.7/4.3: only the SPA passes `includeSiteOnly: true` (R7.4). Feeds, OG and sitemap use only
-  `list`/`getBySlug`/`upcoming`. Test that a site-only entry is absent from each of them and appears
-  once its type changes.
+- 3.1/3.5/3.7/4.3: only the SPA passes `includeSiteOnly: true` (R7.4); MCP, RSS/iCal, OG,
+  `sitemap.xml` and the landing widget never do. Feeds, OG and sitemap use only
+  `list`/`getBySlug`/`upcoming`. Tests: a StartupywPolsce.pl `news` entry is absent from MCP and feed
+  output and present on the site; after a type change to `dofinansowanie` it appears in both.
+- 3.7: a StartupywPolsce.pl news slug gets the generic OG card, and `sitemap.xml` leaves such news out.
+- 4.3 (landing widget): calls `upcoming`/`list` without `includeSiteOnly`; a test shows that a
+  StartupywPolsce.pl `news` entry is absent.
 - 3.7: ship before links are shared publicly (preview bots get 501 until then). `/api/og` returns
-  readable HTML for the entry with a canonical link to `<SITE_URL>/w/<slug>`, and the generic card
+  readable HTML for the entry (title, summary, dates; the same content as the SPA page) with a canonical
+  link to `<SITE_URL>/w/<slug>`, and the generic card
   when `getBySlug` returns `null` (D22).
-- 3.3: `deliver` follows the §8.4 desired-state rule; after a successful `create` it enqueues
+- 3.3: `deliver` follows the §8.4 desired-state rule (render the current state; pin iff featured now;
+  after a send, re-render and enqueue `update` if the hash differs); after a successful `create` it enqueues
   `crosspost` (if allowed) and `pin` (if featured); a refused send-time re-check → `skipped`
   (`recheck_refused`). The render is a pure function of entry + sources + switches with absolute
   dates. Admin action "odśwież posty źródła" (§8.4); there is no index on `attributionSourceKeys`, so
   scan in batches.
-- 6.1: turning `sponsoring` off leaves posted sponsored messages on Discord (D32); say so in the admin
-  switch description. A kept post's link opens a neutral "wpis niedostępny" page.
-- 5.4/6.2 and every later output (digests, `/kompas` commands): call `isSiteOnly` explicitly; only the
+- 6.1: turning `sponsoring` off enqueues nothing and leaves posted sponsored messages on Discord
+  (D32); only new sponsored entries and posts are blocked, and the site, MCP and feeds hide them.
+  Document this exception to "ukryte wszędzie" in the admin switch description. A kept post's link
+  opens a neutral "wpis niedostępny" page and edits do not reach it. Switching back on sends nothing
+  automatically in wave 2.
+- 5.4/6.2 and every later output (digests, `/kompas` commands): call `isSiteOnly` explicitly, also from internal queries; only the
   Kompas site and Discord may include site-only entries (D22).
 
 ---

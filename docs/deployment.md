@@ -87,9 +87,10 @@ Sekrety dodane do środowiska widzi tylko job z `environment: production`, czyli
 
 ### 4. Pierwszy deploy
 
-1. Scal PR do `main` albo uruchom workflow ręcznie: Actions > Deploy > Run workflow.
-2. W logu jobu `deploy` sprawdź, że krok „Verify build targets the production Convex deployment” pokazał `Found <nazwa>.convex.cloud in build output`.
-3. Otwórz adres z Vercela i sprawdź, że baner „Tryb offline” się **nie** pojawia. Jeśli się pojawia, front zbudował się bez `VITE_CONVEX_URL`.
+1. **Przed pierwszym deployem produkcyjnym** przejdź kolejność z [runbooka](runbook-bootstrap.md#produkcja-kolejność): na produkcji muszą już być `EMAIL_PROVIDER=resend` i klucze logowania (`JWT_PRIVATE_KEY`, `JWKS`).
+2. Scal PR do `main` albo uruchom workflow ręcznie: Actions > Deploy > Run workflow.
+3. W logu jobu `deploy` sprawdź, że krok „Verify build targets the production Convex deployment” pokazał `Found <nazwa>.convex.cloud in build output`.
+4. Otwórz adres z Vercela i sprawdź, że baner „Tryb offline” się **nie** pojawia. Jeśli się pojawia, front zbudował się bez `VITE_CONVEX_URL`.
 
 ## Plany darmowe: co działa, a co nie
 
