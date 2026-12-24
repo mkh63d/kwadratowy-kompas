@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildRoutes, collectFeatures } from "./router";
@@ -19,7 +19,25 @@ function renderAt(
 describe("app shell", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.useRealTimers();
   });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])(
+    "shows the backend banner after 10 s only online (offline: %s)",
+    (offline, banners) => {
+      vi.useFakeTimers();
+      renderAt("/", offline);
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(
+        screen.queryAllByText(/Nie możemy połączyć się z serwerem/),
+      ).toHaveLength(banners);
+    },
+  );
 
   it("shows the offline banner when offline", () => {
     vi.stubEnv("VITE_CONVEX_URL", "");
