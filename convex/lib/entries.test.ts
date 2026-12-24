@@ -1,11 +1,27 @@
 import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
-import { insertEntry, uniqueSlug, type NewEntry } from "./entries";
+import { enqueueDiscord } from "./discordOutbox";
+import {
+  archiveEntry,
+  insertEntry,
+  mergeEntry,
+  patchEntry,
+  publishEntry,
+  rejectEntry,
+  setFeatured,
+  uniqueSlug,
+  withdrawEntry,
+  type EntryPatch,
+  type NewEntry,
+} from "./entries";
+import type { EntryStatus } from "./enums";
 import type { AppErrorCode } from "./errors";
 import { setSwitch } from "./switches";
+import { isSiteOnly } from "./visibility";
 
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
 
@@ -502,5 +518,804 @@ describe("uniqueSlug", () => {
       const slug = await t.run((ctx) => uniqueSlug(ctx, title));
       expect(slug).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
     }
+  });
+});
+
+describe("lifecycle helpers", () => {
+  const CHANNEL = "111111111111111111";
+  const SWP = "startupywpolsce-wa";
+  const NOW = Date.UTC(2027, 0, 15, 12);
+  const LATER = NOW + 24 * 60 * 60 * 1000;
+  const ALL: EntryStatus[] = [
+    "pending",
+    "published",
+    "rejected",
+    "archived",
+    "withdrawn",
+  ];
+  const except = (...allowed: EntryStatus[]) =>
+    ALL.filter((status) => !allowed.includes(status));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+  });
+
+  async function setupDiscord(): Promise<T> {
+    const t = await setup();
+    await flip(t, "discord", true);
+    await t.run(async (ctx) => {
+      for (const entryType of ["dofinansowanie", "news"] as const) {
+        await ctx.db.insert("discordRoutes", {
+          entryType,
+          channelId: CHANNEL,
+          channelName: "granty",
+          channelKind: "announcement",
+          pingPolicy: "never",
+          crosspost: true,
+        });
+      }
+    });
+    return t;
+  }
+
+  function flip(t: T, key: "discord" | "sponsoring", enabled: boolean) {
+    return t.run((ctx) => setSwitch(ctx, { key, enabled }));
+  }
+
+  function add(t: T, entry: Partial<NewEntry> = {}) {
+    return t.run((ctx) => insertEntry(ctx, { ...BASE, ...entry }));
+  }
+
+  function moderator(t: T) {
+    return t.run((ctx) => ctx.db.insert("users", {}));
+  }
+
+  function read(t: T, id: Id<"entries">) {
+    return t.run(async (ctx) => (await ctx.db.get(id))!);
+  }
+
+  function force(t: T, id: Id<"entries">, fields: Partial<Doc<"entries">>) {
+    return t.run((ctx) => ctx.db.patch(id, fields));
+  }
+
+  async function publish(t: T, id: Id<"entries">) {
+    const by = await moderator(t);
+    await t.run((ctx) => publishEntry(ctx, id, { by }));
+  }
+
+  async function patch(t: T, id: Id<"entries">, fields: EntryPatch) {
+    const by = await moderator(t);
+    await t.run((ctx) => patchEntry(ctx, id, fields, { by }));
+  }
+
+  async function reject(t: T, id: Id<"entries">) {
+    const by = await moderator(t);
+    await t.run((ctx) => rejectEntry(ctx, id, { by }));
+  }
+
+  async function merge(t: T, dupId: Id<"entries">, targetId: Id<"entries">) {
+    const by = await moderator(t);
+    await t.run((ctx) => mergeEntry(ctx, dupId, targetId, { by }));
+  }
+
+  function feature(t: T, id: Id<"entries">, until: number | null = LATER) {
+    return t.run((ctx) => setFeatured(ctx, id, until));
+  }
+
+  function archive(t: T, id: Id<"entries">) {
+    return t.run((ctx) => archiveEntry(ctx, id, "cancelled"));
+  }
+
+  function withdraw(t: T, id: Id<"entries">) {
+    return t.run((ctx) => withdrawEntry(ctx, id, "legal"));
+  }
+
+  function outbox(t: T, entryId: Id<"entries">) {
+    return t.run(async (ctx) =>
+      (await ctx.db.query("discordOutbox").collect()).filter(
+        (row) => row.entryId === entryId,
+      ),
+    );
+  }
+
+  // Rows already delivered are left out, so this shows what is still open or was cancelled.
+  async function rows(t: T, entryId: Id<"entries">) {
+    return (await outbox(t, entryId))
+      .filter((row) => row.status !== "sent")
+      .map((row) => `${row.action}:${row.status}`);
+  }
+
+  function addPost(
+    t: T,
+    entryId: Id<"entries">,
+    post: Partial<Doc<"discordPosts">> = {},
+  ) {
+    return t.run((ctx) =>
+      ctx.db.insert("discordPosts", {
+        entryId,
+        kind: "main",
+        channelId: CHANNEL,
+        messageId: "900000000000000001",
+        contentHash: "hash",
+        pinned: false,
+        ...post,
+      }),
+    );
+  }
+
+  async function deliverAll(t: T, entryId: Id<"entries">) {
+    for (const row of await outbox(t, entryId)) {
+      await t.run((ctx) => ctx.db.patch(row._id, { status: "sent" }));
+    }
+  }
+
+  // A published entry whose message is already on Discord.
+  async function posted(t: T, entry: Partial<NewEntry> = {}) {
+    const id = await add(t, entry);
+    await publish(t, id);
+    await deliverAll(t, id);
+    await addPost(t, id);
+    return id;
+  }
+
+  async function inStatus(t: T, status: EntryStatus) {
+    const id = await add(t);
+    await force(t, id, { status });
+    return id;
+  }
+
+  async function expectRefused(
+    t: T,
+    id: Id<"entries">,
+    code: AppErrorCode,
+    call: () => Promise<unknown>,
+  ) {
+    const before = await read(t, id);
+    const rowsBefore = await outbox(t, id);
+    await expect(appErrorCode(call())).resolves.toBe(code);
+    await expect(read(t, id)).resolves.toEqual(before);
+    await expect(outbox(t, id)).resolves.toEqual(rowsBefore);
+  }
+
+  describe("forbidden transitions", () => {
+    const cases: [
+      string,
+      EntryStatus[],
+      (t: T, id: Id<"entries">) => Promise<unknown>,
+    ][] = [
+      [
+        "patchEntry",
+        except("pending", "published", "archived"),
+        (t, id) => patch(t, id, { title: "x" }),
+      ],
+      ["publishEntry", except("pending", "archived"), publish],
+      ["rejectEntry", except("pending"), reject],
+      ["setFeatured", except("published"), (t, id) => feature(t, id)],
+      [
+        "setFeatured(null)",
+        except("published"),
+        (t, id) => feature(t, id, null),
+      ],
+      ["archiveEntry", except("published"), archive],
+      ["withdrawEntry", except("published", "archived"), withdraw],
+    ];
+
+    it.each(
+      cases.flatMap(([name, statuses, call]) =>
+        statuses.map((status) => [name, status, call] as const),
+      ),
+    )("%s refuses a %s entry with conflict", async (_name, status, call) => {
+      const t = await setupDiscord();
+      const id = await inStatus(t, status);
+      await expectRefused(t, id, "conflict", () => call(t, id));
+    });
+
+    it("answers not_found for a deleted entry", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      await t.run((ctx) => ctx.db.delete(id));
+      await expect(appErrorCode(publish(t, id))).resolves.toBe("not_found");
+    });
+  });
+
+  describe("publishEntry", () => {
+    it("publishes a pending entry and enqueues only create", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      await expect(rows(t, id)).resolves.toEqual([]);
+      vi.setSystemTime(LATER);
+      await publish(t, id);
+      const entry = await read(t, id);
+      expect(entry).toMatchObject({ status: "published", discordPing: false });
+      expect(entry.publishedAt).toBeGreaterThanOrEqual(LATER);
+      expect(entry.sortAt).toBe(entry.publishedAt);
+      expect(entry.updatedAt).toBe(entry.publishedAt);
+      await expect(rows(t, id)).resolves.toEqual(["create:pending"]);
+    });
+
+    it("stores the discordPing choice", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      const by = await moderator(t);
+      await t.run((ctx) => publishEntry(ctx, id, { by, discordPing: true }));
+      await expect(read(t, id)).resolves.toMatchObject({ discordPing: true });
+    });
+
+    it.each([
+      ["deadline", { deadline: LATER, startsAt: LATER + 1 }, LATER],
+      ["startsAt", { startsAt: LATER + 1 }, LATER + 1],
+    ])("keeps sortAt on %s", async (_name, dates, sortAt) => {
+      const t = await setupDiscord();
+      const id = await add(t, dates);
+      await publish(t, id);
+      await expect(read(t, id)).resolves.toMatchObject({ sortAt });
+    });
+
+    it("restores an archived entry, keeping the first publishedAt", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t);
+      await archive(t, id);
+      await deliverAll(t, id);
+      const { publishedAt } = await read(t, id);
+      vi.setSystemTime(LATER);
+      await publish(t, id);
+      const entry = await read(t, id);
+      expect(entry).toMatchObject({
+        status: "published",
+        publishedAt,
+        sortAt: publishedAt,
+      });
+      expect(entry.updatedAt).toBeGreaterThanOrEqual(LATER);
+      expect(entry).not.toHaveProperty("archiveReason");
+      await expect(rows(t, id)).resolves.toEqual(["update:pending"]);
+    });
+
+    it("enqueues a fresh create after archive cancelled the unsent one", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      await publish(t, id);
+      await archive(t, id);
+      await expect(rows(t, id)).resolves.toEqual(["create:skipped"]);
+      await publish(t, id);
+      await expect(rows(t, id)).resolves.toEqual([
+        "create:skipped",
+        "create:pending",
+      ]);
+    });
+
+    it("enqueues a fresh create after the backlog skipped the first one", async () => {
+      const t = await setupDiscord();
+      await flip(t, "discord", false);
+      const id = await add(t);
+      await publish(t, id);
+      await t.run((ctx) =>
+        setSwitch(ctx, { key: "discord", enabled: true, backlog: "skip" }),
+      );
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      await expect(rows(t, id)).resolves.toEqual(["create:skipped"]);
+      await archive(t, id);
+      await publish(t, id);
+      await expect(rows(t, id)).resolves.toEqual([
+        "create:skipped",
+        "create:pending",
+      ]);
+    });
+
+    it.each([
+      ["pending", true],
+      ["paused", false],
+    ])(
+      "cancels a %s archive row on restore and unpins",
+      async (status, discordOn) => {
+        const t = await setupDiscord();
+        const id = await posted(t);
+        await flip(t, "discord", discordOn);
+        await archive(t, id);
+        await expect(rows(t, id)).resolves.toEqual([`archive:${status}`]);
+        await publish(t, id);
+        await expect(rows(t, id)).resolves.toEqual([
+          "archive:skipped",
+          `update:${status}`,
+          `unpin:${status}`,
+        ]);
+        const [, archiveRow] = await outbox(t, id);
+        expect(archiveRow.skipReason).toBe("cancelled_by_restore");
+      },
+    );
+
+    it("keeps an open unpin row on restore", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t);
+      await feature(t, id);
+      await feature(t, id, null);
+      await deliverAll(t, id);
+      await feature(t, id, null);
+      await archive(t, id);
+      await publish(t, id);
+      await expect(rows(t, id)).resolves.toEqual([
+        "unpin:pending",
+        "archive:skipped",
+        "update:pending",
+      ]);
+    });
+
+    it("unpins a restored entry whose post is still pinned", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      await publish(t, id);
+      await deliverAll(t, id);
+      await addPost(t, id, { pinned: true });
+      await archive(t, id);
+      await deliverAll(t, id);
+      await publish(t, id);
+      await expect(rows(t, id)).resolves.toEqual([
+        "update:pending",
+        "unpin:pending",
+      ]);
+    });
+  });
+
+  describe("rejectEntry", () => {
+    it("rejects a pending entry and enqueues nothing", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      await reject(t, id);
+      await expect(read(t, id)).resolves.toMatchObject({ status: "rejected" });
+      await expect(outbox(t, id)).resolves.toEqual([]);
+    });
+  });
+
+  describe("setFeatured", () => {
+    it("enqueues pin, then unpin for null", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t);
+      await feature(t, id);
+      await expect(read(t, id)).resolves.toMatchObject({
+        status: "published",
+        featuredUntil: LATER,
+      });
+      await expect(rows(t, id)).resolves.toEqual(["pin:pending"]);
+      await deliverAll(t, id);
+      await feature(t, id, null);
+      await expect(read(t, id)).resolves.not.toHaveProperty("featuredUntil");
+      await expect(rows(t, id)).resolves.toEqual(["unpin:pending"]);
+    });
+
+    it.each([LATER, null])(
+      "leaves an unsent create intact for %s",
+      async (until) => {
+        const t = await setupDiscord();
+        const id = await add(t);
+        await publish(t, id);
+        await feature(t, id, until);
+        await expect(rows(t, id)).resolves.toEqual(["create:pending"]);
+      },
+    );
+
+    it.each([NOW, NOW - 1, Number.NaN])(
+      "refuses %s as invalid",
+      async (until) => {
+        const t = await setupDiscord();
+        const id = await posted(t);
+        await expectRefused(t, id, "invalid", () => feature(t, id, until));
+      },
+    );
+  });
+
+  describe("archiveEntry and withdrawEntry", () => {
+    it("archives with the reason, unfeatures and enqueues only archive", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t);
+      await force(t, id, { featuredUntil: LATER });
+      await archive(t, id);
+      const entry = await read(t, id);
+      expect(entry).toMatchObject({
+        status: "archived",
+        archiveReason: "cancelled",
+      });
+      expect(entry).not.toHaveProperty("featuredUntil");
+      await expect(rows(t, id)).resolves.toEqual(["archive:pending"]);
+    });
+
+    it.each(["published", "archived"] as const)(
+      "withdraws a %s entry and enqueues only delete",
+      async (status) => {
+        const t = await setupDiscord();
+        const id = await posted(t);
+        await force(t, id, {
+          status,
+          featuredUntil: LATER,
+          archiveReason: status === "archived" ? "manual" : undefined,
+        });
+        await withdraw(t, id);
+        const entry = await read(t, id);
+        expect(entry).toMatchObject({
+          status: "withdrawn",
+          withdrawReason: "legal",
+        });
+        expect(entry).not.toHaveProperty("featuredUntil");
+        expect(entry).not.toHaveProperty("archiveReason");
+        await expect(rows(t, id)).resolves.toEqual(["delete:pending"]);
+      },
+    );
+  });
+
+  describe("patchEntry", () => {
+    it.each(["pending", "published", "archived"] as const)(
+      "keeps a %s entry's status",
+      async (status) => {
+        const t = await setupDiscord();
+        const id = await inStatus(t, status);
+        await patch(t, id, { title: "Nowy tytuł" });
+        await expect(read(t, id)).resolves.toMatchObject({
+          status,
+          title: "Nowy tytuł",
+        });
+      },
+    );
+
+    it.each(["pending", "archived"] as const)(
+      "enqueues nothing for a %s entry",
+      async (status) => {
+        const t = await setupDiscord();
+        const id = await posted(t);
+        await force(t, id, { status });
+        await patch(t, id, { title: "Nowy tytuł" });
+        await expect(rows(t, id)).resolves.toEqual([]);
+      },
+    );
+
+    const RENDERED: [keyof EntryPatch, EntryPatch][] = [
+      ["type", { type: "news" }],
+      ["title", { title: "Nowy" }],
+      ["summary", { summary: "Nowe" }],
+      ["body", { body: "Treść" }],
+      ["organizer", { organizer: "UMŁ" }],
+      ["location", { location: "Łódź" }],
+      ["isOnline", { isOnline: true }],
+      ["url", { url: "https://example.org" }],
+      ["tags", { tags: ["ai"] }],
+      ["stages", { stages: ["mvp"] }],
+      ["amountText", { amountText: "10 000 zł" }],
+      ["amountMaxPln", { amountMaxPln: 10000 }],
+      ["cost", { cost: "free" }],
+      ["startsAt", { startsAt: LATER }],
+      ["endsAt", { endsAt: LATER }],
+      ["deadline", { deadline: LATER }],
+      ["sponsored", { sponsored: true }],
+      ["attributionSourceKeys", { attributionSourceKeys: [SWP] }],
+    ];
+
+    it.each(RENDERED)(
+      "enqueues only update when %s changes",
+      async (_, fields) => {
+        const t = await setupDiscord();
+        await flip(t, "sponsoring", true);
+        const id = await posted(t);
+        await patch(t, id, fields);
+        await expect(rows(t, id)).resolves.toEqual(["update:pending"]);
+      },
+    );
+
+    it("enqueues update when programId changes", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t);
+      const programId = await t.run((ctx) =>
+        ctx.db.insert("programs", {
+          name: "Program",
+          slug: "program",
+          kind: "incubator",
+        }),
+      );
+      await patch(t, id, { programId });
+      await expect(rows(t, id)).resolves.toEqual(["update:pending"]);
+    });
+
+    it.each<[string, EntryPatch]>([
+      ["nothing", {}],
+      ["the same title", { title: BASE.title }],
+      ["tags differing only by case", { tags: [" AI ", "ai"] }],
+      ["discordPing", { discordPing: true }],
+      ["discordChannelOverride", { discordChannelOverride: "222" }],
+      ["noCrosspost", { noCrosspost: true }],
+    ])("enqueues nothing for %s", async (_, fields) => {
+      const t = await setupDiscord();
+      const id = await posted(t, { tags: ["ai"] });
+      await patch(t, id, fields);
+      await expect(rows(t, id)).resolves.toEqual([]);
+    });
+
+    it.each([
+      "status",
+      "archiveReason",
+      "withdrawReason",
+      "mergedInto",
+      "sortAt",
+      "searchText",
+      "publishedAt",
+      "featuredUntil",
+      "updatedAt",
+      "sourceKey",
+    ])("refuses the %s key, even as undefined", async (key) => {
+      const t = await setupDiscord();
+      const id = await posted(t);
+      for (const value of ["published", undefined]) {
+        const fields = { title: "Nowy", [key]: value } as EntryPatch;
+        await expectRefused(t, id, "invalid", () => patch(t, id, fields));
+      }
+    });
+
+    it("refuses a slug change after publication", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t);
+      await expectRefused(t, id, "invalid", () =>
+        patch(t, id, { slug: "inny" }),
+      );
+      await patch(t, id, { slug: (await read(t, id)).slug });
+    });
+
+    it("changes the slug before publication, if well-formed and free", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      await add(t, { title: "Zajęty" });
+      for (const slug of ["", "Duże", "a b", "-a", "a".repeat(61)]) {
+        await expectRefused(t, id, "invalid", () => patch(t, id, { slug }));
+      }
+      await expectRefused(t, id, "conflict", () =>
+        patch(t, id, { slug: "zajety" }),
+      );
+      await patch(t, id, { slug: "wolny" });
+      await expect(read(t, id)).resolves.toMatchObject({ slug: "wolny" });
+    });
+
+    it("refuses noCrosspost:false while a contributing source has it", async () => {
+      const t = await setupDiscord();
+      const own = await add(t, { sourceKey: SWP });
+      await expectRefused(t, own, "invalid", () =>
+        patch(t, own, { noCrosspost: false }),
+      );
+      const attributed = await add(t);
+      await patch(t, attributed, { attributionSourceKeys: [SWP] });
+      await expect(read(t, attributed)).resolves.toMatchObject({
+        noCrosspost: true,
+      });
+      await expectRefused(t, attributed, "invalid", () =>
+        patch(t, attributed, { noCrosspost: false }),
+      );
+    });
+
+    it("lets a moderator toggle noCrosspost when no source forbids it", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      for (const noCrosspost of [true, false]) {
+        await patch(t, id, { noCrosspost });
+        await expect(read(t, id)).resolves.toMatchObject({ noCrosspost });
+      }
+    });
+
+    it("never shrinks attributionSourceKeys nor adds an unknown source", async () => {
+      const t = await setupDiscord();
+      const id = await add(t, { sourceKey: SWP });
+      for (const keys of [[], ["form"], [SWP, "nope"]]) {
+        await expectRefused(t, id, "invalid", () =>
+          patch(t, id, { attributionSourceKeys: keys }),
+        );
+      }
+      await patch(t, id, { attributionSourceKeys: ["form", SWP] });
+      await expect(read(t, id)).resolves.toMatchObject({
+        attributionSourceKeys: [SWP, "form"],
+      });
+    });
+
+    it("refuses sponsored:true while sponsoring is off", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t);
+      await expectRefused(t, id, "switch_off", () =>
+        patch(t, id, { sponsored: true }),
+      );
+    });
+
+    it("clears an optional field and ignores undefined on a required one", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t, { body: "Treść" });
+      await patch(t, id, { body: undefined, title: undefined });
+      const entry = await read(t, id);
+      expect(entry).not.toHaveProperty("body");
+      expect(entry.title).toBe(BASE.title);
+      await expect(rows(t, id)).resolves.toEqual(["update:pending"]);
+    });
+
+    it("refreshes searchText, updatedAt and normalised tags", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      vi.setSystemTime(LATER);
+      await patch(t, id, { title: "Łódź", summary: "s", tags: [" AI "] });
+      await expect(read(t, id)).resolves.toMatchObject({
+        tags: ["ai"],
+        searchText: "łódź s ai lodz s ai",
+        updatedAt: LATER,
+      });
+    });
+
+    it("moves sortAt with deadline and startsAt", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      const { _creationTime } = await read(t, id);
+      const sortAt = async (fields: EntryPatch) => {
+        await patch(t, id, fields);
+        return (await read(t, id)).sortAt;
+      };
+      await expect(sortAt({ startsAt: LATER })).resolves.toBe(LATER);
+      await expect(sortAt({ deadline: LATER + 1 })).resolves.toBe(LATER + 1);
+      await expect(sortAt({ deadline: undefined })).resolves.toBe(LATER);
+      await expect(sortAt({ startsAt: undefined })).resolves.toBe(
+        _creationTime,
+      );
+      vi.setSystemTime(LATER + 2);
+      await publish(t, id);
+      await expect(sortAt({ title: "x" })).resolves.toBe(LATER + 2);
+    });
+
+    it("turns a site-only news into a normal entry that still cannot be crossposted", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t, { type: "news", sourceKey: SWP });
+      const siteOnly = () =>
+        t.run(async (ctx) => isSiteOnly(ctx, (await ctx.db.get(id))!));
+      await expect(siteOnly()).resolves.toBe(true);
+      await patch(t, id, { type: "dofinansowanie" });
+      await expect(siteOnly()).resolves.toBe(false);
+      await expect(read(t, id)).resolves.toMatchObject({
+        attributionSourceKeys: [SWP],
+        noCrosspost: true,
+      });
+      await expect(
+        t.run((ctx) =>
+          enqueueDiscord(ctx, { entryId: id, action: "crosspost" }),
+        ),
+      ).resolves.toEqual({ kind: "skipped", reason: "no_crosspost" });
+    });
+  });
+
+  describe("mergeEntry", () => {
+    function editSource(t: T, key: string, fields: Partial<Doc<"sources">>) {
+      return t.run(async (ctx) => {
+        const source = await ctx.db
+          .query("sources")
+          .withIndex("by_key", (q) => q.eq("key", key))
+          .unique();
+        await ctx.db.patch(source!._id, fields);
+      });
+    }
+
+    it("rejects a pending dup and enqueues nothing", async () => {
+      const t = await setupDiscord();
+      const dup = await add(t);
+      const target = await add(t);
+      await merge(t, dup, target);
+      await expect(read(t, dup)).resolves.toMatchObject({
+        status: "rejected",
+        mergedInto: target,
+      });
+      await expect(read(t, target)).resolves.toMatchObject({
+        status: "pending",
+      });
+      await expect(outbox(t, dup)).resolves.toEqual([]);
+      await expect(outbox(t, target)).resolves.toEqual([]);
+    });
+
+    it.each(["published", "archived"] as const)(
+      "withdraws a posted %s dup as duplicate and deletes its post",
+      async (status) => {
+        const t = await setupDiscord();
+        const dup = await posted(t);
+        await force(t, dup, { status });
+        const target = await add(t);
+        await merge(t, dup, target);
+        await expect(read(t, dup)).resolves.toMatchObject({
+          status: "withdrawn",
+          withdrawReason: "duplicate",
+          mergedInto: target,
+        });
+        await expect(rows(t, dup)).resolves.toEqual(["delete:pending"]);
+      },
+    );
+
+    it("cancels a published dup's unsent create", async () => {
+      const t = await setupDiscord();
+      const dup = await add(t);
+      await publish(t, dup);
+      await merge(t, dup, await add(t));
+      await expect(rows(t, dup)).resolves.toEqual(["create:skipped"]);
+    });
+
+    it.each(["pending", "published", "archived"] as const)(
+      "keeps a %s target's status and updates it only when published",
+      async (status) => {
+        const t = await setupDiscord();
+        const target = await posted(t);
+        await force(t, target, { status });
+        await merge(t, await add(t), target);
+        await expect(read(t, target)).resolves.toMatchObject({ status });
+        await expect(rows(t, target)).resolves.toEqual(
+          status === "published" ? ["update:pending"] : [],
+        );
+      },
+    );
+
+    it("makes a target of a SwP duplicate non-crosspostable", async () => {
+      const t = await setupDiscord();
+      const target = await posted(t);
+      const dup = await add(t, { sourceKey: SWP });
+      await merge(t, dup, target);
+      await expect(read(t, target)).resolves.toMatchObject({
+        attributionSourceKeys: [SWP],
+        noCrosspost: true,
+      });
+      await expect(
+        t.run((ctx) =>
+          enqueueDiscord(ctx, { entryId: target, action: "crosspost" }),
+        ),
+      ).resolves.toEqual({ kind: "skipped", reason: "no_crosspost" });
+    });
+
+    it("keeps a news target site-only when SwP has no attribution", async () => {
+      const t = await setupDiscord();
+      await editSource(t, SWP, { attribution: undefined });
+      const dup = await add(t, { type: "news", sourceKey: SWP });
+      const target = await add(t, { type: "news" });
+      await merge(t, dup, target);
+      const merged = await read(t, target);
+      expect(merged.attributionSourceKeys).toEqual([SWP]);
+      await expect(t.run((ctx) => isSiteOnly(ctx, merged))).resolves.toBe(true);
+    });
+
+    it("adds a dup source that gained attribution after the insert", async () => {
+      const t = await setupDiscord();
+      const dup = await add(t, { sourceKey: "form" });
+      await editSource(t, "form", { attribution: { name: "Formularz" } });
+      const target = await add(t);
+      await merge(t, dup, target);
+      await expect(read(t, target)).resolves.toMatchObject({
+        attributionSourceKeys: ["form"],
+      });
+    });
+
+    it("unions the keys without repeats and keeps the target's noCrosspost", async () => {
+      const t = await setupDiscord();
+      const target = await add(t, { sourceKey: SWP });
+      const dup = await add(t, { sourceKey: "form" });
+      await force(t, dup, { attributionSourceKeys: [SWP, "manual"] });
+      await merge(t, dup, target);
+      await expect(read(t, target)).resolves.toMatchObject({
+        attributionSourceKeys: [SWP, "manual"],
+        noCrosspost: true,
+      });
+    });
+
+    it("refuses to merge an entry into itself", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      await expectRefused(t, id, "conflict", () => merge(t, id, id));
+    });
+
+    it.each(
+      (["rejected", "withdrawn", "merged"] as const).flatMap((state) =>
+        (["dup", "target"] as const).map((side) => [side, state] as const),
+      ),
+    )("refuses a %s that is %s", async (side, state) => {
+      const t = await setupDiscord();
+      const ids = { dup: await add(t), target: await add(t) };
+      await force(
+        t,
+        ids[side],
+        state === "merged" ? { mergedInto: await add(t) } : { status: state },
+      );
+      const other = side === "dup" ? ids.target : ids.dup;
+      const before = await read(t, other);
+      await expectRefused(t, ids[side], "conflict", () =>
+        merge(t, ids.dup, ids.target),
+      );
+      await expect(read(t, other)).resolves.toEqual(before);
+    });
   });
 });
