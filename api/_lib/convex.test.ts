@@ -1,11 +1,8 @@
 import { readFileSync } from "node:fs";
 import { ConvexHttpClient } from "convex/browser";
+import { getFunctionName } from "convex/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as feed from "../feed.js";
-import * as ical from "../ical.js";
-import * as mcp from "../mcp.js";
-import * as og from "../og.js";
-import * as sitemap from "../sitemap.js";
+import { api } from "../../convex/_generated/api.js";
 import { getConvexClient, siteUrl } from "./convex.js";
 
 afterEach(() => {
@@ -28,6 +25,15 @@ describe("getConvexClient", () => {
   });
 });
 
+// Also makes typecheck prove that api/ can compile against the Convex types.
+describe("typed Convex api", () => {
+  it("names a public query", () => {
+    expect(getFunctionName(api.health.queries.ping)).toBe(
+      "health/queries:ping",
+    );
+  });
+});
+
 describe("siteUrl", () => {
   it("returns SITE_URL", () => {
     vi.stubEnv("SITE_URL", "https://kompas.example");
@@ -37,23 +43,6 @@ describe("siteUrl", () => {
   it("throws a config error without SITE_URL", () => {
     vi.stubEnv("SITE_URL", undefined);
     expect(() => siteUrl()).toThrow("Missing configuration: set SITE_URL");
-  });
-});
-
-describe("api stubs", () => {
-  it.each([
-    ["GET /api/mcp", mcp.GET],
-    ["POST /api/mcp", mcp.POST],
-    ["GET /api/og", og.GET],
-    ["GET /api/feed", feed.GET],
-    ["GET /api/ical", ical.GET],
-    ["GET /api/sitemap", sitemap.GET],
-  ])("answers 501 to %s", async (_, handler) => {
-    const response = handler();
-    expect(response.status).toBe(501);
-    await expect(response.json()).resolves.toEqual({
-      error: "not_implemented",
-    });
   });
 });
 

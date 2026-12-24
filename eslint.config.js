@@ -43,6 +43,18 @@ function restrictRawBuilders({ allow = [], allowGeneric = false } = {}) {
   ];
 }
 
+// Vercel runs api/ as ES modules, where a relative import without the extension
+// only fails once deployed; tsc's bundler resolution accepts it.
+const EXTENSIONLESS_RELATIVE_IMPORTS = [
+  "ImportDeclaration",
+  "ExportNamedDeclaration",
+  "ExportAllDeclaration",
+  "ImportExpression",
+].map((node) => ({
+  selector: `${node}[source.value=/^\\./]:not([source.value=/\\.js$/])`,
+  message: "Relative imports in api/ need the .js extension.",
+}));
+
 export default tseslint.config(
   {
     ignores: [
@@ -77,6 +89,12 @@ export default tseslint.config(
     files: ["**/*.js", "**/*.mjs"],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: { globals: globals.node },
+  },
+  {
+    files: ["api/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...EXTENSIONLESS_RELATIVE_IMPORTS],
+    },
   },
   {
     rules: { "no-restricted-imports": restrictRawBuilders() },
