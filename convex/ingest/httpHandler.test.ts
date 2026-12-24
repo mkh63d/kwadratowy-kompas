@@ -55,23 +55,43 @@ function post(
   });
 }
 
-function chunkedBody(chunkBytes: number, chunks: number) {
-  let sent = 0;
-  return new ReadableStream<Uint8Array>({
+function countedBody(chunkBytes: number, chunks: number) {
+  const seen = { pulls: 0, cancelled: false };
+  const stream = new ReadableStream<Uint8Array>({
     pull(controller) {
-      if (sent++ === chunks) controller.close();
+      if (seen.pulls++ === chunks) controller.close();
       else controller.enqueue(new Uint8Array(chunkBytes));
     },
+    cancel() {
+      seen.cancelled = true;
+    },
   });
+  return { stream, seen };
+}
+
+function chunkedBody(chunkBytes: number, chunks: number) {
+  return countedBody(chunkBytes, chunks).stream;
 }
 
 async function reply(response: Response) {
-  return { status: response.status, body: await response.text() };
+  return {
+    status: response.status,
+    headers: Object.fromEntries(response.headers),
+    body: await response.text(),
+  };
 }
 
-const UNAUTHORIZED = { status: 401, body: '{"error":"unauthorized"}' };
-const TOO_LARGE = { status: 413, body: '{"error":"too_large"}' };
-const NOT_IMPLEMENTED = { status: 501, body: '{"error":"not_implemented"}' };
+function errorReply(status: number, error: string) {
+  return {
+    status,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ error }),
+  };
+}
+
+const UNAUTHORIZED = errorReply(401, "unauthorized");
+const TOO_LARGE = errorReply(413, "too_large");
+const NOT_IMPLEMENTED = errorReply(501, "not_implemented");
 
 function consoleText(spies: MockInstance[]) {
   return spies
@@ -85,12 +105,28 @@ function consoleText(spies: MockInstance[]) {
     .join("\n");
 }
 
+function expectNoWindow(text: string, sensitive: string) {
+  const WINDOW = 8;
+  for (let start = 0; start + WINDOW <= sensitive.length; start++) {
+    expect(text).not.toContain(sensitive.slice(start, start + WINDOW));
+  }
+}
+
+async function storedHash(t: T) {
+  const hash = await t.query(internal.sources.queries.getIngestTokenHash, {
+    sourceKey: SOURCE,
+  });
+  if (hash === null) throw new Error("no stored hash");
+  return hash;
+}
+
 describe("POST /ingest", () => {
-  it("answers 501 to a valid token and 401 otherwise, logging no token", async () => {
+  it("answers 501 to a valid token and 401 otherwise, logging nothing sensitive", async () => {
     const spies = CONSOLE_METHODS.map((method) => vi.spyOn(console, method));
     const t = await newTest();
     const unknownSource = generateIngestToken("no-such-source");
     const neverIssued = generateIngestToken(SOURCE);
+    const marker = "body-marker-7f3a9c";
 
     await expect(reply(await post(t, null))).resolves.toEqual(UNAUTHORIZED);
     await expect(
@@ -98,25 +134,29 @@ describe("POST /ingest", () => {
     ).resolves.toEqual(UNAUTHORIZED);
 
     const first = await issueToken(t);
+    const firstHash = await storedHash(t);
     const wrongSecret = generateIngestToken(SOURCE);
     for (const authorization of [
       "Bearer ",
       "Bearer not-a-token",
       `Bearer ${first}x`,
       `Basic ${first}`,
+      // As long as "Bearer ", so only the scheme check can refuse it.
+      `Digest ${first}`,
       first,
       `Bearer ${unknownSource}`,
       `Bearer ${wrongSecret}`,
     ]) {
-      await expect(reply(await post(t, authorization))).resolves.toEqual(
-        UNAUTHORIZED,
-      );
+      await expect(
+        reply(await post(t, authorization, marker)),
+      ).resolves.toEqual(UNAUTHORIZED);
     }
-    await expect(reply(await post(t, `Bearer ${first}`))).resolves.toEqual(
-      NOT_IMPLEMENTED,
-    );
+    await expect(
+      reply(await post(t, `Bearer ${first}`, marker)),
+    ).resolves.toEqual(NOT_IMPLEMENTED);
 
     const second = await issueToken(t);
+    const secondHash = await storedHash(t);
     await expect(reply(await post(t, `Bearer ${first}`))).resolves.toEqual(
       UNAUTHORIZED,
     );
@@ -132,15 +172,18 @@ describe("POST /ingest", () => {
     );
 
     const logged = consoleText(spies);
-    for (const token of [
+    for (const sensitive of [
       unknownSource,
       neverIssued,
       wrongSecret,
       first,
       second,
+      firstHash,
+      secondHash,
     ]) {
-      expect(logged).not.toContain(token.split(".")[2].slice(0, 8));
+      expectNoWindow(logged, sensitive);
     }
+    expect(logged).not.toContain(marker);
   });
 
   it("accepts a body of exactly the limit", async () => {
@@ -167,10 +210,31 @@ describe("POST /ingest", () => {
     await expect(reply(response)).resolves.toEqual(TOO_LARGE);
   });
 
+  it("cancels the stream of an oversized body", async () => {
+    const t = await newTest();
+    const token = await issueToken(t);
+    const { stream, seen } = countedBody(1024, Infinity);
+    await expect(
+      reply(await post(t, `Bearer ${token}`, stream)),
+    ).resolves.toEqual(TOO_LARGE);
+    expect(seen.cancelled).toBe(true);
+  });
+
   it("checks auth before the size", async () => {
     const t = await newTest();
     const response = await post(t, null, "a".repeat(LIMIT + 1));
     await expect(reply(response)).resolves.toEqual(UNAUTHORIZED);
+  });
+
+  it("leaves the body unread when the token is bad", async () => {
+    const t = await newTest();
+    const { stream, seen } = countedBody(1024, Infinity);
+    const bad = generateIngestToken(SOURCE);
+    await expect(
+      reply(await post(t, `Bearer ${bad}`, stream)),
+    ).resolves.toEqual(UNAUTHORIZED);
+    // The one pull is the stream's own prefetch.
+    expect(seen.pulls).toBeLessThanOrEqual(1);
   });
 });
 

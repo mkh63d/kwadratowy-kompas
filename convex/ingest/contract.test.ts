@@ -45,6 +45,7 @@ describe("IngestRequest", () => {
     ["51 items", withItems(51)],
     ["no source", { items: [item] }],
     ["an upper-case source", { ...request, source: "Startupy" }],
+    ["an underscore in source", { ...request, source: "startupy_x" }],
     ["an empty externalId", withItem({ externalId: "" })],
     ["a 201-char externalId", withItem({ externalId: "a".repeat(201) })],
     ["an empty text", withItem({ text: "" })],
