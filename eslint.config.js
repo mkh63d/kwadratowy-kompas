@@ -55,6 +55,19 @@ const EXTENSIONLESS_RELATIVE_IMPORTS = [
   message: "Relative imports in api/ need the .js extension.",
 }));
 
+// Function code from convex/ would be bundled into the Vercel function; the generated `api`
+// holds only references. Slashes are \u002F because esquery regexes cannot contain "/".
+const CONVEX_SOURCE =
+  "^\\.{1,2}\\u002F(.*\\u002F)?convex\\u002F(?!_generated\\u002Fapi\\.js$)";
+const CONVEX_SOURCE_MESSAGE =
+  "From convex/, api/ may import only _generated/api.js as a value; use `import type` for the rest.";
+
+// The import rule below does not see `import()`, and `export { type X }` still loads the module.
+const CONVEX_SOURCE_SYNTAX = [
+  `ImportExpression[source.value=/${CONVEX_SOURCE}/]`,
+  `ExportNamedDeclaration[exportKind="value"][source.value=/${CONVEX_SOURCE}/]:not(:has(ExportSpecifier[exportKind="value"]))`,
+].map((selector) => ({ selector, message: CONVEX_SOURCE_MESSAGE }));
+
 export default tseslint.config(
   {
     ignores: [
@@ -91,9 +104,28 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
-    files: ["api/**/*.ts"],
+    files: ["api/**/*.{ts,tsx}"],
     rules: {
-      "no-restricted-syntax": ["error", ...EXTENSIONLESS_RELATIVE_IMPORTS],
+      "no-restricted-syntax": [
+        "error",
+        ...EXTENSIONLESS_RELATIVE_IMPORTS,
+        ...CONVEX_SOURCE_SYNTAX,
+      ],
+      // A separate rule, so the raw-builder bans of `no-restricted-imports` stay as they are.
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: CONVEX_SOURCE,
+              allowTypeImports: true,
+              message: CONVEX_SOURCE_MESSAGE,
+            },
+          ],
+        },
+      ],
+      // `import { type X }` keeps the import at runtime under verbatimModuleSyntax.
+      "@typescript-eslint/no-import-type-side-effects": "error",
     },
   },
   {
