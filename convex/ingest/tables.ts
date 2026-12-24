@@ -32,6 +32,7 @@ export const ingestTables = {
         }),
       ),
     ),
+    extractionStartedAt: v.optional(v.number()),
     entryId: v.optional(v.id("entries")),
     submittedBy: v.optional(v.id("users")),
   })

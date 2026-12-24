@@ -3,6 +3,7 @@ declare const process: { env: Record<string, string | undefined> };
 
 const RESEND_URL = "https://api.resend.com/emails";
 const TIMEOUT_MS = 10_000;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 type Email = { to: string; subject: string; text: string };
 
@@ -18,9 +19,23 @@ class EmailError extends Error {
 
 export async function sendEmail(email: Email): Promise<void> {
   const provider = process.env.EMAIL_PROVIDER || "log";
-  if (provider === "log") return logEmail(email);
+  if (provider === "log") {
+    requireLocalSite();
+    return logEmail(email);
+  }
   if (provider === "resend") return sendWithResend(email);
   throw new EmailError("config", "EMAIL_PROVIDER must be log or resend");
+}
+
+// `log` prints login codes, so it must never run on a deployment that real users reach.
+function requireLocalSite() {
+  const site = process.env.SITE_URL ?? "";
+  if (!URL.canParse(site) || !LOCAL_HOSTS.has(new URL(site).hostname)) {
+    throw new EmailError(
+      "config",
+      "EMAIL_PROVIDER=log works only when SITE_URL is a localhost address; set EMAIL_PROVIDER=resend",
+    );
+  }
 }
 
 // The text stays readable because local sign-up needs the code from the log.

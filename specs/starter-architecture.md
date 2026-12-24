@@ -640,7 +640,7 @@ rare, visible early, and cheap to fix. Four layers, cheapest first.
 ### 14.1 Layout: features add files, not edits
 
 - **Frontend auto-registration.** Each feature exports `src/features/<name>/feature.tsx`
-  (`{ path, navLabel, order, element }`). `src/app/router.tsx` collects them with
+  (`{ path, navLabel?, order, element }`). `src/app/router.tsx` collects them with
   `import.meta.glob("../features/*/feature.tsx", { eager: true })` [S33] and builds routes and nav
   from the result. A new page never edits the router or the layout.
 - **Backend feature folders.** `convex/<name>/` holds the feature's `tables.ts`, functions, seed

@@ -1,5 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { getSourceByKey } from "./sources";
 import { isEnabled } from "./switches";
 
 type ReadCtx = Pick<QueryCtx, "db">;
@@ -43,10 +44,7 @@ export async function isSiteOnly(
   if (entry.type !== "news") return false;
   const keys = new Set([entry.sourceKey, ...entry.attributionSourceKeys]);
   for (const key of keys) {
-    const source = await ctx.db
-      .query("sources")
-      .withIndex("by_key", (q) => q.eq("key", key))
-      .unique();
+    const source = await getSourceByKey(ctx, key);
     if (source?.newsSiteOnly === true) return true;
   }
   return false;

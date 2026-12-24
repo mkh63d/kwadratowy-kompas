@@ -1,7 +1,7 @@
 import type { WithoutSystemFields } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { enqueueDiscord, skipOutboxRows } from "./discordOutbox";
+import { enqueueDiscord, readMainPost, skipOutboxRows } from "./discordOutbox";
 import {
   entryStatusValidator,
   type ArchiveReason,
@@ -9,6 +9,8 @@ import {
   type WithdrawReason,
 } from "./enums";
 import { appError } from "./errors";
+import { randomAlphanumeric } from "./random";
+import { getSourceByKey } from "./sources";
 import { assertEnabled } from "./switches";
 
 type ReadCtx = Pick<QueryCtx, "db">;
@@ -155,7 +157,6 @@ const SLUG_MAX_LENGTH = 60;
 const SLUG_FALLBACK = "wpis";
 const SLUG_MAX_NUMBERED = 21;
 const SLUG_RANDOM_LENGTH = 6;
-const SLUG_RANDOM_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 // Letters without a Unicode decomposition, so NFD alone leaves them unfolded.
 const UNDECOMPOSABLE: Record<string, string> = {
@@ -186,17 +187,6 @@ function slugCandidate(base: string, suffix: string): string {
   return stem + suffix;
 }
 
-function randomSlugSuffix(): string {
-  let suffix = "-";
-  for (let i = 0; i < SLUG_RANDOM_LENGTH; i++) {
-    suffix +=
-      SLUG_RANDOM_ALPHABET[
-        Math.floor(Math.random() * SLUG_RANDOM_ALPHABET.length)
-      ];
-  }
-  return suffix;
-}
-
 async function isSlugFree(ctx: ReadCtx, slug: string): Promise<boolean> {
   const taken = await ctx.db
     .query("entries")
@@ -211,7 +201,8 @@ export async function uniqueSlug(ctx: ReadCtx, title: string): Promise<string> {
     const slug = slugCandidate(base, n === 1 ? "" : `-${n}`);
     if (await isSlugFree(ctx, slug)) return slug;
   }
-  const slug = slugCandidate(base, randomSlugSuffix());
+  const suffix = `-${randomAlphanumeric(SLUG_RANDOM_LENGTH)}`;
+  const slug = slugCandidate(base, suffix);
   if (await isSlugFree(ctx, slug)) return slug;
   appError("conflict", `No free slug for "${base}"`);
 }
@@ -242,19 +233,12 @@ function sortAtOf(
   return entry.deadline ?? entry.startsAt ?? entry.publishedAt ?? createdAt;
 }
 
-function readSource(ctx: ReadCtx, key: string) {
-  return ctx.db
-    .query("sources")
-    .withIndex("by_key", (q) => q.eq("key", key))
-    .unique();
-}
-
 export async function insertEntry(
   ctx: MutationCtx,
   newEntry: NewEntry,
 ): Promise<Id<"entries">> {
   const entry = pickCallerFields(newEntry);
-  const source = await readSource(ctx, entry.sourceKey);
+  const source = await getSourceByKey(ctx, entry.sourceKey);
   if (source === null)
     appError("invalid", `Unknown source "${entry.sourceKey}"`);
 
@@ -335,7 +319,7 @@ async function resolveSourceFlags(
 
   let blocked = false;
   for (const key of new Set([entry.sourceKey, ...attributionSourceKeys])) {
-    const source = await readSource(ctx, key);
+    const source = await getSourceByKey(ctx, key);
     const isAdded = key !== entry.sourceKey && !current.includes(key);
     if (source === null && isAdded)
       appError("invalid", `Unknown source "${key}"`);
@@ -385,19 +369,6 @@ export async function patchEntry(
   }
 }
 
-async function hasPinnedMainPost(
-  ctx: ReadCtx,
-  entryId: Id<"entries">,
-): Promise<boolean> {
-  const post = await ctx.db
-    .query("discordPosts")
-    .withIndex("by_entry_kind", (q) =>
-      q.eq("entryId", entryId).eq("kind", "main"),
-    )
-    .unique();
-  return post !== null && post.deletedAt === undefined && post.pinned;
-}
-
 export async function publishEntry(
   ctx: MutationCtx,
   id: Id<"entries">,
@@ -422,7 +393,7 @@ export async function publishEntry(
     actions: ["archive"],
     reason: "cancelled_by_restore",
   });
-  if (cancelled > 0 || (await hasPinnedMainPost(ctx, id))) {
+  if (cancelled > 0 || (await readMainPost(ctx, id))?.pinned) {
     await enqueueDiscord(ctx, { entryId: id, action: "unpin" });
   }
 }
@@ -501,10 +472,12 @@ export async function mergeEntry(
   if (dup.mergedInto !== undefined || target.mergedInto !== undefined)
     appError("conflict", "Merged entries cannot be merged again");
 
-  // A `newsSiteOnly` source without attribution must still reach the target (D22).
-  const dupSource = await readSource(ctx, dup.sourceKey);
+  // A source without attribution must still reach the target if it restricts publication.
+  const dupSource = await getSourceByKey(ctx, dup.sourceKey);
   const keepsDupSource =
-    dupSource?.attribution !== undefined || dupSource?.newsSiteOnly === true;
+    dupSource?.attribution !== undefined ||
+    dupSource?.newsSiteOnly === true ||
+    dupSource?.noCrosspost === true;
 
   await ctx.db.patch(dupId, { mergedInto: targetId });
   if (dup.status === "pending") await rejectEntry(ctx, dupId, { by });

@@ -5,13 +5,14 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { discordTables } from "../discord/tables";
 import { outboxActionValidator, type OutboxAction } from "./enums";
 import { appError } from "./errors";
+import { randomAlphanumeric } from "./random";
 import {
   isEnabled,
   isValidSwitchKey,
   type BacklogMode,
   type SwitchKey,
 } from "./switches";
-import { isListed } from "./visibility";
+import { isListed, isSiteOnly } from "./visibility";
 
 type SkipReason = NonNullable<
   Infer<typeof discordTables.discordOutbox.validator.fields.skipReason>
@@ -43,14 +44,14 @@ type RoutedEntry = Pick<
 >;
 
 const NONCE_LENGTH = 20;
-const NONCE_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 const SUPERSEDED_BY_DELETE = outboxActionValidator.members
   .map((member) => member.value)
   .filter((action) => action !== "delete");
 
-// Teardown must still reach posts of entries that are no longer listed (§8.4).
-const IGNORES_VISIBILITY: ReadonlySet<OutboxAction> = new Set([
+// Teardown must reach posts of entries that are no longer listed (§8.4), and a backlog "skip"
+// must not lose it: nothing could enqueue it again.
+const TEARDOWN: ReadonlySet<OutboxAction> = new Set([
   "unpin",
   "archive",
   "delete",
@@ -62,14 +63,6 @@ function skipped(
   return { kind: "skipped", reason };
 }
 
-function createNonce(): string {
-  let nonce = "";
-  for (let i = 0; i < NONCE_LENGTH; i++) {
-    nonce += NONCE_ALPHABET[Math.floor(Math.random() * NONCE_ALPHABET.length)];
-  }
-  return nonce;
-}
-
 async function channelAllowsCrosspost(
   ctx: ReadCtx,
   channelId: string,
@@ -79,6 +72,31 @@ async function channelAllowsCrosspost(
     .withIndex("by_channel", (q) => q.eq("channelId", channelId))
     .collect();
   return routes.some((route) => route.crosspost);
+}
+
+async function crosspostAllowed(
+  ctx: ReadCtx,
+  entry: Doc<"entries">,
+  channelId: string,
+): Promise<boolean> {
+  return (
+    !entry.noCrosspost &&
+    !(await isSiteOnly(ctx, entry)) &&
+    (await channelAllowsCrosspost(ctx, channelId))
+  );
+}
+
+async function visibilityRefusal(
+  ctx: ReadCtx,
+  entry: Doc<"entries">,
+  action: OutboxAction,
+): Promise<"not_published" | "sponsoring_off" | null> {
+  if (TEARDOWN.has(action)) return null;
+  if (entry.status !== "published" || entry.mergedInto !== undefined) {
+    return "not_published";
+  }
+  // With status and merge settled above, only the sponsoring rule can still hide the entry.
+  return (await isListed(ctx, entry)) ? null : "sponsoring_off";
 }
 
 // A malformed id cannot name a `discord.channel:*` switch, so using it would throw and roll back
@@ -187,7 +205,7 @@ export async function skipOutboxRows(
 }
 
 // A soft-deleted row does not count: a new `create` may replace it.
-async function readMainPost(ctx: ReadCtx, entryId: Id<"entries">) {
+export async function readMainPost(ctx: ReadCtx, entryId: Id<"entries">) {
   const post = await ctx.db
     .query("discordPosts")
     .withIndex("by_entry_kind", (q) =>
@@ -207,6 +225,37 @@ async function switchesAllow(
     (action !== "crosspost" ||
       (await isEnabled(ctx, `discord.crosspost:${channelId}`)))
   );
+}
+
+export type SendCheck =
+  | { kind: "send"; entry: Doc<"entries">; post: Doc<"discordPosts"> | null }
+  | { kind: "paused" | "refused" };
+
+// The §8.4 group checks again, for `deliver` at send time. A `create` that comes back with a
+// `post` is sent as an update of it.
+export async function recheckOutboxRow(
+  ctx: ReadCtx,
+  row: Pick<Doc<"discordOutbox">, "entryId" | "action" | "channelId">,
+): Promise<SendCheck> {
+  const refused = { kind: "refused" } as const;
+  const entry = await ctx.db.get(row.entryId);
+  if (entry === null) return refused;
+  if ((await visibilityRefusal(ctx, entry, row.action)) !== null) {
+    return refused;
+  }
+  const post = await readMainPost(ctx, row.entryId);
+  if (post === null && row.action !== "create") return refused;
+  const channelId = post?.channelId ?? row.channelId;
+  if (!isValidSwitchKey(`discord.channel:${channelId}`)) return refused;
+  if (
+    row.action === "crosspost" &&
+    !(await crosspostAllowed(ctx, entry, channelId))
+  ) {
+    return refused;
+  }
+  return (await switchesAllow(ctx, { channelId, action: row.action }))
+    ? { kind: "send", entry, post }
+    : { kind: "paused" };
 }
 
 function scheduleDelivery(ctx: MutationCtx, outboxId: Id<"discordOutbox">) {
@@ -304,7 +353,11 @@ export async function releasePaused(
   const { rows, progress } = await readScopePage(ctx, "paused", scope);
   for (const row of rows) {
     // `_creationTime` has a sub-millisecond fraction, `chosenAt` has none.
-    if (mode === "skip" && row._creationTime < chosenAt + 1) {
+    const dropped =
+      mode === "skip" &&
+      !TEARDOWN.has(row.action) &&
+      row._creationTime < chosenAt + 1;
+    if (dropped) {
       await ctx.db.patch(row._id, {
         status: "skipped",
         skipReason: "backlog_skipped",
@@ -367,8 +420,7 @@ async function addToOutbox(
 ): Promise<EnqueueResult> {
   if (
     action === "crosspost" &&
-    (entry.noCrosspost ||
-      !(await channelAllowsCrosspost(ctx, channelId)) ||
+    (!(await crosspostAllowed(ctx, entry, channelId)) ||
       !(await isEnabled(ctx, `discord.crosspost:${channelId}`)))
   ) {
     return skipped("no_crosspost");
@@ -383,7 +435,7 @@ async function addToOutbox(
     action,
     channelId,
     status: on ? "pending" : "paused",
-    nonce: createNonce(),
+    nonce: randomAlphanumeric(NONCE_LENGTH),
     attempts: 0,
     suppressNotifications,
   });
@@ -409,13 +461,8 @@ export async function enqueueDiscord(
   const entry = await ctx.db.get(entryId);
   if (entry === null) appError("not_found", "entry not found");
 
-  if (!IGNORES_VISIBILITY.has(requested)) {
-    if (entry.status !== "published" || entry.mergedInto !== undefined) {
-      return skipped("not_published");
-    }
-    // With status and merge settled above, only the sponsoring rule can still hide the entry.
-    if (!(await isListed(ctx, entry))) return skipped("sponsoring_off");
-  }
+  const refusal = await visibilityRefusal(ctx, entry, requested);
+  if (refusal !== null) return skipped(refusal);
 
   const post = await readMainPost(ctx, entryId);
   const action = requested === "create" && post !== null ? "update" : requested;

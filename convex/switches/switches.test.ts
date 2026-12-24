@@ -860,7 +860,7 @@ describe("ai backlog chains (§6.3)", () => {
     vi.setSystemTime(start + 500);
     await finish(t);
 
-    await expect(batches(t)).resolves.toHaveLength(3);
+    await expect(batches(t)).resolves.toHaveLength(5);
     const calls = await extractions(t);
     expect(
       calls.map(({ args, scheduledTime }) => ({
@@ -887,7 +887,7 @@ describe("ai backlog chains (§6.3)", () => {
     const items = await rawItems(t);
     expect(items.filter((item) => item.state === "manual")).toHaveLength(250);
     expect(items.some((item) => "extraction" in item)).toBe(false);
-    await expect(batches(t)).resolves.toHaveLength(3);
+    await expect(batches(t)).resolves.toHaveLength(5);
     await expect(extractions(t)).resolves.toStrictEqual([]);
   });
 
@@ -912,6 +912,24 @@ describe("ai backlog chains (§6.3)", () => {
     },
   );
 
+  it.each(["process", "onlyNew"] as const)(
+    "%s takes an item received in the same millisecond as the choice",
+    async (mode) => {
+      const t = setup();
+      await set(t, false);
+      await set(t, true, mode);
+      const { switchLog } = await tables(t);
+      await insertItem(t, "same-ms", switchLog.at(-1)!.at);
+      await finish(t);
+
+      const [item] = await rawItems(t);
+      expect(item?.state).toBe(mode === "process" ? "waiting_ai" : "manual");
+      await expect(extractions(t)).resolves.toHaveLength(
+        mode === "process" ? 1 : 0,
+      );
+    },
+  );
+
   it("makes no further writes once ai is switched off", async () => {
     const t = setup();
     await set(t, false);
@@ -923,6 +941,6 @@ describe("ai backlog chains (§6.3)", () => {
     await finish(t);
 
     const items = await rawItems(t);
-    expect(items.filter((item) => item.state === "manual")).toHaveLength(100);
+    expect(items.filter((item) => item.state === "manual")).toHaveLength(50);
   });
 });

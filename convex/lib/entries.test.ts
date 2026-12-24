@@ -1084,6 +1084,26 @@ describe("lifecycle helpers", () => {
       );
     });
 
+    it("refuses noCrosspost:false for an origin source that has no attribution", async () => {
+      const t = await setupDiscord();
+      await t.run((ctx) =>
+        ctx.db.insert("sources", {
+          key: "quiet",
+          name: "quiet",
+          kind: "scraper",
+          noCrosspost: true,
+          newsSiteOnly: false,
+        }),
+      );
+      const id = await add(t, { sourceKey: "quiet" });
+      await expect(read(t, id)).resolves.toMatchObject({
+        attributionSourceKeys: [],
+      });
+      await expectRefused(t, id, "invalid", () =>
+        patch(t, id, { noCrosspost: false }),
+      );
+    });
+
     it("lets a moderator toggle noCrosspost when no source forbids it", async () => {
       const t = await setupDiscord();
       const id = await add(t);
@@ -1267,6 +1287,29 @@ describe("lifecycle helpers", () => {
       const merged = await read(t, target);
       expect(merged.attributionSourceKeys).toEqual([SWP]);
       await expect(t.run((ctx) => isSiteOnly(ctx, merged))).resolves.toBe(true);
+    });
+
+    it("remembers a dup source that only forbids crossposting", async () => {
+      const t = await setupDiscord();
+      await t.run((ctx) =>
+        ctx.db.insert("sources", {
+          key: "quiet",
+          name: "quiet",
+          kind: "scraper",
+          noCrosspost: true,
+          newsSiteOnly: false,
+        }),
+      );
+      const dup = await add(t, { sourceKey: "quiet" });
+      const target = await add(t);
+      await merge(t, dup, target);
+      await expect(read(t, target)).resolves.toMatchObject({
+        attributionSourceKeys: ["quiet"],
+        noCrosspost: true,
+      });
+      await expectRefused(t, target, "invalid", () =>
+        patch(t, target, { noCrosspost: false }),
+      );
     });
 
     it("adds a dup source that gained attribution after the insert", async () => {

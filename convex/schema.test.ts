@@ -196,6 +196,7 @@ const SPEC: Record<AppTable, Record<string, string>> = {
     extraction:
       "{ ok: true; provider: string; model: string; relevant: boolean; confidence: float64; processedAt: float64 }" +
       " | { ok: false; provider: string; model: string; errorCode: string; processedAt: float64 }?",
+    extractionStartedAt: "float64?",
     entryId: "id:entries?",
     submittedBy: "id:users?",
   },
@@ -510,6 +511,7 @@ const VALID_DOCS: {
       receivedAt: NOW,
       contentHash: "a".repeat(64),
       submittedBy: refs.userId,
+      extractionStartedAt: NOW,
     };
     const extraction = { ok: true, provider: "mock", model: "mock" } as const;
     return [

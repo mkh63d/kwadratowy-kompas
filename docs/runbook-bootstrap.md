@@ -2,7 +2,9 @@
 
 Jak przygotować nowy deployment Convex: źródła, klucze logowania, pierwszy administrator, przełączniki i tokeny dla `/ingest`. Opis działania tych mechanizmów: [specs/foundation.md](../specs/foundation.md).
 
-> **Nie otwieraj rejestracji dla wszystkich**, dopóki wysyłka e-maili nie ma limitu. Dziś każdy, bez logowania, może prosić o kod dowolną liczbę razy i zasypać cudzą skrzynkę. Zamknięta rejestracja tego nie zatrzymuje: reset hasła wysyła kod na adres istniejącego konta.
+> **Przed pierwszym deployem produkcyjnym trzeba dodać limit maili z resetem hasła.** Dziś każdy, bez logowania, może prosić o kod dowolną liczbę razy i zasypać cudzą skrzynkę. Zamknięta rejestracja tego nie zatrzymuje: reset hasła wysyła kod na adres istniejącego konta.
+>
+> **Nie otwieraj rejestracji dla wszystkich**, dopóki nie ma limitu na wszystkie maile i pozostałych zabezpieczeń z [foundation.md §9](../specs/foundation.md).
 
 ## Produkcja: kolejność
 
@@ -49,7 +51,7 @@ Na produkcji dopisz `--prod` wewnątrz komendy: `'npx convex env set --prod '+n`
 
 ### Poczta na produkcji
 
-**Ustaw ją przed pierwszym deployem.** Domyślne `log` nie wysyła nic i zapisuje kody logowania i resetu hasła w logach Convex, więc kto czyta logi, może przejąć konto.
+**Ustaw ją przed pierwszym deployem.** Domyślne `log` nie wysyła nic, tylko zapisuje kody logowania i resetu hasła w logach Convex. Dlatego działa wyłącznie wtedy, gdy `SITE_URL` to adres lokalny (`localhost`, `127.0.0.1`, `[::1]`). W każdym innym przypadku, także bez `SITE_URL`, wysyłka kończy się błędem konfiguracji.
 
 ```bash
 npx convex env set EMAIL_PROVIDER resend --prod
@@ -101,7 +103,13 @@ Ekranów logowania jeszcze nie ma, więc konto zakłada się z terminala. Podsta
 
    Gdy się uda, komenda nic nie wypisuje. Role: `user`, `moderator`, `admin`. Ostatniego administratora nie da się zdegradować.
 
-**Kod nie dotarł albo wygasł?** Włącz rejestrację (krok 1), powtórz krok 2 z tym samym hasłem i od razu ją wyłącz (krok 3). Przyjdzie nowy kod, a stary przestanie działać.
+**Kod nie dotarł albo wygasł?** Nie otwieraj ponownie rejestracji. Zaloguj się tym samym hasłem, a dla niepotwierdzonego konta przyjdzie nowy kod (stary przestanie działać):
+
+```bash
+npx convex run auth:signIn '{"provider":"password","params":{"flow":"signIn","email":"admin@example.com","password":"<haslo>"}}' > /dev/null
+```
+
+Potem wróć do kroku 5. Rejestrację włącz ponownie (kroki 1–3) tylko wtedy, gdy krok 2 w ogóle nie utworzył konta (komenda wyżej kończy się błędem).
 
 ## 4. Przełączniki
 
@@ -130,6 +138,10 @@ Każda zmiana trafia do tabeli `switchLog`. Pole `reason` jest opcjonalne.
 
 - `ai`: `"backlog":"process"` (przetwórz) albo `"onlyNew"` (stare trafiają do ręcznej moderacji),
 - `discord*`: `"backlog":"send"` (wyślij) albo `"skip"` (porzuć).
+
+**`skip` nie porzuca usunięć, archiwizacji ani odpięć.** Czekające `delete`, `archive` i `unpin` i tak zostaną wysłane (o ile ich przełączniki są włączone), żeby wycofana treść nie została na Discordzie. Porzucane są tylko pozostałe wiadomości.
+
+Liczba zaległości w komunikacie ma górną granicę: `200+` dla `ai`, `1000+` dla `discord*`.
 
 Przykład: `ai` po przerwie (tryb podajesz tylko przy włączaniu):
 

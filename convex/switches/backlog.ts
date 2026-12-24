@@ -7,6 +7,7 @@ import { pauseInScope, releasePaused } from "../lib/discordOutbox";
 import { appError } from "../lib/errors";
 import { transitionRawItem } from "../lib/rawItems";
 import {
+  backlogScopeOf,
   isValidSwitchKey,
   type BacklogMode,
   type SwitchKey,
@@ -14,6 +15,8 @@ import {
 import { switchesTables } from "./tables";
 
 const BATCH_SIZE = 100;
+// A `rawItems` row can be about 64 KiB, and `onlyNew` reads each one again to move it.
+const AI_BATCH_SIZE = 50;
 const EXTRACT_SPACING_MS = 2000;
 
 type Mode = BacklogMode | "pause";
@@ -51,13 +54,13 @@ function release(mode: "send" | "skip"): BatchHandler {
 }
 
 // Items received after the choice are not backlog: ingest already follows the new switch value.
-function readWaiting(ctx: MutationCtx, { chosenAt, page, limit }: Batch) {
+function readWaiting(ctx: MutationCtx, { chosenAt, page }: Batch) {
   return ctx.db
     .query("rawItems")
     .withIndex("by_state", (q) =>
       q.eq("state", "waiting_ai").lte("receivedAt", chosenAt),
     )
-    .paginate({ cursor: page, numItems: limit });
+    .paginate({ cursor: page, numItems: AI_BATCH_SIZE });
 }
 
 const processWaiting: BatchHandler = async (ctx, batch) => {
@@ -126,14 +129,7 @@ function decodeCursor(ctx: MutationCtx, cursor: string): ChainCursor {
 }
 
 function handlerFor(key: SwitchKey, mode: Mode): BatchHandler {
-  const scope =
-    key === "ai"
-      ? "ai"
-      : key === "discord" ||
-          key.startsWith("discord.channel:") ||
-          key.startsWith("discord.crosspost:")
-        ? "discord"
-        : null;
+  const scope = backlogScopeOf(key);
   const handler = scope === null ? undefined : HANDLERS[scope][mode];
   if (handler === undefined) {
     appError("invalid", `Backlog mode "${mode}" does not apply to "${key}"`);

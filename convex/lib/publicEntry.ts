@@ -8,6 +8,7 @@ import {
   stageValidator,
 } from "./enums";
 import { appError } from "./errors";
+import { getSourceByKey } from "./sources";
 import { isEnabled, isValidSwitchKey } from "./switches";
 import { isSiteOnly } from "./visibility";
 
@@ -56,20 +57,13 @@ async function readSourceCredits(ctx: ReadCtx, sourceKeys: readonly string[]) {
   const attributions: PublicEntry["attributions"] = [];
   const promos: PublicEntry["promos"] = [];
   for (const key of new Set(sourceKeys)) {
-    const source = await ctx.db
-      .query("sources")
-      .withIndex("by_key", (q) => q.eq("key", key))
-      .unique();
-    if (source === null) continue;
+    const source = await getSourceByKey(ctx, key);
+    // `sources.name` is an internal label: without an attribution a source is not named at all.
+    if (source?.attribution === undefined) continue;
     const { attribution, promoLine } = source;
-    if (attribution !== undefined) {
-      attributions.push({ name: attribution.name, url: attribution.url });
-    }
+    attributions.push({ name: attribution.name, url: attribution.url });
     if (promoLine && (await isPromoOn(ctx, key))) {
-      promos.push({
-        sourceName: attribution?.name ?? source.name,
-        line: promoLine,
-      });
+      promos.push({ sourceName: attribution.name, line: promoLine });
     }
   }
   return { attributions, promos };

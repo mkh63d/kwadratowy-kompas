@@ -38,6 +38,43 @@ afterEach(() => {
 });
 
 describe("log provider", () => {
+  beforeEach(() => {
+    vi.stubEnv("SITE_URL", "http://localhost:5173");
+  });
+
+  it.each(["http://127.0.0.1:5173", "http://[::1]:5173", "https://localhost"])(
+    "logs when SITE_URL is %s",
+    async (site) => {
+      vi.stubEnv("SITE_URL", site);
+      await sendEmail(email);
+      expect(log).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    [undefined, undefined],
+    ["log", undefined],
+    ["log", ""],
+    ["log", "localhost:5173"],
+    ["log", "https://app.example.com"],
+    ["log", "http://localhost.example.com"],
+    [undefined, "https://app.example.com"],
+  ])(
+    "with EMAIL_PROVIDER %j refuses SITE_URL %j without printing anything",
+    async (provider, site) => {
+      vi.stubEnv("EMAIL_PROVIDER", provider);
+      vi.stubEnv("SITE_URL", site);
+      const error = await failure();
+      expect(error).toMatchObject({ name: "EmailError", code: "config" });
+      expect(error.message).toContain("EMAIL_PROVIDER");
+      expect(error.message).toContain("SITE_URL");
+      expect(error.message).not.toContain("12345678");
+      expect(error.message).not.toContain("jan");
+      expect(log).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([undefined, "", "log"])(
     "logs without a network call when EMAIL_PROVIDER is %j",
     async (provider) => {
@@ -58,7 +95,10 @@ describe("log provider", () => {
 });
 
 describe("resend provider", () => {
-  beforeEach(useResend);
+  beforeEach(() => {
+    useResend();
+    vi.stubEnv("SITE_URL", "https://app.example.com");
+  });
 
   it("posts the message with bearer auth and logs nothing", async () => {
     await sendEmail(email);

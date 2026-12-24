@@ -38,9 +38,14 @@ type SwitchPattern = keyof typeof SWITCH_PATTERNS;
 
 export type SwitchKey = StaticSwitchKey | `${SwitchPattern}:${string}`;
 
-const BACKLOG_LIMIT = 1000;
-
 type BacklogScope = "ai" | "discord";
+
+// Counting reads whole rows, and one transaction reads at most 16 MiB. A `rawItems` row can be
+// about 64 KiB (20 000 three-byte characters plus a URL), an outbox row is tiny.
+const BACKLOG_LIMITS: Record<BacklogScope, number> = {
+  ai: 200,
+  discord: 1000,
+};
 
 const BACKLOG_MODES: Record<BacklogScope, readonly BacklogMode[]> = {
   ai: ["process", "onlyNew"],
@@ -80,7 +85,7 @@ function defaultOf(key: SwitchKey): boolean {
   return SWITCH_PATTERNS[splitPatternKey(key)!.pattern].default;
 }
 
-function backlogScopeOf(key: SwitchKey): BacklogScope | null {
+export function backlogScopeOf(key: SwitchKey): BacklogScope | null {
   if (key === "ai") return "ai";
   if (key === "discord") return "discord";
   const pattern = splitPatternKey(key)?.pattern;
@@ -113,14 +118,15 @@ export async function assertEnabled(
   if (!(await isEnabled(ctx, key))) appError("switch_off", key);
 }
 
-// Reads at most BACKLOG_LIMIT rows even when filtering, so a filtered count reports the cap
-// once the read budget is spent (§6.3: setSwitch never does an unbounded read).
+// Reads at most `limit` rows even when filtering, so a filtered count reports the cap once the
+// read budget is spent (§6.3: setSwitch never does an unbounded read).
 async function countCapped<Row>(
   rows: { take(n: number): Promise<Row[]> },
+  limit: number,
   matches: (row: Row) => boolean = () => true,
 ): Promise<number> {
-  const read = await rows.take(BACKLOG_LIMIT);
-  if (read.length === BACKLOG_LIMIT) return BACKLOG_LIMIT;
+  const read = await rows.take(limit);
+  if (read.length === limit) return limit;
   return read.filter(matches).length;
 }
 
@@ -134,6 +140,7 @@ export async function backlogCount(
       ctx.db
         .query("rawItems")
         .withIndex("by_state", (q) => q.eq("state", "waiting_ai")),
+      BACKLOG_LIMITS.ai,
     );
   }
   if (validKey === "discord") {
@@ -141,6 +148,7 @@ export async function backlogCount(
       ctx.db
         .query("discordOutbox")
         .withIndex("by_status_nextAttempt", (q) => q.eq("status", "paused")),
+      BACKLOG_LIMITS.discord,
     );
   }
   const parts = splitPatternKey(validKey);
@@ -154,8 +162,12 @@ export async function backlogCount(
         q.eq("channelId", parts.id).eq("status", "paused"),
       );
     return parts.pattern === "discord.crosspost"
-      ? countCapped(pausedInChannel, (row) => row.action === "crosspost")
-      : countCapped(pausedInChannel);
+      ? countCapped(
+          pausedInChannel,
+          BACKLOG_LIMITS.discord,
+          (row) => row.action === "crosspost",
+        )
+      : countCapped(pausedInChannel, BACKLOG_LIMITS.discord);
   }
   return 0;
 }
@@ -200,10 +212,11 @@ export async function setSwitch(
 
   const count =
     enabled && scope !== null ? await backlogCount(ctx, validKey) : 0;
-  if (count > 0 && backlog === undefined) {
+  if (scope !== null && count > 0 && backlog === undefined) {
+    const limit = BACKLOG_LIMITS[scope];
     appError(
       "conflict",
-      `"${validKey}" has a backlog of ${count >= BACKLOG_LIMIT ? `${BACKLOG_LIMIT}+` : count} item(s); choose a backlog mode`,
+      `"${validKey}" has a backlog of ${count >= limit ? `${limit}+` : count} item(s); choose a backlog mode`,
     );
   }
 

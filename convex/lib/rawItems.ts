@@ -6,11 +6,14 @@ import { appError } from "./errors";
 
 export const IRRELEVANT_DISCARD_MIN_CONFIDENCE = 0.7;
 
+// Convex stops an action after 10 minutes, so an older claim has no run behind it.
+const CLAIM_TTL_MS = 10 * 60 * 1000;
+
 type RawItemFields = WithoutSystemFields<Doc<"rawItems">>;
 type Extraction = NonNullable<RawItemFields["extraction"]>;
 type NewRawItem = Omit<
   RawItemFields,
-  "state" | "discardReason" | "extraction" | "entryId"
+  "state" | "discardReason" | "extraction" | "entryId" | "extractionStartedAt"
 >;
 
 type TransitionExtra = {
@@ -43,19 +46,19 @@ function onlyKeys(
   );
 }
 
-function isConfidentlyIrrelevant(extraction: Extraction): boolean {
-  return (
-    extraction.ok &&
-    !extraction.relevant &&
-    extraction.confidence >= IRRELEVANT_DISCARD_MIN_CONFIDENCE
-  );
-}
-
 function isUnsureIrrelevant(extraction: Extraction): boolean {
   return (
     extraction.ok &&
     !extraction.relevant &&
     extraction.confidence < IRRELEVANT_DISCARD_MIN_CONFIDENCE
+  );
+}
+
+function isConfidentlyIrrelevant(extraction: Extraction): boolean {
+  return (
+    extraction.ok &&
+    !extraction.relevant &&
+    extraction.confidence >= IRRELEVANT_DISCARD_MIN_CONFIDENCE
   );
 }
 
@@ -81,6 +84,7 @@ const ALLOWED: Partial<
     onlyKeys(e, ["extraction"]) &&
     (e.extraction === undefined ||
       !e.extraction.ok ||
+      e.extraction.relevant ||
       isUnsureIrrelevant(e.extraction)),
   "manual>processed": (e) =>
     onlyKeys(e, ["entryId"]) && e.entryId !== undefined,
@@ -138,4 +142,23 @@ export async function transitionRawItem(
     ...(extra.extraction === undefined ? {} : { extraction: extra.extraction }),
   });
   return id;
+}
+
+// Call before a model call: `false` means the item is gone, decided or already being extracted.
+export async function claimRawItem(
+  ctx: MutationCtx,
+  id: Id<"rawItems">,
+): Promise<boolean> {
+  const item = await ctx.db.get(id);
+  if (item?.state !== "waiting_ai") return false;
+  const now = Date.now();
+  const { extractionStartedAt } = item;
+  if (
+    extractionStartedAt !== undefined &&
+    now - extractionStartedAt < CLAIM_TTL_MS
+  ) {
+    return false;
+  }
+  await ctx.db.patch(id, { extractionStartedAt: now });
+  return true;
 }

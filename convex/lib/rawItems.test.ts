@@ -1,13 +1,19 @@
 import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../_generated/api";
+import { createMockProvider } from "../ai/mock";
+import {
+  ENTRY_EXTRACTION_SCHEMA_NAME,
+  EntryExtraction,
+} from "../ai/schemas/entryExtraction";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { insertEntry } from "./entries";
 import type { RawItemState } from "./enums";
 import type { AppErrorCode } from "./errors";
 import {
+  claimRawItem,
   IRRELEVANT_DISCARD_MIN_CONFIDENCE,
   transitionRawItem,
 } from "./rawItems";
@@ -244,6 +250,7 @@ describe("transitionRawItem: allowed transitions (§10.5)", () => {
     ["an extraction error", FAILED],
     ["relevant:false with low confidence", LOW_CONFIDENCE],
     ["relevant:false just below the minimum", JUST_BELOW_MIN],
+    ["a relevant reply", RELEVANT],
   ])(
     "waiting_ai → manual after %s keeps that extraction",
     async (_label, extraction) => {
@@ -258,6 +265,28 @@ describe("transitionRawItem: allowed transitions (§10.5)", () => {
       expectSetIffRules(item);
     },
   );
+
+  it("waiting_ai → manual takes the partial fixture, which cannot become an entry", async () => {
+    const t = await setup();
+    const waiting = await itemIn(t, "waiting_ai");
+    const { data, provider, model } =
+      await createMockProvider().generateStructuredOutput({
+        prompt: "[mock:variant=partial]",
+        schema: EntryExtraction,
+        schemaName: ENTRY_EXTRACTION_SCHEMA_NAME,
+      });
+    expect(data).toMatchObject({ relevant: true, summary: null });
+    const extraction: Extraction = {
+      ok: true,
+      provider,
+      model,
+      relevant: data.relevant,
+      confidence: data.confidence,
+      processedAt: ANALYSIS.processedAt,
+    };
+    const item = await transition(t, waiting._id, "manual", { extraction });
+    expect(item).toMatchObject({ state: "manual", extraction });
+  });
 
   it("waiting_ai → manual from the ai backlog (onlyNew) has no extraction", async () => {
     const t = await setup();
@@ -507,12 +536,6 @@ describe("transitionRawItem: a wrong extra for an allowed transition is invalid 
       }),
     ],
     [
-      "waiting_ai → manual with relevant:true",
-      "waiting_ai",
-      "manual",
-      () => ({ extraction: RELEVANT }),
-    ],
-    [
       "waiting_ai → manual with relevant:false at the minimum confidence",
       "waiting_ai",
       "manual",
@@ -602,5 +625,70 @@ describe("transitionRawItem: a wrong extra for an allowed transition is invalid 
       "invalid",
     );
     await expectRefused(t, waiting._id, "manual", { extraction }, "invalid");
+  });
+});
+
+describe("claimRawItem", () => {
+  const START = Date.UTC(2027, 0, 15);
+  const TEN_MINUTES = 10 * 60 * 1000;
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const claim = (t: T, id: Id<"rawItems">) =>
+    t.run((ctx) => claimRawItem(ctx, id));
+  const read = (t: T, id: Id<"rawItems">) => t.run((ctx) => ctx.db.get(id));
+
+  it("claims a waiting item once, until the longest action run has passed", async () => {
+    vi.useFakeTimers();
+    const t = await setup();
+    const { _id } = await itemIn(t, "waiting_ai");
+    vi.setSystemTime(START);
+
+    await expect(claim(t, _id)).resolves.toBe(true);
+    await expect(read(t, _id)).resolves.toMatchObject({
+      state: "waiting_ai",
+      extractionStartedAt: START,
+    });
+
+    vi.setSystemTime(START + TEN_MINUTES - 1);
+    await expect(claim(t, _id)).resolves.toBe(false);
+    await expect(read(t, _id)).resolves.toMatchObject({
+      extractionStartedAt: START,
+    });
+
+    vi.setSystemTime(START + TEN_MINUTES);
+    await expect(claim(t, _id)).resolves.toBe(true);
+    await expect(read(t, _id)).resolves.toMatchObject({
+      extractionStartedAt: START + TEN_MINUTES,
+    });
+  });
+
+  it.each(["processed", "manual", "discarded"] as const)(
+    "refuses a %s item without writing",
+    async (path) => {
+      const t = await setup();
+      const item = await itemIn(t, path);
+
+      await expect(claim(t, item._id)).resolves.toBe(false);
+      await expect(read(t, item._id)).resolves.toStrictEqual(item);
+    },
+  );
+
+  it("refuses an item that no longer exists", async () => {
+    const t = await setup();
+    const { _id } = await itemIn(t, "waiting_ai");
+    await t.run((ctx) => ctx.db.delete(_id));
+
+    await expect(claim(t, _id)).resolves.toBe(false);
+  });
+
+  it("is not copied from a wider item on insert", async () => {
+    const t = await setup();
+    const wide = { ...ITEM, extractionStartedAt: START };
+    const item = await transition(t, null, "waiting_ai", { item: wide });
+
+    expect(item).not.toHaveProperty("extractionStartedAt");
   });
 });

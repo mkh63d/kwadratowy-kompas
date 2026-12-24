@@ -15,6 +15,7 @@ import schema from "../schema";
 import {
   enqueueDiscord,
   pauseInScope,
+  recheckOutboxRow,
   releasePaused,
   resolveRoute,
   skipOutboxRows,
@@ -765,6 +766,25 @@ describe("crosspost gating (R4.3)", () => {
     await expectRefused(t, entryId);
   });
 
+  it("refuses site-only news even when its source allows crossposting", async () => {
+    const { t, entryId } = await posted({
+      type: "news",
+      sourceKey: "startupywpolsce-wa",
+      noCrosspost: false,
+    });
+
+    await expectRefused(t, entryId);
+  });
+
+  it("allows the same entry once it is no longer news", async () => {
+    const { t, entryId } = await posted({
+      sourceKey: "startupywpolsce-wa",
+      noCrosspost: false,
+    });
+
+    expect((await enqueue(t, entryId, "crosspost")).kind).toBe("queued");
+  });
+
   it("refuses a channel whose routes all forbid it", async () => {
     const t = await setup();
     await addRoute(t, { channelId: OTHER, crosspost: false });
@@ -1325,21 +1345,59 @@ describe("discord backlog scopes (§6.3)", () => {
     },
   );
 
-  it("skip also takes delete rows and rows held by another switch", async () => {
+  it("skip also takes rows held by another switch", async () => {
     const t = await setup();
     await flip(t, "discord", false);
     await flip(t, CHANNEL, false);
     const entryId = await addEntry(t);
-    const ids = [await addRow(t, entryId, "delete", "paused")];
     const heldId = await addRow(t, entryId, "update", "paused");
     await t.run((ctx) => ctx.db.patch(heldId, { channelId: ROUTED }));
 
     await turnOn(t, "discord", "skip");
 
-    expect(await statuses(t, [...ids, heldId])).toStrictEqual([
-      "skipped",
-      "skipped",
+    expect(await statuses(t, [heldId])).toStrictEqual(["skipped"]);
+  });
+
+  it.each(UNGATED)("skip releases a paused %s row", async (action) => {
+    const t = await setup();
+    await flip(t, "discord", false);
+    const entryId = await addEntry(t, {}, { status: "withdrawn" });
+    const id = await addRow(t, entryId, action, "paused");
+
+    await turnOn(t, "discord", "skip");
+
+    expect((await row(t, id)).status).toBe("pending");
+    expect((await row(t, id)).skipReason).toBeUndefined();
+    expect((await deliveries(t)).map((job) => job.args[0] as unknown)).toEqual([
+      { outboxId: id },
     ]);
+  });
+
+  it.each(GATED)("skip drops a paused %s row", async (action) => {
+    const t = await setup();
+    await flip(t, "discord", false);
+    const entryId = await addEntry(t);
+    const id = await addRow(t, entryId, action, "paused");
+
+    await turnOn(t, "discord", "skip");
+
+    expect(await row(t, id)).toMatchObject({
+      status: "skipped",
+      skipReason: "backlog_skipped",
+    });
+    expect(await deliveries(t)).toStrictEqual([]);
+  });
+
+  it("skip keeps a teardown paused while its channel is off", async () => {
+    const t = await setup();
+    await flip(t, "discord", false);
+    await flip(t, `discord.channel:${POSTED}`, false);
+    const entryId = await addEntry(t, {}, { status: "withdrawn" });
+    const id = await addRow(t, entryId, "delete", "paused");
+
+    await turnOn(t, "discord", "skip");
+
+    expect((await row(t, id)).status).toBe("paused");
   });
 
   it("a send leaves a row with a malformed channel id paused", async () => {
@@ -1387,5 +1445,131 @@ describe("discord backlog scopes (§6.3)", () => {
       "skipped",
       "paused",
     ]);
+  });
+});
+
+describe("recheckOutboxRow (§8.4, at send time)", () => {
+  async function scene(
+    patch: Partial<Doc<"entries">> = {},
+    { withPost = true } = {},
+  ) {
+    const t = await setup();
+    const entryId = await addEntry(t, {}, patch);
+    if (withPost) await addPost(t, entryId, { channelId: ROUTED });
+    return { t, entryId };
+  }
+
+  const recheck = (
+    t: T,
+    entryId: Id<"entries">,
+    action: OutboxAction,
+    channelId = ROUTED,
+  ) => t.run((ctx) => recheckOutboxRow(ctx, { entryId, action, channelId }));
+
+  it.each(ALL_ACTIONS)("lets %s through for a posted entry", async (action) => {
+    const { t, entryId } = await scene();
+
+    await expect(recheck(t, entryId, action)).resolves.toMatchObject({
+      kind: "send",
+      entry: { _id: entryId },
+      post: { channelId: ROUTED },
+    });
+  });
+
+  it("lets a create through without a post", async () => {
+    const { t, entryId } = await scene({}, { withPost: false });
+
+    await expect(recheck(t, entryId, "create")).resolves.toMatchObject({
+      kind: "send",
+      post: null,
+    });
+  });
+
+  it.each([...REFRESH, ...UNGATED])(
+    "refuses %s without a main post",
+    async (action) => {
+      const { t, entryId } = await scene({}, { withPost: false });
+
+      await expect(recheck(t, entryId, action)).resolves.toStrictEqual({
+        kind: "refused",
+      });
+    },
+  );
+
+  it.each(GATED)("refuses %s for an archived entry", async (action) => {
+    const { t, entryId } = await scene({ status: "archived" });
+
+    await expect(recheck(t, entryId, action)).resolves.toStrictEqual({
+      kind: "refused",
+    });
+  });
+
+  it.each(UNGATED)("lets %s through for a withdrawn entry", async (action) => {
+    const { t, entryId } = await scene({ status: "withdrawn" });
+
+    await expect(recheck(t, entryId, action)).resolves.toMatchObject({
+      kind: "send",
+    });
+  });
+
+  it("refuses a sponsored entry while sponsoring is off", async () => {
+    const { t, entryId } = await scene({ sponsored: true });
+
+    await expect(recheck(t, entryId, "update")).resolves.toStrictEqual({
+      kind: "refused",
+    });
+  });
+
+  it("refuses an entry that no longer exists", async () => {
+    const { t, entryId } = await scene();
+    await t.run((ctx) => ctx.db.delete(entryId));
+
+    await expect(recheck(t, entryId, "delete")).resolves.toStrictEqual({
+      kind: "refused",
+    });
+  });
+
+  it.each([
+    { noCrosspost: true },
+    { type: "news" as const, sourceKey: "startupywpolsce-wa" },
+  ])("refuses a crosspost of %j", async (patch) => {
+    const { t, entryId } = await scene({ noCrosspost: false, ...patch });
+
+    await expect(recheck(t, entryId, "crosspost")).resolves.toStrictEqual({
+      kind: "refused",
+    });
+    await expect(recheck(t, entryId, "update")).resolves.toMatchObject({
+      kind: "send",
+    });
+  });
+
+  it.each([
+    "discord",
+    `discord.channel:${ROUTED}`,
+    `discord.crosspost:${ROUTED}`,
+  ] as const)("pauses a crosspost while %s is off", async (key) => {
+    const { t, entryId } = await scene();
+    await flip(t, key, false);
+
+    await expect(recheck(t, entryId, "crosspost")).resolves.toStrictEqual({
+      kind: "paused",
+    });
+  });
+
+  it("checks the switch of the post's channel, not the row's", async () => {
+    const { t, entryId } = await scene();
+    await flip(t, `discord.channel:${ROUTED}`, false);
+
+    await expect(recheck(t, entryId, "create", OTHER)).resolves.toStrictEqual({
+      kind: "paused",
+    });
+  });
+
+  it("refuses a malformed channel id", async () => {
+    const { t, entryId } = await scene({}, { withPost: false });
+
+    await expect(
+      recheck(t, entryId, "create", "#granty"),
+    ).resolves.toStrictEqual({ kind: "refused" });
   });
 });

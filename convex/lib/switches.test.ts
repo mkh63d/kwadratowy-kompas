@@ -528,20 +528,26 @@ describe("setSwitch: backlog (R2.5)", () => {
     await expect(backlogCountOf(t, key)).resolves.toBe(0);
   });
 
-  it("stops counting at 1000 and names the cap in the refusal", async () => {
+  it("counts ai exactly below its cap", async () => {
+    const t = setup();
+    await t.run((ctx) => insertRawItems(ctx, "waiting_ai", 199));
+    await expect(backlogCountOf(t, "ai")).resolves.toBe(199);
+  });
+
+  it("stops counting ai at 200 and names the cap in the refusal", async () => {
     const t = setup();
     await t.run(async (ctx) => {
-      await insertRawItems(ctx, "waiting_ai", 1001);
+      await insertRawItems(ctx, "waiting_ai", 201);
       await ctx.db.insert("switches", {
         key: "ai",
         enabled: false,
         updatedAt: 0,
       });
     });
-    await expect(backlogCountOf(t, "ai")).resolves.toBe(1000);
+    await expect(backlogCountOf(t, "ai")).resolves.toBe(200);
     await expect(
       t.run((ctx) => setSwitch(ctx, { key: "ai", enabled: true })),
-    ).rejects.toThrow(/1000\+/);
+    ).rejects.toThrow(/ 200\+ /);
   });
 });
 

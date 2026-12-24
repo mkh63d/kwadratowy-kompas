@@ -191,7 +191,7 @@ not edit hot files. "Wave 3" below means that feature work.
 | D31 | §14 lists the shared names; a name that is not there is added in a contract PR (plan §8).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | One source, no drift.                                                                                                                                                                                                                                                                                                                                                     |
 | D32 | **Sponsoring off stops new sponsored output; Discord posts already sent stay**. While `sponsoring` is off: `insertEntry`/`patchEntry` refuse `sponsored:true`, `enqueueDiscord` refuses `create`/`update`/`pin`/`crosspost`/`remind` for sponsored entries (R4.6), and the site, MCP and feeds hide sponsored entries (§10.3). Turning it off enqueues nothing; messages already on Discord stay (teardown actions `unpin`/`archive`/`delete` still work). **Deliberate exception** to plan §4.11 "ukryte wszędzie": Discord is the one place where already-posted sponsored entries remain visible. No sponsored entry can exist before 6.1 (off is the default). Consequence: while off, `getBySlug` returns `null` for a sponsored entry, so the link in a kept Discord post opens an unavailable-entry page (6.1 makes it a neutral "wpis niedostępny" page), and moderator edits (`update` refused) no longer reach that post. **Switching `sponsoring` back on:** deferred to 6.1; in wave 2 nothing is sent automatically, and stale kept posts are not refreshed. | Simplest; no delete/re-create cycle, so pins, reactions and replies survive.                                                                                                                                                                                                                                                                                              |
 | D33 | `entries.sortAt = deadline ?? startsAt ?? publishedAt ?? _creationTime` (`insertEntry` uses `Date.now()` for the last fallback, since `_creationTime` does not exist before insert), maintained by the lifecycle helpers, indexed `by_status_sortAt`; `list` paginates on it, `order` asc or desc.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | A paginated Convex query follows one index; a combined sort key needs its own field.                                                                                                                                                                                                                                                                                      |
-| D34 | Backlog handling (§6.3) runs in self-rescheduling internal batches of 100 rows, not inside `setSwitch`'s transaction.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Convex caps scheduled functions and reads/writes per mutation; a week-long `ai` outage must still be recoverable.                                                                                                                                                                                                                                                         |
+| D34 | Backlog handling (§6.3) runs in self-rescheduling internal batches of 100 rows (50 raw items), not inside `setSwitch`'s transaction.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Convex caps scheduled functions and reads/writes per mutation; a week-long `ai` outage must still be recoverable.                                                                                                                                                                                                                                                         |
 | D35 | OG crawler rewrite matches only link-preview bots (Facebook, LinkedIn, X/Twitter, Slack, Discord, WhatsApp, Telegram), never search engines.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Search engines index the SPA page; no cloaking risk.                                                                                                                                                                                                                                                                                                                      |
 
 ### Plan ↔ template conflicts (surfaced, not silently resolved)
@@ -283,20 +283,21 @@ Search index: `search_text` on `searchText`, filter fields `status`, `type`.
 
 ### 4.3 `rawItems` (owner `convex/ingest/tables.ts`)
 
-| Field           | Type                                                                                                                                                                                                                     | Notes                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `sourceKey`     | string                                                                                                                                                                                                                   |                                                                      |
-| `externalId`    | string                                                                                                                                                                                                                   | Dedup key with `sourceKey`.                                          |
-| `text`          | string                                                                                                                                                                                                                   | As received, not scrubbed (R3.4, D25); ≤ 20 000 chars.               |
-| `url`           | string?                                                                                                                                                                                                                  |                                                                      |
-| `postedAt`      | number?                                                                                                                                                                                                                  |                                                                      |
-| `receivedAt`    | number                                                                                                                                                                                                                   |                                                                      |
-| `contentHash`   | string                                                                                                                                                                                                                   | SHA-256 hex of normalised text; cross-source hint only.              |
-| `state`         | `RawItemState`                                                                                                                                                                                                           | Transitions only via `transitionRawItem` (§10.5).                    |
-| `discardReason` | `DiscardReason`?                                                                                                                                                                                                         | Set iff `state: discarded`.                                          |
-| `extraction`    | union, optional: `{ ok: true; provider: string; model: string; relevant: boolean; confidence: number; processedAt: number }` \| `{ ok: false; provider: string; model: string; errorCode: string; processedAt: number }` | `errorCode` = `AIProviderError` code (`timeout`, `bad_response`, …). |
-| `entryId`       | `Id<"entries">`?                                                                                                                                                                                                         | Set iff `state: processed`.                                          |
-| `submittedBy`   | `Id<"users">`?                                                                                                                                                                                                           | Form submissions.                                                    |
+| Field                 | Type                                                                                                                                                                                                                     | Notes                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `sourceKey`           | string                                                                                                                                                                                                                   |                                                                      |
+| `externalId`          | string                                                                                                                                                                                                                   | Dedup key with `sourceKey`.                                          |
+| `text`                | string                                                                                                                                                                                                                   | As received, not scrubbed (R3.4, D25); ≤ 20 000 chars.               |
+| `url`                 | string?                                                                                                                                                                                                                  |                                                                      |
+| `postedAt`            | number?                                                                                                                                                                                                                  |                                                                      |
+| `receivedAt`          | number                                                                                                                                                                                                                   |                                                                      |
+| `contentHash`         | string                                                                                                                                                                                                                   | SHA-256 hex of normalised text; cross-source hint only.              |
+| `state`               | `RawItemState`                                                                                                                                                                                                           | Transitions only via `transitionRawItem` (§10.5).                    |
+| `discardReason`       | `DiscardReason`?                                                                                                                                                                                                         | Set iff `state: discarded`.                                          |
+| `extraction`          | union, optional: `{ ok: true; provider: string; model: string; relevant: boolean; confidence: number; processedAt: number }` \| `{ ok: false; provider: string; model: string; errorCode: string; processedAt: number }` | `errorCode` = `AIProviderError` code (`timeout`, `bad_response`, …). |
+| `extractionStartedAt` | number?                                                                                                                                                                                                                  | Set by `claimRawItem` (§10.5).                                       |
+| `entryId`             | `Id<"entries">`?                                                                                                                                                                                                         | Set iff `state: processed`.                                          |
+| `submittedBy`         | `Id<"users">`?                                                                                                                                                                                                           | Form submissions.                                                    |
 
 Indexes: `by_source_externalId [sourceKey, externalId]`, `by_state [state, receivedAt]`,
 `by_contentHash [contentHash]`, `by_submittedBy [submittedBy, receivedAt]` (D29).
@@ -448,33 +449,38 @@ Source ids in pattern keys match `[a-z0-9-]+`; channel ids are digits only.
 
 Execution (D34): `setSwitch` writes `switches` + `switchLog` (with the backlog count) and schedules
 `internal.switches.backlog.processBatch({ key, mode, cursor? })`, which handles ≤ 100 rows per run
-and reschedules itself until the scope is done. It returns `continued`, `done`, `stopped` or
+(≤ 50 `rawItems` for `ai`) and reschedules itself until the scope is done. It returns `continued`, `done`, `stopped` or
 `stalled` (a run made no progress; logged).
 
 - The cursor starts as the id of the `switchLog` row of the change. Only the chain started by the
   **newest** log row of that key may act, so on→off→on cannot leave two chains on the same key.
-- `backlogCount` reads at most 1000 rows (also when it filters them), so a result of 1000 means
-  "1000+" and `setSwitch` never does an unbounded read.
+- `backlogCount` reads at most 1000 outbox rows (`discord*`) or 200 `rawItems` (`ai`), also when it
+  filters them, so a result equal to the cap means "1000+" or "200+" and `setSwitch` never does an
+  unbounded read. The `ai` numbers are low because a row can be about 64 KiB (20 000 three-byte
+  characters plus a URL) and one Convex transaction reads at most 16 MiB: code that stores raw items
+  must keep a whole row near that size.
 - **`ai` on:** backlog = `rawItems` `waiting_ai` received no later than the switch change. `process` →
   schedule `extract` per item; item n of the backlog runs at the time of the change + n × 2 s.
   `onlyNew` → `transitionRawItem(→ manual)`. Count × `AI_COST_PER_ITEM_USD` is shown by 3.2.
 - **`discord*` on:** backlog = `paused` rows in scope. A row is released (`pending` + scheduled) only
   when **all** its switches are on (`discord`, its channel, and for `crosspost` the crosspost switch).
   `skip` → `skipped` (`backlog_skipped`) only for rows that already existed when the mode was chosen;
-  newer rows are released as with `send`.
+  newer rows are released as with `send`. **`skip` never drops `unpin`, `archive` or `delete`**: those
+  rows are released as with `send`, because a dropped takedown could not be enqueued again.
 - **`discord*` off:** `pending` rows in scope → `paused`, not yet started deliveries cancelled.
 - Other keys have no backlog.
 
 Known limitations:
 
 - `ai` off does not cancel `extract` jobs already scheduled, so off → on(`process`) schedules the same
-  items twice. `extract` must check `ai` and `state === "waiting_ai"`, and claim the item, before it
-  calls the model (3.4).
-- With 1000+ waiting items, an ingest racing the switch change can leave an item in `waiting_ai` with
+  items twice. `extract` must check `ai`, then call `claimRawItem`, before it calls the model (3.4).
+- With 200+ waiting items, an ingest racing the switch change can leave an item in `waiting_ai` with
   no job; the next off → on picks it up.
 - A release chain of one key may release rows that a later `skip` of another key meant to drop.
   An on(`skip`) made before the pause chain has run leaves the still `pending` rows to be sent.
 - A new event folded into an old paused row shares that row's fate.
+- 3.2 must show an `ai` count of 200 (and a `discord*` count of 1000) as "200+" ("1000+"): the cost
+  estimate built from it is then only a lower bound.
 
 ---
 
@@ -615,14 +621,17 @@ Returns `{ kind: "queued" | "paused" | "coalesced", outboxId }` or
 | unpin    | `unpin`                                | any           | main post's `channelId` | **no**                     | `pending`/`paused` `pin` rows → `skipped` (`cancelled_by_teardown`); result `no_post`. Never touches a `create`.                                             |
 | teardown | `archive`, `delete`                    | any           | main post's `channelId` | **no**                     | if a `create` is `pending`/`paused` → it becomes `skipped` (`cancelled_by_teardown`), result `cancelled_create`; else `no_post`                              |
 
-Then, for every group: crosspost gating (R4.3, `crosspost` only) → coalescing on `pending|paused`
+Then, for every group: crosspost gating (R4.3 and site-only entries, `crosspost` only) → coalescing on `pending|paused`
 same `(entryId, action)` → switches (`discord`, `discord.channel:<channelId>`, and for crosspost
 `discord.crosspost:<channelId>`) → insert `paused` or insert `pending` + schedule.
 Coalescing into a `paused` row whose switches are all on releases it: the result is `coalesced` and
 `deliver` is scheduled.
 `delete` additionally marks every `pending`/`paused` row of the entry `skipped`
-(`superseded_by_delete`). `deliver` (3.3) re-runs the same group checks at send time; a refusal
-other than a switch (switch off → `paused`) makes the row `skipped` (`recheck_refused`), never `failed`.
+(`superseded_by_delete`). `deliver` (3.3) re-runs the same group checks at send time with
+`recheckOutboxRow(ctx, row)`, which only reads and returns `{ kind: "send", entry, post }`,
+`{ kind: "paused" }` (a switch is off) or `{ kind: "refused" }` (any other refusal: the row becomes
+`skipped` (`recheck_refused`), never `failed`). A `create` that returns a `post` is sent as an update
+of it, and its switches are those of the post's channel.
 
 **Desired-state rule (R4.11).** Convex does not order concurrent scheduled actions, so no action
 relies on the previous one having run:
@@ -702,7 +711,9 @@ callbacks: { afterUserCreatedOrUpdated } })` (the spelling is the library's), ex
   Used by `api.accounts.mutations.setRole` (adminMutation, 3.2 builds the UI) and
   `internal.accounts.cli.grantRole({ email, role })` (unknown e-mail → `not_found`).
 - `convex/lib/email.ts`: `sendEmail({ to, subject, text })`, `EMAIL_PROVIDER` `log` (default) |
-  `resend`. `log` masks the address but prints the text, **code included**, to the Convex logs.
+  `resend`. `log` masks the address but prints the text, **code included**, to the Convex logs, so it
+  works only when `SITE_URL` is a localhost address (`localhost`, `127.0.0.1`, `[::1]`). Otherwise,
+  also when `SITE_URL` is unset, sending fails with a `config` error.
   Resend calls time out after 10 s. Errors carry `code` `config` or `unavailable` and never quote the
   key.
 - First admin: `docs/runbook-bootstrap.md`.
@@ -712,10 +723,16 @@ callbacks: { afterUserCreatedOrUpdated } })` (the spelling is the library's), ex
 - Banner and source link (R6): the banner appears when `ping` has not answered within 10 s; "Kod
   źródłowy" points to the repository, or to `/tree/<VITE_COMMIT_SHA>` when that looks like a commit.
 
-**Before registration opens to the public** (none of this is built yet): a limit on sent e-mails
-(today 50 anonymous reset requests send 50 e-mails to the victim), protection against locking an owner
-out with wrong codes, no account enumeration through error messages, and error names the UI can rely
-on. On production set `EMAIL_PROVIDER=resend` before auth is first deployed, and never set
+**Before the first production deploy** (not built yet): a limit on password-reset e-mails. Closed
+registration does not stop them: today 50 anonymous reset requests send 50 e-mails to the victim,
+each replacing the previous code.
+
+**Before registration opens to the public** (none of this is built yet): a limit on every sent
+e-mail, protection against locking an owner out with wrong codes, no account enumeration through
+error messages, error names the UI can rely on, and a stop to anonymous writes to `authRateLimits`:
+`auth:signIn` without a `provider`, with any `email` and a `code`, skips `passwordProvider` and
+stores a row even while registration is off, so the table grows without bound and a real address's
+code attempts can be used up. On production set `EMAIL_PROVIDER=resend` before auth is first deployed, and never set
 `AUTH_LOG_LEVEL=DEBUG` or `AUTH_LOG_SECRETS=true`.
 
 ---
@@ -733,10 +750,14 @@ on. On production set `EMAIL_PROVIDER=resend` before auth is first deployed, and
 | `setFeatured(ctx, id, until \| null)`         | `published` only                                                                                            | `pin` / `unpin`.                                                                                                                                                                                                                                                                                                                                                 |
 | `archiveEntry(ctx, id, reason)`               | `published` → `archived`                                                                                    | sets `archiveReason`, clears `featuredUntil`; `archive`.                                                                                                                                                                                                                                                                                                         |
 | `withdrawEntry(ctx, id, reason)`              | `published` \| `archived` → `withdrawn`                                                                     | sets `withdrawReason`, clears `featuredUntil`; `delete`.                                                                                                                                                                                                                                                                                                         |
-| `mergeEntry(ctx, dupId, targetId, { by })`    | dup `pending` → `rejected`; dup `published`/`archived` → `withdrawn` (`duplicate`); target status unchanged | preconditions, else `conflict`: `dupId ≠ targetId`; neither terminal; neither has `mergedInto`. Sets `dup.mergedInto`; target `attributionSourceKeys` ∪= dup's (+ dup `sourceKey` if that source has `attribution` or `newsSiteOnly`), `noCrosspost` \|\|= dup's; target `update` only if target is `published`.                                                 |
+| `mergeEntry(ctx, dupId, targetId, { by })`    | dup `pending` → `rejected`; dup `published`/`archived` → `withdrawn` (`duplicate`); target status unchanged | preconditions, else `conflict`: `dupId ≠ targetId`; neither terminal; neither has `mergedInto`. Sets `dup.mergedInto`; target `attributionSourceKeys` ∪= dup's (+ dup `sourceKey` if that source has `attribution`, `newsSiteOnly` or `noCrosspost`), `noCrosspost` \|\|= dup's; target `update` only if target is `published`.                                  |
 | `uniqueSlug(ctx, title)`                      | –                                                                                                           | diacritics folded, `[a-z0-9-]`, ≤ 60 chars, `-2`, `-3`…                                                                                                                                                                                                                                                                                                          |
 
 Terminal statuses: `rejected`, `withdrawn`. Archived entries can be restored or withdrawn.
+
+The `by` argument of `patchEntry`, `publishEntry`, `rejectEntry` and `mergeEntry` is **not stored**:
+there is no audit trail of who moderated an entry. Adding one needs a contract PR before 3.2 relies
+on it.
 
 `insertEntry` takes only the `NewEntry` fields; anything else on the object is ignored. In
 `patchEntry`, `undefined` on a required field means "not provided" and on an optional one clears it.
@@ -746,8 +767,6 @@ it as retryable).
 
 Known limitations:
 
-- Merging a duplicate from a source that has only `noCrosspost` does not remember the source, so the
-  flag can later be removed from the target.
 - Merges can chain (A→B, then B→C); readers of `mergedInto` must follow the chain.
 - Sending an unchanged `sponsored: true` while `sponsoring` is off rejects the whole patch: forms must
   send changed fields only.
@@ -790,8 +809,8 @@ type PublicEntry = {
 ```
 
 `toPublicEntry` throws `invalid` for an entry that was never published. Attributions and promos come
-only from `attributionSourceKeys`, so a source with a `promoLine` but no `attribution` shows no promo
-on its own entries (`newsSiteOnly` adds the key only in `mergeEntry`).
+only from `attributionSourceKeys`, and only for sources that have an `attribution`: a source with a
+`promoLine` but no `attribution` shows no promo, and the internal `sources.name` is never public.
 Never includes `createdBy`, `rawItemId`, `discord*`, `mergedInto`, `searchText`, `sourceRef`.
 
 - Public queries in `convex/entries/queries.ts` (stubs in 2.1 returning empty results with the final
@@ -829,27 +848,32 @@ apply it on top (R7.3).
 
 ### 10.4 Discord (`discordOutbox.ts`)
 
-`enqueueDiscord`, `skipOutboxRows`, `resolveRoute`, `pauseInScope`, `releasePaused`. Only lifecycle
+`enqueueDiscord`, `skipOutboxRows`, `resolveRoute`, `recheckOutboxRow`, `readMainPost`, `pauseInScope`,
+`releasePaused`. Only lifecycle
 helpers, crons and `deliver` call `enqueueDiscord`/`skipOutboxRows`.
 
 ### 10.5 Raw items (`rawItems.ts`)
 
 `transitionRawItem(ctx, id, to, extra)` enforces:
 
-| From         | To           | By                                                                                                                                                                                 | Extra                                                                    |
-| ------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| (insert)     | `waiting_ai` | `ingestRaw`                                                                                                                                                                        | –                                                                        |
-| (insert)     | `discarded`  | `ingestRaw` pre-filter                                                                                                                                                             | `discardReason: prefilter`                                               |
-| `waiting_ai` | `processed`  | `extract`, relevant                                                                                                                                                                | `entryId` (pending entry via `insertEntry`), `extraction` `{ ok: true }` |
-| `waiting_ai` | `discarded`  | `extract`, `relevant:false` and `confidence ≥ 0.7`                                                                                                                                 | `irrelevant`, `extraction` `{ ok: true }`                                |
-| `waiting_ai` | `manual`     | `extract` error/invalid response (`extraction` `{ ok: false, errorCode }`), or `relevant:false` with `confidence < 0.7` (`{ ok: true }`); `ai` backlog `onlyNew` (no `extraction`) |                                                                          |
-| `manual`     | `processed`  | moderator creates the entry by hand (3.2)                                                                                                                                          | `entryId`                                                                |
-| `manual`     | `discarded`  | moderator dismisses (3.2)                                                                                                                                                          | `dismissed`                                                              |
-| `discarded`  | `manual`     | moderator restores (3.2)                                                                                                                                                           | –                                                                        |
+| From         | To           | By                                                                                                                                                                                                                                                          | Extra                                                                    |
+| ------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| (insert)     | `waiting_ai` | `ingestRaw`                                                                                                                                                                                                                                                 | –                                                                        |
+| (insert)     | `discarded`  | `ingestRaw` pre-filter                                                                                                                                                                                                                                      | `discardReason: prefilter`                                               |
+| `waiting_ai` | `processed`  | `extract`, relevant                                                                                                                                                                                                                                         | `entryId` (pending entry via `insertEntry`), `extraction` `{ ok: true }` |
+| `waiting_ai` | `discarded`  | `extract`, `relevant:false` and `confidence ≥ 0.7`                                                                                                                                                                                                          | `irrelevant`, `extraction` `{ ok: true }`                                |
+| `waiting_ai` | `manual`     | `extract` error/invalid response (`extraction` `{ ok: false, errorCode }`), `relevant:false` with `confidence < 0.7`, or a relevant reply that cannot become an entry, such as a missing summary (`{ ok: true }`); `ai` backlog `onlyNew` (no `extraction`) |                                                                          |
+| `manual`     | `processed`  | moderator creates the entry by hand (3.2)                                                                                                                                                                                                                   | `entryId`                                                                |
+| `manual`     | `discarded`  | moderator dismisses (3.2)                                                                                                                                                                                                                                   | `dismissed`                                                              |
+| `discarded`  | `manual`     | moderator restores (3.2)                                                                                                                                                                                                                                    | –                                                                        |
 
 `IRRELEVANT_DISCARD_MIN_CONFIDENCE = 0.7` is exported. `id: null` is an insert, with the item in
 `extra.item`. A wrong move → `conflict`, a wrong `extra` → `invalid`; check `state` first, because a
 late result can get either. `processed` checks that the entry exists, not that it is `pending`.
+
+`claimRawItem(ctx, id) → boolean` sets `extractionStartedAt` on a `waiting_ai` item and returns
+`true`. It returns `false` for a missing item, another state, or a claim younger than 10 minutes (the
+longest a Convex action may run). It does not check the `ai` switch.
 
 ### 10.6 AI extraction contract
 
@@ -1035,22 +1059,24 @@ Shared names that feature work relies on (D31).
 
 ### `convex/lib/` exports
 
-| File                               | Exports                                                                                                                                                                    |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `functions.ts`                     | `publicQuery`, `userQuery`, `userMutation`, `moderatorQuery`, `moderatorMutation`, `adminQuery`, `adminMutation`, `type Viewer`, `isWrapped`                               |
-| `errors.ts`                        | `type AppErrorCode`, `appError`                                                                                                                                            |
-| `switches.ts`                      | `type SwitchKey`, `type BacklogMode`, `SWITCH_DEFAULTS`, `SWITCH_PATTERNS`, `isValidSwitchKey`, `isEnabled`, `assertEnabled`, `setSwitch`, `backlogCount`                  |
-| `entries.ts`                       | `type NewEntry`, `type EntryPatch`, `insertEntry`, `patchEntry`, `publishEntry`, `rejectEntry`, `setFeatured`, `archiveEntry`, `withdrawEntry`, `mergeEntry`, `uniqueSlug` |
-| `publicEntry.ts`                   | `type PublicEntry`, `publicEntryValidator`, `toPublicEntry`                                                                                                                |
-| `visibility.ts`                    | `isListed`, `isViewable`, `isSiteOnly`                                                                                                                                     |
-| `discordOutbox.ts`                 | `enqueueDiscord`, `skipOutboxRows`, `resolveRoute`, `pauseInScope`, `releasePaused`, `type EnqueueResult`, `type Route`                                                    |
-| `rawItems.ts`                      | `transitionRawItem`, `IRRELEVANT_DISCARD_MIN_CONFIDENCE`                                                                                                                   |
-| `ingestToken.ts`                   | `generateIngestToken`, `parseIngestToken`, `hashIngestToken`, `timingSafeEqualHex`                                                                                         |
-| `roles.ts`                         | `changeRole`                                                                                                                                                               |
-| `email.ts`                         | `sendEmail`                                                                                                                                                                |
-| `accounts/auth.ts` (not in `lib/`) | `passwordProvider`, `afterUserCreatedOrUpdated`, `emailSchema`                                                                                                             |
-| `enums.ts`                         | §4.1                                                                                                                                                                       |
-| `testing/fixtures.ts`              | `createUser(t, { role })` → `{ userId, asUser }` (tests only)                                                                                                              |
+| File                               | Exports                                                                                                                                                                       |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `functions.ts`                     | `publicQuery`, `userQuery`, `userMutation`, `moderatorQuery`, `moderatorMutation`, `adminQuery`, `adminMutation`, `type Viewer`, `isWrapped`                                  |
+| `errors.ts`                        | `type AppErrorCode`, `appError`                                                                                                                                               |
+| `switches.ts`                      | `type SwitchKey`, `type BacklogMode`, `SWITCH_DEFAULTS`, `SWITCH_PATTERNS`, `isValidSwitchKey`, `isEnabled`, `assertEnabled`, `setSwitch`, `backlogCount`, `backlogScopeOf`   |
+| `entries.ts`                       | `type NewEntry`, `type EntryPatch`, `insertEntry`, `patchEntry`, `publishEntry`, `rejectEntry`, `setFeatured`, `archiveEntry`, `withdrawEntry`, `mergeEntry`, `uniqueSlug`    |
+| `publicEntry.ts`                   | `type PublicEntry`, `publicEntryValidator`, `toPublicEntry`                                                                                                                   |
+| `visibility.ts`                    | `isListed`, `isViewable`, `isSiteOnly`                                                                                                                                        |
+| `discordOutbox.ts`                 | `enqueueDiscord`, `skipOutboxRows`, `resolveRoute`, `pauseInScope`, `releasePaused`, `recheckOutboxRow`, `readMainPost`, `type SendCheck`, `type EnqueueResult`, `type Route` |
+| `rawItems.ts`                      | `transitionRawItem`, `claimRawItem`, `IRRELEVANT_DISCARD_MIN_CONFIDENCE`                                                                                                      |
+| `sources.ts`                       | `getSourceByKey`                                                                                                                                                              |
+| `random.ts`                        | `randomAlphanumeric` (not for secrets)                                                                                                                                        |
+| `ingestToken.ts`                   | `generateIngestToken`, `parseIngestToken`, `hashIngestToken`, `timingSafeEqualHex`                                                                                            |
+| `roles.ts`                         | `changeRole`                                                                                                                                                                  |
+| `email.ts`                         | `sendEmail`                                                                                                                                                                   |
+| `accounts/auth.ts` (not in `lib/`) | `passwordProvider`, `afterUserCreatedOrUpdated`, `emailSchema`                                                                                                                |
+| `enums.ts`                         | §4.1                                                                                                                                                                          |
+| `testing/fixtures.ts`              | `createUser(t, { role })` → `{ userId, asUser }` (tests only)                                                                                                                 |
 
 ### Convex functions
 

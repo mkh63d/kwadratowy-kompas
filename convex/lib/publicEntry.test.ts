@@ -357,15 +357,32 @@ describe("promos (promo.source:<key>)", () => {
     const id = await swpEntry(t);
     await addSource(t, {
       key: "parp",
-      name: "PARP RSS",
+      name: "PARP RSS (scraper)",
+      attribution: { name: "PARP" },
       promoLine: "Promo PARP",
     });
     await patchEntryDoc(t, id, { attributionSourceKeys: [SWP, "parp"] });
 
     await setPromo(t, SWP, false);
     expect((await publicOf(t, id)).promos).toStrictEqual([
-      { sourceName: "PARP RSS", line: "Promo PARP" },
+      { sourceName: "PARP", line: "Promo PARP" },
     ]);
+  });
+
+  it("never name a source that has no attribution", async () => {
+    const t = await setup();
+    await addSource(t, {
+      key: "quiet",
+      name: "Quiet label (WhatsApp)",
+      newsSiteOnly: true,
+      promoLine: "Promo quiet",
+    });
+    const id = await insertPublished(t, { type: "news", sourceKey: "quiet" });
+    await patchEntryDoc(t, id, { attributionSourceKeys: ["quiet"] });
+
+    const dto = await publicOf(t, id);
+    expect(dto).toMatchObject({ attributions: [], promos: [] });
+    expect(JSON.stringify(dto)).not.toContain("Quiet label");
   });
 
   it("skip an empty promo line", async () => {
@@ -410,6 +427,16 @@ describe("siteOnly (D22)", () => {
     expect((await publicOf(t, id)).attributions).toStrictEqual([
       { name: "StartupywPolsce.pl" },
     ]);
+  });
+
+  it("is false for news from a source that is not site-only", async () => {
+    const t = await setup();
+    await addSource(t, { key: "open-news", newsSiteOnly: false });
+    const id = await insertPublished(t, {
+      type: "news",
+      sourceKey: "open-news",
+    });
+    await expect(siteOnlyAgrees(t, id)).resolves.toBe(false);
   });
 
   it("is false for manual news", async () => {

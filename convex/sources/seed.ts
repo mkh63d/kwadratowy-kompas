@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { internalMutation } from "../_generated/server";
 import { appError } from "../lib/errors";
+import { getSourceByKey } from "../lib/sources";
 import { isValidSwitchKey, type SWITCH_PATTERNS } from "../lib/switches";
 
 type SeedSource = Omit<
@@ -57,10 +58,7 @@ export const run = internalMutation({
     SOURCES.forEach((source) => assertSwitchableKey(source.key));
     const created: string[] = [];
     for (const source of SOURCES) {
-      const existing = await ctx.db
-        .query("sources")
-        .withIndex("by_key", (q) => q.eq("key", source.key))
-        .unique();
+      const existing = await getSourceByKey(ctx, source.key);
       if (existing !== null) continue;
       await ctx.db.insert("sources", source);
       created.push(source.key);

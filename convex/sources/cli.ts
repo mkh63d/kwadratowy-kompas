@@ -11,6 +11,7 @@ import {
   hashIngestToken,
   parseIngestToken,
 } from "../lib/ingestToken";
+import { getSourceByKey } from "../lib/sources";
 import { TOKEN_KINDS } from "./queries";
 
 // Any well-formed secret does: only the key part of the probe can fail to parse.
@@ -18,11 +19,8 @@ function fitsInToken(sourceKey: string): boolean {
   return parseIngestToken(`kki.${sourceKey}.${"A".repeat(43)}`) !== null;
 }
 
-async function getSource(ctx: MutationCtx, sourceKey: string) {
-  const source = await ctx.db
-    .query("sources")
-    .withIndex("by_key", (q) => q.eq("key", sourceKey))
-    .unique();
+async function requireSource(ctx: MutationCtx, sourceKey: string) {
+  const source = await getSourceByKey(ctx, sourceKey);
   if (source === null) appError("not_found", "Unknown source");
   return source;
 }
@@ -49,7 +47,7 @@ export const setIngestTokenHash = internalMutation({
     if (!/^[0-9a-f]{64}$/.test(tokenHash)) {
       appError("invalid", "Not a SHA-256 hex digest");
     }
-    const source = await getSource(ctx, sourceKey);
+    const source = await requireSource(ctx, sourceKey);
     if (!TOKEN_KINDS.includes(source.kind)) {
       appError("invalid", `Sources of kind "${source.kind}" take no token`);
     }
@@ -68,7 +66,7 @@ export const revokeIngestToken = internalMutation({
   args: { sourceKey: v.string() },
   returns: v.null(),
   handler: async (ctx, { sourceKey }) => {
-    const source = await getSource(ctx, sourceKey);
+    const source = await requireSource(ctx, sourceKey);
     await ctx.db.patch(source._id, {
       ingestTokenHash: undefined,
       ingestTokenRotatedAt: undefined,
