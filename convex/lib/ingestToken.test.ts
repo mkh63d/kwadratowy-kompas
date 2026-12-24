@@ -37,7 +37,7 @@ describe("generateIngestToken", () => {
     const random = stubRandomBytes(0);
     expect(generateIngestToken(SOURCE)).toBe(`kki.${SOURCE}.${"A".repeat(43)}`);
     expect(random).toHaveBeenCalledTimes(1);
-    expect(random.mock.calls[0][0]).toHaveLength(32);
+    expect(random.mock.calls[0]?.[0]).toHaveLength(32);
   });
 
   it("encodes as unpadded base64url", () => {

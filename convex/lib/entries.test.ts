@@ -819,7 +819,7 @@ describe("lifecycle helpers", () => {
           `unpin:${status}`,
         ]);
         const [, archiveRow] = await outbox(t, id);
-        expect(archiveRow.skipReason).toBe("cancelled_by_restore");
+        expect(archiveRow?.skipReason).toBe("cancelled_by_restore");
       },
     );
 

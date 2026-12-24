@@ -1,6 +1,7 @@
 import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
 import {
+  assert,
   afterEach,
   beforeEach,
   describe,
@@ -96,6 +97,7 @@ async function errorCode(promise: Promise<unknown>) {
 
 function expectNoLeak(text: string, token: string) {
   const secret = token.split(".")[2];
+  assert(secret);
   const WINDOW = 8;
   for (let start = 0; start + WINDOW <= secret.length; start++) {
     expect(text).not.toContain(secret.slice(start, start + WINDOW));

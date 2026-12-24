@@ -1,19 +1,15 @@
 import { useQueries } from "convex/react";
-import { makeFunctionReference } from "convex/server";
 import { useEffect, useMemo, useState } from "react";
+import { api } from "../../convex/_generated/api";
 
 const ANSWER_TIMEOUT_MS = 10_000;
 
-// Not the generated `api`: its types pull convex/ into tsconfig.app.json, which rejects those sources.
-const PING = makeFunctionReference<
-  "query",
-  Record<string, never>,
-  { ok: true }
->("health/queries:ping");
-
 export function BackendStatus() {
   // useQueries returns a failed query as a value; useQuery would throw and take the page down.
-  const queries = useMemo(() => ({ ping: { query: PING, args: {} } }), []);
+  const queries = useMemo(
+    () => ({ ping: { query: api.health.queries.ping, args: {} } }),
+    [],
+  );
   const { ping } = useQueries(queries);
   const answered = ping !== undefined && !(ping instanceof Error);
   const [timedOut, setTimedOut] = useState(false);

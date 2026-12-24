@@ -1,6 +1,14 @@
 import { convexTest } from "convex-test";
 import { ConvexError, type Value } from "convex/values";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import schema from "../schema";
@@ -256,7 +264,8 @@ describe("setSwitch: log", () => {
       by: userId,
       reason: "abuse",
     });
-    expect(row.at).toBe(switches[0].updatedAt);
+    assert(row);
+    expect(row.at).toBe(switches[0]?.updatedAt);
     expect(row).not.toHaveProperty("backlog");
     expect(row).not.toHaveProperty("backlogCount");
     await expect(t.run((ctx) => isEnabled(ctx, "mcp"))).resolves.toBe(false);

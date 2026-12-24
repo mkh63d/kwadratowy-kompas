@@ -1,6 +1,14 @@
 import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
@@ -183,6 +191,8 @@ describe("enqueueDiscord: queued row", () => {
     const [job, ...otherJobs] = await deliveries(t);
     expect(others).toStrictEqual([]);
     expect(otherJobs).toStrictEqual([]);
+    assert(job);
+    assert(stored);
     expect(stored).toMatchObject({
       entryId,
       action: "create",
@@ -215,7 +225,7 @@ describe("enqueueDiscord: queued row", () => {
 
     await enqueue(t, entryId, "create", { suppressNotifications: true });
 
-    expect((await rows(t))[0].suppressNotifications).toBe(true);
+    expect((await rows(t))[0]?.suppressNotifications).toBe(true);
   });
 
   it.each(["discord", `discord.channel:${ROUTED}`] as const)(
@@ -229,6 +239,7 @@ describe("enqueueDiscord: queued row", () => {
 
       expect(result.kind).toBe("paused");
       const [stored] = await rows(t);
+      assert(stored);
       expect(stored.status).toBe("paused");
       expect(stored.scheduledFunctionId).toBeUndefined();
       expect(await deliveries(t)).toStrictEqual([]);
@@ -251,7 +262,7 @@ describe("enqueueDiscord: queued row", () => {
 
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
-    expect((await deliveries(t))[0].state.kind).toBe("success");
+    expect((await deliveries(t))[0]?.state.kind).toBe("success");
     expect(await t.mutation(internal.discord.crons.retry, {})).toBeNull();
   });
 
@@ -350,7 +361,7 @@ describe("§8.4 channel", () => {
     const t = await setup();
     await enqueue(t, await addEntry(t), "create");
 
-    expect((await rows(t))[0].channelId).toBe(ROUTED);
+    expect((await rows(t))[0]?.channelId).toBe(ROUTED);
   });
 
   it("create returns no_route and writes nothing without a route", async () => {
@@ -492,7 +503,7 @@ describe("§8.4 main post", () => {
         skippedBy("no_post"),
       );
       expect(await rows(t)).toStrictEqual([before]);
-      expect((await deliveries(t))[0].state.kind).toBe("pending");
+      expect((await deliveries(t))[0]?.state.kind).toBe("pending");
     },
   );
 
@@ -1036,7 +1047,7 @@ describe("skipOutboxRows", () => {
 
     expect(count).toBe(1);
     expect((await row(t, createId)).skipReason).toBe("cancelled_by_restore");
-    expect((await deliveries(t))[0].state.kind).toBe("success");
+    expect((await deliveries(t))[0]?.state.kind).toBe("success");
   });
 
   it("returns 0 when nothing is open", async () => {
@@ -1089,6 +1100,7 @@ describe("coalescing into a paused row while its switches are on (§6.3)", () =>
   async function expectReleased(t: T, outboxId: Id<"discordOutbox">) {
     const [job, ...others] = await deliveries(t);
     expect(others).toStrictEqual([]);
+    assert(job);
     expect(job.args).toStrictEqual([{ outboxId }]);
     expect(await row(t, outboxId)).toMatchObject({
       status: "pending",
@@ -1242,7 +1254,9 @@ describe("discord backlog scopes (§6.3)", () => {
         released.map((outboxId) => ({ outboxId })),
       );
       for (const [i, id] of released.entries()) {
-        expect((await row(t, id)).scheduledFunctionId).toBe(jobs[i]._id);
+        const job = jobs[i];
+        assert(job);
+        expect((await row(t, id)).scheduledFunctionId).toBe(job._id);
       }
     },
   );
