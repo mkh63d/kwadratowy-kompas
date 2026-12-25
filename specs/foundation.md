@@ -566,7 +566,7 @@ IngestRequest = z
 | Invalid JSON/schema                                                            | 400    | `{ error: "invalid_payload", issues }`                                                      |
 | Body `source` ≠ the token's `sourceKey`                                        | 403    | `{ error: "source_mismatch" }`                                                              |
 | Too large                                                                      | 413    | `{ error: "too_large" }`                                                                    |
-| Server error                                                                   | 500    | `{ error: "internal_error" }` (fixed body); the sender retries with the same `externalId`   |
+| Server error, any step, both routes                                            | 500    | `{ error: "internal_error" }` (fixed body); the sender retries with the same `externalId`   |
 
 Checks run in this order: auth (401) → size (413) → JSON/schema (400) → source match (403) →
 switch (202) → items. The `/ingest/run` stub stops after size with 501.

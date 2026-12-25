@@ -98,7 +98,23 @@ function isSwitchOff(error: unknown): boolean {
   );
 }
 
-export const ingestHandler = httpAction(async (ctx, request) => {
+type HttpCtx = Parameters<Parameters<typeof httpAction>[0]>[0];
+
+function withInternalError(
+  handler: (ctx: HttpCtx, request: Request) => Promise<Response>,
+) {
+  return httpAction(async (ctx, request) => {
+    try {
+      return await handler(ctx, request);
+    } catch (error) {
+      const name = error instanceof Error ? error.name : typeof error;
+      console.error(`ingest: unexpected error (${name})`);
+      return errorResponse(500, "internal_error");
+    }
+  });
+}
+
+export const ingestHandler = withInternalError(async (ctx, request) => {
   const sourceKey = await authenticate(ctx, request);
   if (sourceKey === null) return errorResponse(401, "unauthorized");
   const body = await readBodyWithinLimit(request);
@@ -120,25 +136,26 @@ export const ingestHandler = httpAction(async (ctx, request) => {
     return errorResponse(403, "source_mismatch");
   }
 
+  let results;
   try {
-    const results = await ctx.runMutation(
-      internal.ingest.mutations.ingestBatch,
-      { sourceKey, items: parsed.data.items },
-    );
-    return new Response(JSON.stringify({ results }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
+    results = await ctx.runMutation(internal.ingest.mutations.ingestBatch, {
+      sourceKey,
+      items: parsed.data.items,
     });
   } catch (error) {
-    if (!isSwitchOff(error)) return errorResponse(500, "internal_error");
+    if (!isSwitchOff(error)) throw error;
     return new Response(
       JSON.stringify({ status: "ignored", reason: "switch_off" }),
       { status: 202, headers: { "Content-Type": "application/json" } },
     );
   }
+  return new Response(JSON.stringify({ results }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
 });
 
 // Stub: same checks and order as ingestHandler; the run reports come later.
-export const ingestRunHandler = httpAction((ctx, request) =>
+export const ingestRunHandler = withInternalError((ctx, request) =>
   stubAfterAuthAndSize(ctx, request),
 );

@@ -1,11 +1,11 @@
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { IngestRequest } from "./contract";
 import { appError } from "../lib/errors";
 import { transitionRawItem } from "../lib/rawItems";
 import { getSourceByKey } from "../lib/sources";
 import { assertEnabled, isEnabled } from "../lib/switches";
+import { IngestRequest } from "./contract";
 
 export type IngestItem = {
   externalId: string;

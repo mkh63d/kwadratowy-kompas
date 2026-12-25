@@ -8,6 +8,7 @@ import schema from "../schema";
 const sourceLookups = vi.hoisted(() => ({
   calls: 0,
   vanishFromCall: Infinity,
+  throwAtCall: Infinity,
 }));
 
 vi.mock("../lib/sources", async (importOriginal) => {
@@ -16,6 +17,9 @@ vi.mock("../lib/sources", async (importOriginal) => {
     ...actual,
     getSourceByKey: (...args: Parameters<typeof actual.getSourceByKey>) => {
       sourceLookups.calls += 1;
+      if (sourceLookups.calls === sourceLookups.throwAtCall) {
+        throw new Error("lookup-secret-message");
+      }
       return sourceLookups.calls >= sourceLookups.vanishFromCall
         ? Promise.resolve(null)
         : actual.getSourceByKey(...args);
@@ -373,6 +377,7 @@ describe("POST /ingest storing", () => {
   afterEach(() => {
     vi.useRealTimers();
     sourceLookups.vanishFromCall = Infinity;
+    sourceLookups.throwAtCall = Infinity;
   });
 
   it("stores new items and answers duplicate for known ones, logging no content", async () => {
@@ -659,6 +664,52 @@ describe("POST /ingest storing", () => {
     expect(row!.receivedAt).toBeGreaterThanOrEqual(NOW);
     expect(row!.receivedAt).toBeLessThan(NOW + 1000);
   });
+
+  describe.each(["/ingest", "/ingest/run"])(
+    "unexpected errors on %s",
+    (path) => {
+      const INTERNAL = errorReply(500, "internal_error");
+
+      it("answers a fixed 500 to a failure on the auth path, logging only the error name", async () => {
+        const spies = CONSOLE_METHODS.map((method) =>
+          vi.spyOn(console, method),
+        );
+        const { t, token } = await scraperTest();
+        sourceLookups.calls = 0;
+        sourceLookups.throwAtCall = 1;
+
+        const response = await post(t, `Bearer ${token}`, "{}", {}, path);
+
+        await expect(reply(response)).resolves.toEqual(INTERNAL);
+        const logged = consoleText(spies);
+        expect(logged).toContain("unexpected error (Error)");
+        expect(logged).not.toContain("lookup-secret-message");
+        expectNoWindow(logged, token);
+      });
+
+      it("answers a fixed 500 to a body stream that fails mid-read", async () => {
+        const spies = CONSOLE_METHODS.map((method) =>
+          vi.spyOn(console, method),
+        );
+        const { t, token } = await scraperTest();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("{"));
+          },
+          pull(controller) {
+            controller.error(new Error("stream-secret-message"));
+          },
+        });
+
+        const response = await post(t, `Bearer ${token}`, stream, {}, path);
+
+        await expect(reply(response)).resolves.toEqual(INTERNAL);
+        const logged = consoleText(spies);
+        expect(logged).toContain("unexpected error (Error)");
+        expect(logged).not.toContain("stream-secret-message");
+      });
+    },
+  );
 
   it("answers a fixed 500, never 202, to an error other than switch_off", async () => {
     const { t, token } = await scraperTest();
