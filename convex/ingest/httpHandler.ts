@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import type { z } from "zod";
 import { internal } from "../_generated/api";
 import { httpAction, type ActionCtx } from "../_generated/server";
 import {
@@ -6,16 +7,20 @@ import {
   parseIngestToken,
   timingSafeEqualHex,
 } from "../lib/ingestToken";
-import { IngestRequest } from "./contract";
+import { IngestRequest, IngestRunRequest } from "./contract";
 
 const MAX_BODY_BYTES = 65_536;
 const BEARER = "Bearer ";
 
-function errorResponse(status: number, error: string): Response {
-  return new Response(JSON.stringify({ error }), {
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+function errorResponse(status: number, error: string): Response {
+  return jsonResponse(status, { error });
 }
 
 async function authenticate(
@@ -63,24 +68,8 @@ async function readBodyWithinLimit(
   return body;
 }
 
-async function stubAfterAuthAndSize(
-  ctx: Pick<ActionCtx, "runQuery">,
-  request: Request,
-): Promise<Response> {
-  if ((await authenticate(ctx, request)) === null) {
-    return errorResponse(401, "unauthorized");
-  }
-  if ((await readBodyWithinLimit(request)) === null) {
-    return errorResponse(413, "too_large");
-  }
-  return errorResponse(501, "not_implemented");
-}
-
 function invalidPayload(issues: unknown[]): Response {
-  return new Response(JSON.stringify({ error: "invalid_payload", issues }), {
-    status: 400,
-    headers: { "Content-Type": "application/json" },
-  });
+  return jsonResponse(400, { error: "invalid_payload", issues });
 }
 
 function parseJson(body: Uint8Array): unknown {
@@ -89,6 +78,35 @@ function parseJson(body: Uint8Array): unknown {
   } catch {
     return undefined;
   }
+}
+
+// The checks both routes share. The returned `source` is the authenticated one.
+async function readRequest<T extends { source: string }>(
+  ctx: Pick<ActionCtx, "runQuery">,
+  request: Request,
+  schema: z.ZodType<T>,
+): Promise<T | Response> {
+  const sourceKey = await authenticate(ctx, request);
+  if (sourceKey === null) return errorResponse(401, "unauthorized");
+  const body = await readBodyWithinLimit(request);
+  if (body === null) return errorResponse(413, "too_large");
+
+  const json = parseJson(body);
+  if (json === undefined) return invalidPayload([]);
+  const parsed = schema.safeParse(json);
+  if (!parsed.success) {
+    return invalidPayload(
+      parsed.error.issues.map(({ path, code, message }) => ({
+        path,
+        code,
+        message,
+      })),
+    );
+  }
+  if (parsed.data.source !== sourceKey) {
+    return errorResponse(403, "source_mismatch");
+  }
+  return parsed.data;
 }
 
 function isSwitchOff(error: unknown): boolean {
@@ -115,47 +133,37 @@ function withInternalError(
 }
 
 export const ingestHandler = withInternalError(async (ctx, request) => {
-  const sourceKey = await authenticate(ctx, request);
-  if (sourceKey === null) return errorResponse(401, "unauthorized");
-  const body = await readBodyWithinLimit(request);
-  if (body === null) return errorResponse(413, "too_large");
-
-  const json = parseJson(body);
-  if (json === undefined) return invalidPayload([]);
-  const parsed = IngestRequest.safeParse(json);
-  if (!parsed.success) {
-    return invalidPayload(
-      parsed.error.issues.map(({ path, code, message }) => ({
-        path,
-        code,
-        message,
-      })),
-    );
-  }
-  if (parsed.data.source !== sourceKey) {
-    return errorResponse(403, "source_mismatch");
-  }
+  const data = await readRequest(ctx, request, IngestRequest);
+  if (data instanceof Response) return data;
 
   let results;
   try {
     results = await ctx.runMutation(internal.ingest.mutations.ingestBatch, {
-      sourceKey,
-      items: parsed.data.items,
+      sourceKey: data.source,
+      items: data.items,
     });
   } catch (error) {
     if (!isSwitchOff(error)) throw error;
-    return new Response(
-      JSON.stringify({ status: "ignored", reason: "switch_off" }),
-      { status: 202, headers: { "Content-Type": "application/json" } },
-    );
+    return jsonResponse(202, { status: "ignored", reason: "switch_off" });
   }
-  return new Response(JSON.stringify({ results }), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
+  return jsonResponse(200, { results });
 });
 
-// Stub: same checks and order as ingestHandler; the run reports come later.
-export const ingestRunHandler = withInternalError((ctx, request) =>
-  stubAfterAuthAndSize(ctx, request),
-);
+export const ingestRunHandler = withInternalError(async (ctx, request) => {
+  const data = await readRequest(ctx, request, IngestRunRequest);
+  if (data instanceof Response) return data;
+
+  const { kind, enabled } = await ctx.runQuery(
+    internal.sources.queries.getRunState,
+    { sourceKey: data.source },
+  );
+  if (kind !== "scraper") return errorResponse(403, "not_a_scraper");
+  if (data.phase === "start") return jsonResponse(200, { enabled });
+
+  await ctx.runMutation(internal.sources.mutations.reportRun, {
+    sourceKey: data.source,
+    foundCount: data.foundCount,
+    error: data.error,
+  });
+  return jsonResponse(200, { ok: true });
+});

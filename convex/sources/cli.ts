@@ -5,6 +5,7 @@ import {
   internalMutation,
   type MutationCtx,
 } from "../_generated/server";
+import { sourceKindValidator } from "../lib/enums";
 import { appError } from "../lib/errors";
 import {
   generateIngestToken,
@@ -12,6 +13,7 @@ import {
   parseIngestToken,
 } from "../lib/ingestToken";
 import { getSourceByKey } from "../lib/sources";
+import { isValidSwitchKey } from "../lib/switches";
 import { TOKEN_KINDS } from "./queries";
 
 // Any well-formed secret does: only the key part of the probe can fail to parse.
@@ -24,6 +26,37 @@ async function requireSource(ctx: MutationCtx, sourceKey: string) {
   if (source === null) appError("not_found", "Unknown source");
   return source;
 }
+
+export const createSource = internalMutation({
+  args: {
+    key: v.string(),
+    name: v.string(),
+    kind: sourceKindValidator,
+    noCrosspost: v.boolean(),
+    newsSiteOnly: v.boolean(),
+    attribution: v.optional(
+      v.object({ name: v.string(), url: v.optional(v.string()) }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, source) => {
+    const { key, kind } = source;
+    if (!isValidSwitchKey(`ingest.source:${key}`) || !fitsInToken(key)) {
+      appError(
+        "invalid",
+        `Source key "${key}" may contain only a-z, 0-9 and -`,
+      );
+    }
+    if (!TOKEN_KINDS.includes(kind)) {
+      appError("invalid", `Sources of kind "${kind}" cannot be created here`);
+    }
+    if ((await getSourceByKey(ctx, key)) !== null) {
+      appError("conflict", `Source "${key}" already exists`);
+    }
+    await ctx.db.insert("sources", source);
+    return null;
+  },
+});
 
 // An action, because only actions have a non-seeded random generator.
 export const rotateIngestToken = internalAction({

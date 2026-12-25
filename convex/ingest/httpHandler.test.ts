@@ -114,7 +114,6 @@ function errorReply(status: number, error: string) {
 
 const UNAUTHORIZED = errorReply(401, "unauthorized");
 const TOO_LARGE = errorReply(413, "too_large");
-const NOT_IMPLEMENTED = errorReply(501, "not_implemented");
 
 function consoleText(spies: MockInstance[]) {
   return spies
@@ -261,7 +260,7 @@ describe("POST /ingest/run", () => {
   const postRun = (t: T, authorization: string | null, body: BodyInit = "{}") =>
     post(t, authorization, body, {}, "/ingest/run");
 
-  it("answers 401 without a valid token and 501 with one", async () => {
+  it("answers 401 without a valid token and reads the body with one", async () => {
     const t = await newTest();
     await expect(reply(await postRun(t, null))).resolves.toEqual(UNAUTHORIZED);
     await expect(
@@ -272,9 +271,7 @@ describe("POST /ingest/run", () => {
     ).resolves.toEqual(UNAUTHORIZED);
 
     const token = await issueToken(t);
-    await expect(
-      reply(await postRun(t, `Bearer ${token}`, "not json")),
-    ).resolves.toEqual(NOT_IMPLEMENTED);
+    expect((await postRun(t, `Bearer ${token}`, "not json")).status).toBe(400);
   });
 
   it("answers 413 to an oversized body, counted in bytes", async () => {
@@ -285,9 +282,9 @@ describe("POST /ingest/run", () => {
         reply(await postRun(t, `Bearer ${token}`, body)),
       ).resolves.toEqual(TOO_LARGE);
     }
-    await expect(
-      reply(await postRun(t, `Bearer ${token}`, "a".repeat(LIMIT))),
-    ).resolves.toEqual(NOT_IMPLEMENTED);
+    expect(
+      (await postRun(t, `Bearer ${token}`, "a".repeat(LIMIT))).status,
+    ).toBe(400);
   });
 
   it("checks auth before the size", async () => {
@@ -727,5 +724,184 @@ describe("POST /ingest storing", () => {
       errorReply(500, "internal_error"),
     );
     expect(await rows(t)).toEqual([]);
+  });
+});
+
+describe("POST /ingest/run reports", () => {
+  const KEY = "example-scraper";
+  const OTHER = "other-scraper";
+  const ERROR_TEXT = "news:empty_list-7b1d";
+
+  async function runTest(sourceKey = KEY) {
+    const t = await newTest();
+    await t.run(async (ctx) => {
+      for (const key of [KEY, OTHER]) {
+        await ctx.db.insert("sources", {
+          key,
+          name: "Example scraper",
+          kind: "scraper",
+          noCrosspost: false,
+          newsSiteOnly: false,
+        });
+      }
+    });
+    const { token } = await t.action(internal.sources.cli.rotateIngestToken, {
+      sourceKey,
+    });
+    return { t, token };
+  }
+
+  const run = (t: T, token: string, payload: unknown) =>
+    post(t, `Bearer ${token}`, JSON.stringify(payload), {}, "/ingest/run");
+
+  const start = (source = KEY) => ({ phase: "start", source });
+  const finish = (extra: object = {}, source = KEY) => ({
+    phase: "finish",
+    source,
+    foundCount: 5,
+    ...extra,
+  });
+
+  const jsonReply = (body: object) => ({
+    status: 200,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  const sources = (t: T) => t.run((ctx) => ctx.db.query("sources").collect());
+  const source = async (t: T, key = KEY) =>
+    (await sources(t)).find((row) => row.key === key)!;
+
+  it("answers start with enabled true and writes nothing", async () => {
+    const { t, token } = await runTest();
+    const before = await sources(t);
+
+    await expect(reply(await run(t, token, start()))).resolves.toEqual(
+      jsonReply({ enabled: true }),
+    );
+    await expect(sources(t)).resolves.toStrictEqual(before);
+  });
+
+  it.each(["scraping", `scraping.source:${KEY}`, `ingest.source:${KEY}`])(
+    "answers start with 200 enabled false when %s is off, writing nothing",
+    async (key) => {
+      const { t, token } = await runTest();
+      await t.mutation(internal.switches.cli.set, { key, enabled: false });
+      const before = await sources(t);
+
+      await expect(reply(await run(t, token, start()))).resolves.toEqual(
+        jsonReply({ enabled: false }),
+      );
+      await expect(sources(t)).resolves.toStrictEqual(before);
+    },
+  );
+
+  it("records a finished run of the authenticated source only", async () => {
+    const { t, token } = await runTest();
+    const other = await source(t, OTHER);
+
+    await expect(reply(await run(t, token, finish()))).resolves.toEqual(
+      jsonReply({ ok: true }),
+    );
+
+    const row = await source(t);
+    expect(row.lastItemCount).toBe(5);
+    expect(row.lastOkAt).toBe(row.lastRunAt);
+    await expect(source(t, OTHER)).resolves.toStrictEqual(other);
+  });
+
+  it("records a run while a switch is off", async () => {
+    const { t, token } = await runTest();
+    await t.mutation(internal.switches.cli.set, {
+      key: "scraping",
+      enabled: false,
+    });
+
+    expect((await run(t, token, finish())).status).toBe(200);
+    expect((await source(t)).lastItemCount).toBe(5);
+  });
+
+  it("stores the reported error without returning or logging it", async () => {
+    const spies = CONSOLE_METHODS.map((method) => vi.spyOn(console, method));
+    const { t, token } = await runTest();
+
+    const accepted = await run(t, token, finish({ error: ERROR_TEXT }));
+    expect(await accepted.text()).toBe(JSON.stringify({ ok: true }));
+    expect((await source(t)).lastError).toBe(ERROR_TEXT);
+
+    for (const payload of [
+      finish({ error: ERROR_TEXT, foundCount: -1 }),
+      finish({ error: ERROR_TEXT }, OTHER),
+    ]) {
+      const refused = await run(t, token, payload);
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      const body = await refused.text();
+      expect(body).not.toContain(ERROR_TEXT);
+      expectNoWindow(body, token);
+    }
+    const logged = consoleText(spies);
+    expect(logged).not.toContain(ERROR_TEXT);
+    expectNoWindow(logged, token);
+  });
+
+  it.each([
+    ["no phase", { source: KEY }],
+    ["an unknown phase", { phase: "stop", source: KEY }],
+    ["a start with a count", { ...start(), foundCount: 1 }],
+    ["a finish without a count", { phase: "finish", source: KEY }],
+    ["a fractional count", finish({ foundCount: 1.5 })],
+    ["an empty error", finish({ error: "" })],
+    ["a lone surrogate in the error", finish({ error: "x\ud800" })],
+  ])("answers 400 with issues to %s, writing nothing", async (_, payload) => {
+    const { t, token } = await runTest();
+    const before = await sources(t);
+
+    const response = await run(t, token, payload);
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as {
+      error: string;
+      issues: unknown[];
+    };
+    expect(body.error).toBe("invalid_payload");
+    expect(body.issues.length).toBeGreaterThan(0);
+    await expect(sources(t)).resolves.toStrictEqual(before);
+  });
+
+  it.each([start(OTHER), finish({}, OTHER), finish({}, "no-such-source")])(
+    "answers 403 source_mismatch to a token of another source",
+    async (payload) => {
+      const { t, token } = await runTest();
+      const before = await sources(t);
+
+      await expect(reply(await run(t, token, payload))).resolves.toEqual(
+        errorReply(403, "source_mismatch"),
+      );
+      await expect(sources(t)).resolves.toStrictEqual(before);
+    },
+  );
+
+  it.each([start(SOURCE), finish({}, SOURCE)])(
+    "answers 403 not_a_scraper to a whatsapp source",
+    async (payload) => {
+      const { t, token } = await runTest(SOURCE);
+      const before = await sources(t);
+
+      await expect(reply(await run(t, token, payload))).resolves.toEqual(
+        errorReply(403, "not_a_scraper"),
+      );
+      await expect(sources(t)).resolves.toStrictEqual(before);
+    },
+  );
+
+  it("checks the body, then the source, then the kind", async () => {
+    const { t, token } = await runTest(SOURCE);
+
+    expect((await run(t, token, { phase: "stop", source: KEY })).status).toBe(
+      400,
+    );
+    await expect(reply(await run(t, token, start(KEY)))).resolves.toEqual(
+      errorReply(403, "source_mismatch"),
+    );
   });
 });

@@ -274,3 +274,205 @@ describe("internal.sources.queries.getIngestTokenHash", () => {
     },
   );
 });
+
+describe("internal.sources.cli.createSource", () => {
+  const NEW = {
+    key: "example-scraper",
+    name: "Example scraper",
+    kind: "scraper" as const,
+    noCrosspost: true,
+    newsSiteOnly: false,
+  };
+
+  const create = (
+    t: T,
+    args: Partial<typeof internal.sources.cli.createSource._args> = {},
+  ) => t.mutation(internal.sources.cli.createSource, { ...NEW, ...args });
+
+  it.each(["whatsapp", "scraper"] as const)(
+    "inserts one %s row that can get a token",
+    async (kind) => {
+      const t = await newTest();
+      const before = await allSources(t);
+
+      await expect(create(t, { kind })).resolves.toBeNull();
+
+      expect(await allSources(t)).toHaveLength(before.length + 1);
+      const row = await sourceByKey(t, NEW.key);
+      expect(row).toStrictEqual({
+        ...NEW,
+        kind,
+        _id: row._id,
+        _creationTime: row._creationTime,
+      });
+      await expect(rotate(t, NEW.key)).resolves.toHaveProperty("token");
+    },
+  );
+
+  it("keeps the attribution", async () => {
+    const t = await newTest();
+    const attribution = { name: "Example", url: "https://example.org" };
+
+    await create(t, { attribution });
+
+    expect((await sourceByKey(t, NEW.key)).attribution).toStrictEqual(
+      attribution,
+    );
+  });
+
+  it.each(["", "Example", "example_scraper", "example.scraper", "a:b", "łódź"])(
+    "rejects the key %j with invalid",
+    async (key) => {
+      const t = await newTest();
+      const before = await allSources(t);
+      await expect(errorCode(create(t, { key }))).resolves.toBe("invalid");
+      await expect(allSources(t)).resolves.toStrictEqual(before);
+    },
+  );
+
+  it.each(["manual", "form"] as const)(
+    "rejects the kind %s with invalid",
+    async (kind) => {
+      const t = await newTest();
+      const before = await allSources(t);
+      await expect(errorCode(create(t, { kind }))).resolves.toBe("invalid");
+      await expect(allSources(t)).resolves.toStrictEqual(before);
+    },
+  );
+
+  it("rejects an existing key with conflict and leaves the row unchanged", async () => {
+    const t = await newTest();
+    await rotate(t, SCRAPER);
+    const before = await allSources(t);
+
+    await expect(errorCode(create(t, { key: SCRAPER }))).resolves.toBe(
+      "conflict",
+    );
+    await expect(allSources(t)).resolves.toStrictEqual(before);
+  });
+});
+
+describe("internal.sources.mutations.reportRun", () => {
+  const NOW = Date.UTC(2026, 11, 24, 10, 0, 0);
+  const OLD = {
+    lastRunAt: 1,
+    lastItemCount: 2,
+    lastNonEmptyAt: 3,
+    lastError: "old:error",
+    lastOkAt: 4,
+    healthAlertedAt: 5,
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function reported(args: { foundCount: number; error?: string }) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const t = await newTest();
+    const { _id } = await sourceByKey(t, SCRAPER);
+    await t.run((ctx) => ctx.db.patch(_id, OLD));
+    await t.mutation(internal.sources.mutations.reportRun, {
+      sourceKey: SCRAPER,
+      ...args,
+    });
+    const row = await sourceByKey(t, SCRAPER);
+    const now = row.lastRunAt!;
+    expect(now).toBeGreaterThanOrEqual(NOW);
+    expect(now).toBeLessThan(NOW + 1000);
+    return { row, now };
+  }
+
+  it("marks a run that found entries without an error as good", async () => {
+    const { row, now } = await reported({ foundCount: 5 });
+    expect(row).toMatchObject({
+      lastItemCount: 5,
+      lastNonEmptyAt: now,
+      lastOkAt: now,
+    });
+    expect(row).not.toHaveProperty("lastError");
+    expect(row).not.toHaveProperty("healthAlertedAt");
+  });
+
+  it("keeps the last good run and the alert when a run with entries reports an error", async () => {
+    const { row, now } = await reported({
+      foundCount: 9,
+      error: "news:no_body",
+    });
+    expect(row).toMatchObject({
+      lastItemCount: 9,
+      lastNonEmptyAt: now,
+      lastError: "news:no_body",
+      lastOkAt: OLD.lastOkAt,
+      healthAlertedAt: OLD.healthAlertedAt,
+    });
+  });
+
+  it.each([undefined, "news:empty_list"])(
+    "keeps the three success fields when nothing was found (error: %s)",
+    async (error) => {
+      const { row } = await reported({ foundCount: 0, error });
+      expect(row).toMatchObject({
+        lastItemCount: 0,
+        lastNonEmptyAt: OLD.lastNonEmptyAt,
+        lastOkAt: OLD.lastOkAt,
+        healthAlertedAt: OLD.healthAlertedAt,
+      });
+      expect(row.lastError).toBe(error);
+    },
+  );
+
+  it.each([
+    ["no-such-source", "not_found"],
+    [WHATSAPP, "invalid"],
+    ["manual", "invalid"],
+  ])("refuses %s with %s and writes nothing", async (sourceKey, code) => {
+    const t = await newTest();
+    const before = await allSources(t);
+    await expect(
+      errorCode(
+        t.mutation(internal.sources.mutations.reportRun, {
+          sourceKey,
+          foundCount: 1,
+        }),
+      ),
+    ).resolves.toBe(code);
+    await expect(allSources(t)).resolves.toStrictEqual(before);
+  });
+});
+
+describe("internal.sources.queries.getRunState", () => {
+  const state = (t: T, sourceKey: string) =>
+    t.query(internal.sources.queries.getRunState, { sourceKey });
+
+  it("returns the kind and enabled", async () => {
+    const t = await newTest();
+    await expect(state(t, SCRAPER)).resolves.toEqual({
+      kind: "scraper",
+      enabled: true,
+    });
+    await expect(state(t, WHATSAPP)).resolves.toEqual({
+      kind: "whatsapp",
+      enabled: true,
+    });
+  });
+
+  it("ignores the switches of another source", async () => {
+    const t = await newTest();
+    for (const key of [
+      `scraping.source:${WHATSAPP}`,
+      `ingest.source:${WHATSAPP}`,
+    ]) {
+      await t.mutation(internal.switches.cli.set, { key, enabled: false });
+    }
+    await expect(state(t, SCRAPER)).resolves.toHaveProperty("enabled", true);
+  });
+
+  it("rejects an unknown source with not_found", async () => {
+    const t = await newTest();
+    await expect(errorCode(state(t, "no-such-source"))).resolves.toBe(
+      "not_found",
+    );
+  });
+});
