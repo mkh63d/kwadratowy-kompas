@@ -554,6 +554,8 @@ IngestRequest = z
   .strict();
 ```
 
+`externalId`, `text` and `url` (and `error` in `IngestRunRequest`) also reject a lone surrogate, which Convex cannot store. `ingestRaw` validates every item with the same item schema before any write and throws `invalid` otherwise, so in-Convex callers get the same rule; it does not limit the number of items. A body that is not valid UTF-8 or JSON gets 400 with `issues: []`.
+
 - **Responses:**
 
 | Case                                                                           | Status | Body                                                                                        |
@@ -564,7 +566,7 @@ IngestRequest = z
 | Invalid JSON/schema                                                            | 400    | `{ error: "invalid_payload", issues }`                                                      |
 | Body `source` ≠ the token's `sourceKey`                                        | 403    | `{ error: "source_mismatch" }`                                                              |
 | Too large                                                                      | 413    | `{ error: "too_large" }`                                                                    |
-| Server error                                                                   | 5xx    | sender retries with the same `externalId`                                                   |
+| Server error                                                                   | 500    | `{ error: "internal_error" }` (fixed body); the sender retries with the same `externalId`   |
 
 Checks run in this order: auth (401) → size (413) → JSON/schema (400) → source match (403) →
 switch (202) → items. The `/ingest/run` stub stops after size with 501.

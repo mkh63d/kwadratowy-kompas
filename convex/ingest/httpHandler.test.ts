@@ -446,6 +446,67 @@ describe("POST /ingest storing", () => {
     expect(await rows(t)).toHaveLength(50);
   });
 
+  it("accepts a valid body of exactly the limit", async () => {
+    const { t, token } = await scraperTest();
+    const bytes = (value: unknown) =>
+      new TextEncoder().encode(JSON.stringify(value)).byteLength;
+    const items = (last: string) => [
+      { externalId: "a", text: "ł".repeat(10_000) },
+      { externalId: "b", text: "ł".repeat(10_000) },
+      { externalId: "c", text: last },
+    ];
+    const room = LIMIT - bytes(request(items("")));
+    const last = "a".repeat(room % 2) + "ł".repeat(Math.floor(room / 2));
+    const body = JSON.stringify(request(items(last)));
+    expect(new TextEncoder().encode(body).byteLength).toBe(LIMIT);
+    expect(last.length).toBeLessThanOrEqual(20_000);
+
+    expect((await post(t, `Bearer ${token}`, body)).status).toBe(200);
+    expect(await rows(t)).toHaveLength(3);
+  });
+
+  it("answers 400 to valid JSON with a raw 0xFF byte inside text", async () => {
+    const { t, token } = await scraperTest();
+    const head = new TextEncoder().encode(
+      '{"source":"example-scraper","items":[{"externalId":"a","text":"x',
+    );
+    const tail = new TextEncoder().encode('y"}]}');
+    const body = new Uint8Array([...head, 0xff, ...tail]);
+
+    const answer = await jsonOf(await post(t, `Bearer ${token}`, body));
+
+    expect(answer).toEqual({
+      status: 400,
+      body: { error: "invalid_payload", issues: [] },
+    });
+    expect(await rows(t)).toEqual([]);
+  });
+
+  it.each([
+    ["externalId", { externalId: "a\ud800", text: "x" }],
+    ["text", { externalId: "a", text: "x \udc00 y" }],
+    ["url", { externalId: "a", text: "x", url: "https://example.org/\ud800" }],
+  ])("answers 400 to a lone surrogate in %s", async (_, item) => {
+    const { t, token } = await scraperTest();
+    const body = JSON.stringify(request([item]));
+
+    const response = await post(t, `Bearer ${token}`, body);
+
+    expect(response.status).toBe(400);
+    expect(await rows(t)).toEqual([]);
+  });
+
+  it("stores an intact emoji", async () => {
+    const { t, token } = await scraperTest();
+    const answer = await send(
+      t,
+      token,
+      request([{ externalId: "a", text: "party 🎉" }]),
+    );
+    expect(answer.status).toBe(200);
+    expect((await rows(t))[0]!.text).toBe("party 🎉");
+  });
+
   it("parses a multi-byte character split between two chunks", async () => {
     const { t, token } = await scraperTest();
     const bytes = new TextEncoder().encode(
@@ -472,13 +533,22 @@ describe("POST /ingest storing", () => {
     ["a truncated multi-byte character", () => new Uint8Array([0x22, 0xc5])],
     ["invalid JSON", () => "{not json"],
     ["an empty body", () => ""],
-    ["a JSON array", () => "[]"],
   ])("answers 400 invalid_payload to %s", async (_, body) => {
     const { t, token } = await scraperTest();
     const answer = await jsonOf(await post(t, `Bearer ${token}`, body()));
     expect(answer.status).toBe(400);
-    expect(answer.body.error).toBe("invalid_payload");
+    expect(answer.body).toEqual({ error: "invalid_payload", issues: [] });
     expect(await rows(t)).toEqual([]);
+  });
+
+  it.each([
+    ["a JSON array", "[]"],
+    ["a JSON null", "null"],
+  ])("answers 400 with issues to %s", async (_, body) => {
+    const { t, token } = await scraperTest();
+    const answer = await jsonOf(await post(t, `Bearer ${token}`, body));
+    expect(answer.status).toBe(400);
+    expect(answer.body.error).toBe("invalid_payload");
   });
 
   it.each([
@@ -590,23 +660,21 @@ describe("POST /ingest storing", () => {
     expect(row!.receivedAt).toBeLessThan(NOW + 1000);
   });
 
-  it("does not turn an error other than switch_off into a 202", async () => {
+  it("answers a fixed 500, never 202, to an error other than switch_off", async () => {
     const { t, token } = await scraperTest();
     sourceLookups.vanishFromCall = 2;
     sourceLookups.calls = 0;
 
-    const outcome = await send(
+    const response = await send(
       t,
       token,
       request([{ externalId: "a", text: "x" }]),
-    ).then(
-      (response) => response.status,
-      () => "thrown",
     );
 
     expect(sourceLookups.calls).toBeGreaterThanOrEqual(2);
-    expect(outcome).not.toBe(202);
-    expect(outcome).not.toBe(200);
+    await expect(reply(response)).resolves.toEqual(
+      errorReply(500, "internal_error"),
+    );
     expect(await rows(t)).toEqual([]);
   });
 });

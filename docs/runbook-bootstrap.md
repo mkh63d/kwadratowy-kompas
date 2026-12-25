@@ -170,7 +170,7 @@ Unieważnienie (wyciek albo wyłączenie nadawcy):
 npx convex run sources/cli:revokeIngestToken '{"sourceKey":"startupywpolsce-wa"}'
 ```
 
-`/ingest` działa na adresie HTTP actions Convex (`*.convex.site`). Na razie dla poprawnego tokenu odpowiada `501`: przyjmowanie wpisów dopiero powstanie.
+`/ingest` działa na adresie HTTP actions Convex (`*.convex.site`). Dla poprawnego tokenu zapisuje przysłane wpisy. Adres `/ingest/run` (raporty z przebiegów) na razie odpowiada `501`.
 
 ## 6. Kończenie sesji
 

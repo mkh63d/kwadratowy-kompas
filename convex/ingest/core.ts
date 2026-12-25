@@ -1,6 +1,7 @@
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { IngestRequest } from "./contract";
 import { appError } from "../lib/errors";
 import { transitionRawItem } from "../lib/rawItems";
 import { getSourceByKey } from "../lib/sources";
@@ -18,6 +19,8 @@ export type IngestResult = {
   status: "created" | "duplicate";
   rawItemId?: Id<"rawItems">;
 };
+
+const IngestItemSchema = IngestRequest.shape.items.element;
 
 export async function contentHashOf(text: string): Promise<string> {
   const normalised = text
@@ -50,6 +53,12 @@ export async function ingestRaw(
     await assertEnabled(ctx, "scraping");
     await assertEnabled(ctx, `scraping.source:${sourceKey}`);
   }
+
+  items.forEach((item, index) => {
+    if (!IngestItemSchema.safeParse(item).success) {
+      appError("invalid", `item ${index} is not a valid ingest item`);
+    }
+  });
 
   const results: IngestResult[] = [];
   for (const { externalId, text, postedAt, url } of items) {

@@ -181,6 +181,62 @@ describe("ingestBatch", () => {
   });
 });
 
+describe("item validation", () => {
+  const code = async (promise: Promise<unknown>) =>
+    (
+      (await promise.catch((caught: unknown) => caught)) as ConvexError<{
+        code: string;
+      }>
+    ).data.code;
+
+  it.each([
+    ["empty text", { externalId: "a", text: "" }],
+    ["20 001 characters", { externalId: "a", text: "a".repeat(20_001) }],
+    ["an empty externalId", { externalId: "", text: "x" }],
+    ["a 201-char externalId", { externalId: "a".repeat(201), text: "x" }],
+    ["an http url", { externalId: "a", text: "x", url: "http://example.org" }],
+    ["a lone surrogate", { externalId: "a", text: "x\ud800" }],
+  ])("rejects %s with invalid and stores nothing", async (_, bad) => {
+    const t = await newTest();
+    const call = t.mutation(internal.ingest.mutations.ingestBatch, {
+      sourceKey: SCRAPER,
+      items: [bad],
+    });
+    await expect(code(call)).resolves.toBe("invalid");
+    expect(await rows(t)).toEqual([]);
+    expect(await extractJobs(t)).toEqual([]);
+  });
+
+  it("stores nothing when only the last item of a batch is bad", async () => {
+    const t = await newTest();
+    const call = t.mutation(internal.ingest.mutations.ingestBatch, {
+      sourceKey: SCRAPER,
+      items: [item("a"), item("b"), { externalId: "c", text: "" }],
+    });
+    await expect(code(call)).resolves.toBe("invalid");
+    expect(await rows(t)).toEqual([]);
+  });
+
+  it("keeps the item text out of the error message", async () => {
+    const t = await newTest();
+    const secret = "tekst-poufny-7731";
+    const error = await t
+      .mutation(internal.ingest.mutations.ingestBatch, {
+        sourceKey: SCRAPER,
+        items: [{ externalId: secret, text: secret, url: "http://x.test" }],
+      })
+      .catch((caught: unknown) => caught);
+    expect(JSON.stringify(error)).not.toContain(secret);
+    expect(String((error as Error).message)).not.toContain(secret);
+  });
+
+  it("accepts an intact emoji", async () => {
+    const t = await newTest();
+    const results = await ingest(t, SCRAPER, [item("a", "party 🎉")]);
+    expect(results[0]!.status).toBe("created");
+  });
+});
+
 describe("switches", () => {
   const OFF_KEYS = [
     "scraping",

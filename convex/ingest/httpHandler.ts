@@ -36,7 +36,7 @@ async function authenticate(
   return matches ? parsed.sourceKey : null;
 }
 
-// Counts while reading: Content-Length may be absent or false. Returns the counted bytes, or null when over the limit.
+// Counts while reading: Content-Length may be absent or false. `null` means over the limit.
 async function readBodyWithinLimit(
   request: Request,
 ): Promise<Uint8Array | null> {
@@ -76,6 +76,13 @@ async function stubAfterAuthAndSize(
   return errorResponse(501, "not_implemented");
 }
 
+function invalidPayload(issues: unknown[]): Response {
+  return new Response(JSON.stringify({ error: "invalid_payload", issues }), {
+    status: 400,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 function parseJson(body: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
@@ -98,17 +105,16 @@ export const ingestHandler = httpAction(async (ctx, request) => {
   if (body === null) return errorResponse(413, "too_large");
 
   const json = parseJson(body);
+  if (json === undefined) return invalidPayload([]);
   const parsed = IngestRequest.safeParse(json);
   if (!parsed.success) {
-    const issues = parsed.error.issues.map(({ path, code, message }) => ({
-      path,
-      code,
-      message,
-    }));
-    return new Response(JSON.stringify({ error: "invalid_payload", issues }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
+    return invalidPayload(
+      parsed.error.issues.map(({ path, code, message }) => ({
+        path,
+        code,
+        message,
+      })),
+    );
   }
   if (parsed.data.source !== sourceKey) {
     return errorResponse(403, "source_mismatch");
@@ -124,7 +130,7 @@ export const ingestHandler = httpAction(async (ctx, request) => {
       headers: { "Content-Type": "application/json" },
     });
   } catch (error) {
-    if (!isSwitchOff(error)) throw error;
+    if (!isSwitchOff(error)) return errorResponse(500, "internal_error");
     return new Response(
       JSON.stringify({ status: "ignored", reason: "switch_off" }),
       { status: 202, headers: { "Content-Type": "application/json" } },
