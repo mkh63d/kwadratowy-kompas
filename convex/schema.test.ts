@@ -214,6 +214,8 @@ const SPEC: Record<AppTable, Record<string, string>> = {
     lastItemCount: "float64?",
     lastNonEmptyAt: "float64?",
     lastError: "string?",
+    lastOkAt: "float64?",
+    healthAlertedAt: "float64?",
   },
   programs: {
     name: "string",
@@ -554,6 +556,8 @@ const VALID_DOCS: {
       lastItemCount: 3,
       lastNonEmptyAt: NOW,
       lastError: "timeout",
+      lastOkAt: NOW,
+      healthAlertedAt: NOW,
     },
   ],
   programs: () => [

@@ -42,8 +42,9 @@ function post(
   authorization: string | null,
   body: BodyInit = "{}",
   headers: Record<string, string> = {},
+  path = "/ingest",
 ) {
-  return t.fetch("/ingest", {
+  return t.fetch(path, {
     method: "POST",
     headers:
       authorization === null
@@ -238,8 +239,49 @@ describe("POST /ingest", () => {
   });
 });
 
+describe("POST /ingest/run", () => {
+  const postRun = (t: T, authorization: string | null, body: BodyInit = "{}") =>
+    post(t, authorization, body, {}, "/ingest/run");
+
+  it("answers 401 without a valid token and 501 with one", async () => {
+    const t = await newTest();
+    await expect(reply(await postRun(t, null))).resolves.toEqual(UNAUTHORIZED);
+    await expect(
+      reply(await postRun(t, `Bearer ${generateIngestToken(SOURCE)}`)),
+    ).resolves.toEqual(UNAUTHORIZED);
+    await expect(
+      reply(await postRun(t, "Bearer not-a-token")),
+    ).resolves.toEqual(UNAUTHORIZED);
+
+    const token = await issueToken(t);
+    await expect(
+      reply(await postRun(t, `Bearer ${token}`, "not json")),
+    ).resolves.toEqual(NOT_IMPLEMENTED);
+  });
+
+  it("answers 413 to an oversized body, counted in bytes", async () => {
+    const t = await newTest();
+    const token = await issueToken(t);
+    for (const body of ["a".repeat(LIMIT + 1), "ł".repeat(LIMIT / 2 + 1)]) {
+      await expect(
+        reply(await postRun(t, `Bearer ${token}`, body)),
+      ).resolves.toEqual(TOO_LARGE);
+    }
+    await expect(
+      reply(await postRun(t, `Bearer ${token}`, "a".repeat(LIMIT))),
+    ).resolves.toEqual(NOT_IMPLEMENTED);
+  });
+
+  it("checks auth before the size", async () => {
+    const t = await newTest();
+    await expect(
+      reply(await postRun(t, null, "a".repeat(LIMIT + 1))),
+    ).resolves.toEqual(UNAUTHORIZED);
+  });
+});
+
 describe("crons", () => {
-  it("registers the three scheduled jobs", async () => {
+  it("registers the scheduled jobs", async () => {
     expect(crons.crons).toStrictEqual({
       "discord-retry": {
         name: "discord/crons:retry",
@@ -256,12 +298,18 @@ describe("crons", () => {
         args: [{}],
         schedule: { type: "daily", hourUTC: 3, minuteUTC: 0 },
       },
+      "sources-health": {
+        name: "sources/crons:checkHealth",
+        args: [{}],
+        schedule: { type: "daily", hourUTC: 6, minuteUTC: 0 },
+      },
     });
     const t = await newTest();
     for (const job of [
       internal.discord.crons.retry,
       internal.entries.crons.expireFeatured,
       internal.entries.crons.archivePastDeadline,
+      internal.sources.crons.checkHealth,
     ]) {
       await expect(t.mutation(job, {})).resolves.toBeNull();
     }

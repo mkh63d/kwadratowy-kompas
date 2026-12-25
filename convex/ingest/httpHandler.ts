@@ -50,11 +50,23 @@ async function exceedsByteLimit(request: Request): Promise<boolean> {
   }
 }
 
-// Stops after auth and the size check until 3.4.
-export const ingestHandler = httpAction(async (ctx, request) => {
+async function stubAfterAuthAndSize(
+  ctx: Pick<ActionCtx, "runQuery">,
+  request: Request,
+): Promise<Response> {
   if ((await authenticate(ctx, request)) === null) {
     return errorResponse(401, "unauthorized");
   }
   if (await exceedsByteLimit(request)) return errorResponse(413, "too_large");
   return errorResponse(501, "not_implemented");
-});
+}
+
+// Stub: stops after auth and the size check until the ingest slice.
+export const ingestHandler = httpAction((ctx, request) =>
+  stubAfterAuthAndSize(ctx, request),
+);
+
+// Stub: same checks and order as ingestHandler; the run reports come later.
+export const ingestRunHandler = httpAction((ctx, request) =>
+  stubAfterAuthAndSize(ctx, request),
+);

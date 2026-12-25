@@ -49,6 +49,7 @@ import type * as lib_testing_fixtures from "../lib/testing/fixtures.js";
 import type * as lib_visibility from "../lib/visibility.js";
 import type * as programs_tables from "../programs/tables.js";
 import type * as sources_cli from "../sources/cli.js";
+import type * as sources_crons from "../sources/crons.js";
 import type * as sources_queries from "../sources/queries.js";
 import type * as sources_seed from "../sources/seed.js";
 import type * as sources_tables from "../sources/tables.js";
@@ -106,6 +107,7 @@ declare const fullApi: ApiFromModules<{
   "lib/visibility": typeof lib_visibility;
   "programs/tables": typeof programs_tables;
   "sources/cli": typeof sources_cli;
+  "sources/crons": typeof sources_crons;
   "sources/queries": typeof sources_queries;
   "sources/seed": typeof sources_seed;
   "sources/tables": typeof sources_tables;

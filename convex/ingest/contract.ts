@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+const SourceKey = z.string().regex(/^[a-z0-9-]+$/);
+
 export const IngestRequest = z
   .object({
-    source: z.string().regex(/^[a-z0-9-]+$/),
+    source: SourceKey,
     items: z
       .array(
         z
@@ -18,3 +20,15 @@ export const IngestRequest = z
       .max(50),
   })
   .strict();
+
+export const IngestRunRequest = z.discriminatedUnion("phase", [
+  z.object({ phase: z.literal("start"), source: SourceKey }).strict(),
+  z
+    .object({
+      phase: z.literal("finish"),
+      source: SourceKey,
+      foundCount: z.number().int().min(0).max(10_000),
+      error: z.string().min(1).max(500).optional(),
+    })
+    .strict(),
+]);
