@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import { httpAction, type ActionCtx } from "../_generated/server";
 import {
@@ -5,6 +6,7 @@ import {
   parseIngestToken,
   timingSafeEqualHex,
 } from "../lib/ingestToken";
+import { IngestRequest } from "./contract";
 
 const MAX_BODY_BYTES = 65_536;
 const BEARER = "Bearer ";
@@ -34,20 +36,31 @@ async function authenticate(
   return matches ? parsed.sourceKey : null;
 }
 
-// Counts while reading: Content-Length may be absent or false.
-async function exceedsByteLimit(request: Request): Promise<boolean> {
-  if (request.body === null) return false;
+// Counts while reading: Content-Length may be absent or false. Returns the counted bytes, or null when over the limit.
+async function readBodyWithinLimit(
+  request: Request,
+): Promise<Uint8Array | null> {
+  if (request.body === null) return new Uint8Array();
   const reader = (request.body as ReadableStream<Uint8Array>).getReader();
+  const chunks: Uint8Array[] = [];
   let received = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return false;
+    if (done) break;
     received += value.byteLength;
     if (received > MAX_BODY_BYTES) {
       await reader.cancel();
-      return true;
+      return null;
     }
+    chunks.push(value);
   }
+  const body = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
 }
 
 async function stubAfterAuthAndSize(
@@ -57,14 +70,67 @@ async function stubAfterAuthAndSize(
   if ((await authenticate(ctx, request)) === null) {
     return errorResponse(401, "unauthorized");
   }
-  if (await exceedsByteLimit(request)) return errorResponse(413, "too_large");
+  if ((await readBodyWithinLimit(request)) === null) {
+    return errorResponse(413, "too_large");
+  }
   return errorResponse(501, "not_implemented");
 }
 
-// Stub: stops after auth and the size check until the ingest slice.
-export const ingestHandler = httpAction((ctx, request) =>
-  stubAfterAuthAndSize(ctx, request),
-);
+function parseJson(body: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+  } catch {
+    return undefined;
+  }
+}
+
+function isSwitchOff(error: unknown): boolean {
+  return (
+    error instanceof ConvexError &&
+    (error.data as { code?: unknown } | null)?.code === "switch_off"
+  );
+}
+
+export const ingestHandler = httpAction(async (ctx, request) => {
+  const sourceKey = await authenticate(ctx, request);
+  if (sourceKey === null) return errorResponse(401, "unauthorized");
+  const body = await readBodyWithinLimit(request);
+  if (body === null) return errorResponse(413, "too_large");
+
+  const json = parseJson(body);
+  const parsed = IngestRequest.safeParse(json);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map(({ path, code, message }) => ({
+      path,
+      code,
+      message,
+    }));
+    return new Response(JSON.stringify({ error: "invalid_payload", issues }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  if (parsed.data.source !== sourceKey) {
+    return errorResponse(403, "source_mismatch");
+  }
+
+  try {
+    const results = await ctx.runMutation(
+      internal.ingest.mutations.ingestBatch,
+      { sourceKey, items: parsed.data.items },
+    );
+    return new Response(JSON.stringify({ results }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  } catch (error) {
+    if (!isSwitchOff(error)) throw error;
+    return new Response(
+      JSON.stringify({ status: "ignored", reason: "switch_off" }),
+      { status: 202, headers: { "Content-Type": "application/json" } },
+    );
+  }
+});
 
 // Stub: same checks and order as ingestHandler; the run reports come later.
 export const ingestRunHandler = httpAction((ctx, request) =>

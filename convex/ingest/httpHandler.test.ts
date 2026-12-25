@@ -5,6 +5,24 @@ import crons from "../crons";
 import { generateIngestToken } from "../lib/ingestToken";
 import schema from "../schema";
 
+const sourceLookups = vi.hoisted(() => ({
+  calls: 0,
+  vanishFromCall: Infinity,
+}));
+
+vi.mock("../lib/sources", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/sources")>();
+  return {
+    ...actual,
+    getSourceByKey: (...args: Parameters<typeof actual.getSourceByKey>) => {
+      sourceLookups.calls += 1;
+      return sourceLookups.calls >= sourceLookups.vanishFromCall
+        ? Promise.resolve(null)
+        : actual.getSourceByKey(...args);
+    },
+  };
+});
+
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
 
 const SOURCE = "startupywpolsce-wa";
@@ -122,7 +140,7 @@ async function storedHash(t: T) {
 }
 
 describe("POST /ingest", () => {
-  it("answers 501 to a valid token and 401 otherwise, logging nothing sensitive", async () => {
+  it("answers 401 to a bad token and reads a good one, logging nothing sensitive", async () => {
     const spies = CONSOLE_METHODS.map((method) => vi.spyOn(console, method));
     const t = await newTest();
     const unknownSource = generateIngestToken("no-such-source");
@@ -152,18 +170,14 @@ describe("POST /ingest", () => {
         reply(await post(t, authorization, marker)),
       ).resolves.toEqual(UNAUTHORIZED);
     }
-    await expect(
-      reply(await post(t, `Bearer ${first}`, marker)),
-    ).resolves.toEqual(NOT_IMPLEMENTED);
+    expect((await post(t, `Bearer ${first}`, marker)).status).toBe(400);
 
     const second = await issueToken(t);
     const secondHash = await storedHash(t);
     await expect(reply(await post(t, `Bearer ${first}`))).resolves.toEqual(
       UNAUTHORIZED,
     );
-    await expect(reply(await post(t, `Bearer ${second}`))).resolves.toEqual(
-      NOT_IMPLEMENTED,
-    );
+    expect((await post(t, `Bearer ${second}`)).status).toBe(400);
 
     await t.mutation(internal.sources.cli.revokeIngestToken, {
       sourceKey: SOURCE,
@@ -191,7 +205,7 @@ describe("POST /ingest", () => {
     const t = await newTest();
     const token = await issueToken(t);
     const response = await post(t, `Bearer ${token}`, "a".repeat(LIMIT));
-    await expect(reply(response)).resolves.toEqual(NOT_IMPLEMENTED);
+    expect(response.status).toBe(400);
   });
 
   it.each([
@@ -313,5 +327,286 @@ describe("crons", () => {
     ]) {
       await expect(t.mutation(job, {})).resolves.toBeNull();
     }
+  });
+});
+
+describe("POST /ingest storing", () => {
+  const KEY = "example-scraper";
+  const NOW = Date.UTC(2026, 11, 24, 10, 0, 0);
+
+  async function scraperTest() {
+    const t = await newTest();
+    await t.run((ctx) =>
+      ctx.db.insert("sources", {
+        key: KEY,
+        name: "Example scraper",
+        kind: "scraper",
+        noCrosspost: false,
+        newsSiteOnly: false,
+      }),
+    );
+    const { token } = await t.action(internal.sources.cli.rotateIngestToken, {
+      sourceKey: KEY,
+    });
+    return { t, token };
+  }
+
+  const send = (
+    t: T,
+    token: string,
+    payload: unknown,
+    headers: Record<string, string> = {},
+  ) => post(t, `Bearer ${token}`, JSON.stringify(payload), headers);
+
+  const request = (items: unknown[], source = KEY) => ({ source, items });
+  const rows = (t: T) => t.run((ctx) => ctx.db.query("rawItems").collect());
+
+  async function jsonOf(response: Response) {
+    const body = (await response.json()) as {
+      error?: string;
+      results?: unknown[];
+      issues?: unknown[];
+    };
+    return { status: response.status, body };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    sourceLookups.vanishFromCall = Infinity;
+  });
+
+  it("stores new items and answers duplicate for known ones, logging no content", async () => {
+    const spies = CONSOLE_METHODS.map((method) => vi.spyOn(console, method));
+    const { t, token } = await scraperTest();
+    const text = "Tajny-tekst-ogłoszenia-91c4";
+    const payload = request([
+      { externalId: "a", text, url: "https://example.org/a" },
+      { externalId: "b", text: "Drugi" },
+    ]);
+
+    const first = await jsonOf(await send(t, token, payload));
+    expect(first.status).toBe(200);
+    const stored = await rows(t);
+    expect(first.body).toEqual({
+      results: [
+        {
+          externalId: "a",
+          status: "created",
+          rawItemId: stored.find((row) => row.externalId === "a")!._id,
+        },
+        {
+          externalId: "b",
+          status: "created",
+          rawItemId: stored.find((row) => row.externalId === "b")!._id,
+        },
+      ],
+    });
+    expect(stored.find((row) => row.externalId === "a")).toMatchObject({
+      sourceKey: KEY,
+      state: "waiting_ai",
+      text,
+      url: "https://example.org/a",
+    });
+
+    const second = await jsonOf(await send(t, token, payload));
+    expect(second).toEqual({
+      status: 200,
+      body: {
+        results: [
+          { externalId: "a", status: "duplicate" },
+          { externalId: "b", status: "duplicate" },
+        ],
+      },
+    });
+    expect(await rows(t)).toHaveLength(2);
+
+    const logged = consoleText(spies);
+    expect(logged).not.toContain(text);
+    expectNoWindow(logged, token);
+  });
+
+  it("accepts 50 items inside the size limit", async () => {
+    const { t, token } = await scraperTest();
+    const items = Array.from({ length: 50 }, (_, index) => ({
+      externalId: `item-${index}`,
+      text: `${index} ${"ł".repeat(500)}`,
+      url: `https://example.org/item-${index}`,
+    }));
+    const body = JSON.stringify(request(items));
+    expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(
+      LIMIT,
+    );
+
+    const { status, body: answer } = await jsonOf(
+      await post(t, `Bearer ${token}`, body),
+    );
+
+    expect(status).toBe(200);
+    expect(answer.results).toHaveLength(50);
+    expect(await rows(t)).toHaveLength(50);
+  });
+
+  it("parses a multi-byte character split between two chunks", async () => {
+    const { t, token } = await scraperTest();
+    const bytes = new TextEncoder().encode(
+      JSON.stringify(request([{ externalId: "a", text: "Zażółć łódź" }])),
+    );
+    const at = bytes.indexOf(0xc5) + 1;
+    expect(bytes[at]).toBeGreaterThanOrEqual(0x80);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, at));
+        controller.enqueue(bytes.slice(at));
+        controller.close();
+      },
+    });
+
+    const response = await post(t, `Bearer ${token}`, stream);
+
+    expect(response.status).toBe(200);
+    expect((await rows(t))[0]!.text).toBe("Zażółć łódź");
+  });
+
+  it.each([
+    ["invalid UTF-8", () => new Uint8Array([0x7b, 0xff, 0x7d])],
+    ["a truncated multi-byte character", () => new Uint8Array([0x22, 0xc5])],
+    ["invalid JSON", () => "{not json"],
+    ["an empty body", () => ""],
+    ["a JSON array", () => "[]"],
+  ])("answers 400 invalid_payload to %s", async (_, body) => {
+    const { t, token } = await scraperTest();
+    const answer = await jsonOf(await post(t, `Bearer ${token}`, body()));
+    expect(answer.status).toBe(400);
+    expect(answer.body.error).toBe("invalid_payload");
+    expect(await rows(t)).toEqual([]);
+  });
+
+  it.each([
+    ["an unknown item key", [{ externalId: "a", text: "x", author: "y" }]],
+    [
+      "a receivedAt sent by the caller",
+      [{ externalId: "a", text: "x", receivedAt: 1 }],
+    ],
+    ["no items", []],
+    ["an empty text", [{ externalId: "a", text: "" }]],
+    [
+      "an http URL",
+      [{ externalId: "a", text: "x", url: "http://example.org" }],
+    ],
+  ])(
+    "answers 400 with issues to %s, without echoing the input",
+    async (_, items) => {
+      const { t, token } = await scraperTest();
+      const answer = await jsonOf(await send(t, token, request(items)));
+      expect(answer.status).toBe(400);
+      expect(answer.body.error).toBe("invalid_payload");
+      expect(answer.body.issues?.length).toBeGreaterThan(0);
+      expect(await rows(t)).toEqual([]);
+    },
+  );
+
+  it("does not echo item text in a 400 body", async () => {
+    const { t, token } = await scraperTest();
+    const secret = "tekst-do-ukrycia-5521";
+    const answer = await send(
+      t,
+      token,
+      request([{ externalId: "a", text: secret, url: "http://example.org" }]),
+    );
+    expect(answer.status).toBe(400);
+    expect(await answer.text()).not.toContain(secret);
+  });
+
+  it("answers 403 source_mismatch when the body names another source", async () => {
+    const { t, token } = await scraperTest();
+    const answer = await send(
+      t,
+      token,
+      request([{ externalId: "a", text: "x" }], SOURCE),
+    );
+    await expect(reply(answer)).resolves.toEqual(
+      errorReply(403, "source_mismatch"),
+    );
+    expect(await rows(t)).toEqual([]);
+  });
+
+  it("answers 202 with a switch off and stores nothing, for each switch", async () => {
+    const { t, token } = await scraperTest();
+    for (const key of [
+      "scraping",
+      `scraping.source:${KEY}`,
+      `ingest.source:${KEY}`,
+    ]) {
+      await t.mutation(internal.switches.cli.set, { key, enabled: false });
+      await expect(
+        reply(await send(t, token, request([{ externalId: "a", text: "x" }]))),
+      ).resolves.toEqual({
+        status: 202,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: "ignored", reason: "switch_off" }),
+      });
+      await t.mutation(internal.switches.cli.set, { key, enabled: true });
+    }
+    expect(await rows(t)).toEqual([]);
+    const jobs = await t.run((ctx) =>
+      ctx.db.system.query("_scheduled_functions").collect(),
+    );
+    expect(jobs.filter((job) => job.name.startsWith("extraction"))).toEqual([]);
+  });
+
+  it("keeps the F§7 check order", async () => {
+    const { t, token } = await scraperTest();
+    await t.mutation(internal.switches.cli.set, {
+      key: `ingest.source:${KEY}`,
+      enabled: false,
+    });
+    const valid = request([{ externalId: "a", text: "x" }]);
+
+    await expect(
+      reply(await post(t, null, "a".repeat(LIMIT + 1))),
+    ).resolves.toEqual(UNAUTHORIZED);
+    await expect(
+      reply(await post(t, `Bearer ${token}`, "a".repeat(LIMIT + 1))),
+    ).resolves.toEqual(TOO_LARGE);
+    const invalidAndMismatched = await send(t, token, {
+      ...request([{ externalId: "", text: "x" }], SOURCE),
+    });
+    expect(invalidAndMismatched.status).toBe(400);
+    await expect(
+      reply(await send(t, token, { ...valid, source: SOURCE })),
+    ).resolves.toEqual(errorReply(403, "source_mismatch"));
+    expect((await send(t, token, valid)).status).toBe(202);
+  });
+
+  it("sets receivedAt in the mutation: the handler passes none", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const { t, token } = await scraperTest();
+
+    await send(t, token, request([{ externalId: "a", text: "x" }]));
+
+    const [row] = await rows(t);
+    expect(row!.receivedAt).toBeGreaterThanOrEqual(NOW);
+    expect(row!.receivedAt).toBeLessThan(NOW + 1000);
+  });
+
+  it("does not turn an error other than switch_off into a 202", async () => {
+    const { t, token } = await scraperTest();
+    sourceLookups.vanishFromCall = 2;
+    sourceLookups.calls = 0;
+
+    const outcome = await send(
+      t,
+      token,
+      request([{ externalId: "a", text: "x" }]),
+    ).then(
+      (response) => response.status,
+      () => "thrown",
+    );
+
+    expect(sourceLookups.calls).toBeGreaterThanOrEqual(2);
+    expect(outcome).not.toBe(202);
+    expect(outcome).not.toBe(200);
+    expect(await rows(t)).toEqual([]);
   });
 });

@@ -23,7 +23,7 @@ not edit hot files. "Wave 3" below means that feature work.
 - Permission wrappers and the "no public function without a wrapper" rule (§5).
 - Switches: storage, `isEnabled`, full key list with defaults, backlog semantics, admin mutation (§6).
 - `/ingest` HTTP contract and the `/ingest/run` run-report contract; per-source ingest tokens (hash storage,
-  CLI rotation); both routes registered with stub handlers (§7).
+  CLI rotation); both routes registered; `/ingest` stores items, `/ingest/run` is still a stub (§7).
 - Discord dispatch contract: outbox states, per-action enqueue rules, crosspost gating; delivery
   action as a stub (§8).
 - E-mail + password login (Convex Auth Password, verification, reset), roles and role changes (§9).
@@ -91,7 +91,7 @@ not edit hot files. "Wave 3" below means that feature work.
 3. IF `ingest.source:<key>` is off THEN the response SHALL be 202 `ignored` and nothing stored.
 4. WHEN any item is stored from any adapter THEN its text SHALL be stored as received: there is no
    server-side personal-data scrub (D25); the WhatsApp sender strips sender identity itself (§7).
-5. Until the scraper slice ships, `/ingest` and `/ingest/run` SHALL answer 501 for authenticated, well-sized calls.
+5. Until the run reports ship, `/ingest/run` SHALL answer 501 for authenticated, well-sized calls.
 6. A source's plaintext ingest token SHALL never be stored or logged by Kompas; only its SHA-256
    hash (`sources.ingestTokenHash`) is kept. WHEN a token is rotated THEN the previous token SHALL
    fail with 401 from that moment (D16).
@@ -431,22 +431,22 @@ Source ids in pattern keys match `[a-z0-9-]+`; channel ids are digits only.
 
 ### 6.2 Keys and defaults
 
-| Key                             | Default | Checked by                                                                                                    | Backlog modes                                                                                                              |
-| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `scraping`                      | on      | scraper cron (4.2); also, planned, `POST /ingest/run` and `ingestRaw` for `scraper` sources (not checked yet) | none                                                                                                                       |
-| `scraping.source:<sourceKey>`   | on      | scraper cron (4.2); also, planned, `POST /ingest/run` and `ingestRaw` for `scraper` sources (not checked yet) | none                                                                                                                       |
-| `ingest.source:<sourceKey>`     | on      | `ingestRaw` (scraper slice)                                                                                   | none (lost by design)                                                                                                      |
-| `promo.source:<sourceKey>`      | on      | `toPublicEntry`, Discord render                                                                               | none; attribution always stays                                                                                             |
-| `ai`                            | on      | `ingestRaw` scheduling (scraper slice), `extract` (3.4)                                                       | `process` / `onlyNew`                                                                                                      |
-| `discord`                       | **off** | `enqueueDiscord`, `deliver`                                                                                   | `send` / `skip`                                                                                                            |
-| `discord.channel:<channelId>`   | on      | same                                                                                                          | `send` / `skip`                                                                                                            |
-| `discord.crosspost:<channelId>` | on      | same, `crosspost` rows only                                                                                   | `send` / `skip`                                                                                                            |
-| `sponsoring`                    | **off** | visibility (§10.3), enqueue, `insertEntry`, `patchEntry`                                                      | none; off stops new sponsored entries/posts and hides them on site/MCP/feeds, but deletes nothing already on Discord (D32) |
-| `reminders`                     | on      | reminders (4.6)                                                                                               | none                                                                                                                       |
-| `digest`                        | on      | digest (5.4)                                                                                                  | none                                                                                                                       |
-| `mcp`                           | on      | `api/mcp.ts` (3.5)                                                                                            | none                                                                                                                       |
-| `submitForm`                    | on      | form mutation (3.4)                                                                                           | none                                                                                                                       |
-| `registration`                  | **off** | auth callback                                                                                                 | none                                                                                                                       |
+| Key                             | Default | Checked by                                                                                                   | Backlog modes                                                                                                              |
+| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `scraping`                      | on      | scraper cron (4.2); also `ingestRaw` for `scraper` sources; planned for `POST /ingest/run` (not checked yet) | none                                                                                                                       |
+| `scraping.source:<sourceKey>`   | on      | scraper cron (4.2); also `ingestRaw` for `scraper` sources; planned for `POST /ingest/run` (not checked yet) | none                                                                                                                       |
+| `ingest.source:<sourceKey>`     | on      | `ingestRaw` (scraper slice)                                                                                  | none (lost by design)                                                                                                      |
+| `promo.source:<sourceKey>`      | on      | `toPublicEntry`, Discord render                                                                              | none; attribution always stays                                                                                             |
+| `ai`                            | on      | `ingestRaw` scheduling (scraper slice), `extract` (3.4)                                                      | `process` / `onlyNew`                                                                                                      |
+| `discord`                       | **off** | `enqueueDiscord`, `deliver`                                                                                  | `send` / `skip`                                                                                                            |
+| `discord.channel:<channelId>`   | on      | same                                                                                                         | `send` / `skip`                                                                                                            |
+| `discord.crosspost:<channelId>` | on      | same, `crosspost` rows only                                                                                  | `send` / `skip`                                                                                                            |
+| `sponsoring`                    | **off** | visibility (§10.3), enqueue, `insertEntry`, `patchEntry`                                                     | none; off stops new sponsored entries/posts and hides them on site/MCP/feeds, but deletes nothing already on Discord (D32) |
+| `reminders`                     | on      | reminders (4.6)                                                                                              | none                                                                                                                       |
+| `digest`                        | on      | digest (5.4)                                                                                                 | none                                                                                                                       |
+| `mcp`                           | on      | `api/mcp.ts` (3.5)                                                                                           | none                                                                                                                       |
+| `submitForm`                    | on      | form mutation (3.4)                                                                                          | none                                                                                                                       |
+| `registration`                  | **off** | auth callback                                                                                                | none                                                                                                                       |
 
 ### 6.3 Backlog semantics (plan §4.11)
 
@@ -490,7 +490,7 @@ Known limitations:
 ## 7. `/ingest` HTTP contract
 
 - **Route:** `POST /ingest` on the Convex HTTP actions host; registered in `convex/http.ts`; handler
-  `ingestHandler` in `convex/ingest/httpHandler.ts` (stub in 2.1, real in the scraper slice).
+  `ingestHandler` in `convex/ingest/httpHandler.ts`.
 - **Run reports:** `POST /ingest/run` (handler `ingestRunHandler`, same file) lets an external scraper
   ask whether its source is enabled and report a finished run. It uses the same token, the same size limit
   and the same check order as `/ingest`. Request: `IngestRunRequest` in `convex/ingest/contract.ts`, a union
@@ -564,11 +564,10 @@ IngestRequest = z
 | Invalid JSON/schema                                                            | 400    | `{ error: "invalid_payload", issues }`                                                      |
 | Body `source` ≠ the token's `sourceKey`                                        | 403    | `{ error: "source_mismatch" }`                                                              |
 | Too large                                                                      | 413    | `{ error: "too_large" }`                                                                    |
-| Stub (until the scraper slice)                                                 | 501    | `{ error: "not_implemented" }` (after auth and size checks)                                 |
 | Server error                                                                   | 5xx    | sender retries with the same `externalId`                                                   |
 
 Checks run in this order: auth (401) → size (413) → JSON/schema (400) → source match (403) →
-switch (202) → items. The 2.1 stub stops after size with 501; so does the `/ingest/run` stub.
+switch (202) → items. The `/ingest/run` stub stops after size with 501.
 
 - **URLs:** `z.url` with `https` still accepts forms such as `https://user:pass@host`; decide before
   showing such links (3.4).
@@ -952,7 +951,7 @@ mismatch; otherwise XOR over every character, no early exit).
 | `moderation`              | –                                                | –                                                                                                                                                           | 3.2 (uses §10.1 only)                                                                                                                               |
 | `switches`                | `switches`, `switchLog`                          | `queries.ts` `get`/`publicState`, `mutations.ts` `set`, `cli.ts` `set` (real)                                                                               | 2.1; UI 3.2                                                                                                                                         |
 | `discord`                 | `discordRoutes`, `discordPosts`, `discordOutbox` | `actions.ts` `deliver`, `crons.ts` `retry` (stubs)                                                                                                          | 3.3                                                                                                                                                 |
-| `ingest`                  | `rawItems`                                       | `httpHandler.ts` (`ingestHandler`, `ingestRunHandler`: 501), `contract.ts` (real)                                                                           | scraper slice (adds `core.ts`, `mutations.ts`, `cli.ts`, real `httpHandler.ts`); 3.4 extends                                                        |
+| `ingest`                  | `rawItems`                                       | `httpHandler.ts` (`ingestHandler`: real, `ingestRunHandler`: 501), `contract.ts` (real)                                                                     | scraper slice (adds `core.ts`, `mutations.ts`, `cli.ts`, real `httpHandler.ts`); 3.4 extends                                                        |
 | `extraction`              | –                                                | `actions.ts` `extract` (stub)                                                                                                                               | 3.4                                                                                                                                                 |
 | `sources`                 | `sources`                                        | `seed.ts`, `cli.ts` `rotateIngestToken`/`setIngestTokenHash`/`revokeIngestToken`, `queries.ts` `getIngestTokenHash` (real); `crons.ts` `checkHealth` (stub) | 2.1; scraper slice (adds `mutations.ts`, `actions.ts`, `createSource`, `getRunState`, `getHealthAlert`, real `checkHealth`); in-Convex scrapers 4.2 |
 | `programs`                | `programs`                                       | –                                                                                                                                                           | 3.6                                                                                                                                                 |
@@ -1128,9 +1127,9 @@ Shared names that feature work relies on (D31).
 | `internal.discord.actions.deliver({ outboxId })`                                                            | internalAction   | stub → 3.3                |
 | `internal.discord.crons.retry({})`                                                                          | internalMutation | stub → 3.3                |
 | `internal.extraction.actions.extract({ rawItemId })`                                                        | internalAction   | stub → 3.4                |
-| `internal.ingest.mutations.ingestBatch({ sourceKey, items })`                                               | internalMutation | **scraper slice creates** |
+| `internal.ingest.mutations.ingestBatch({ sourceKey, items })`                                               | internalMutation | real                      |
 | `api.ingest.mutations.submit({ text, url? })`                                                               | userMutation     | **3.4 creates**           |
-| `ingestRaw` in `convex/ingest/core.ts`                                                                      | plain function   | **scraper slice creates** |
+| `ingestRaw` in `convex/ingest/core.ts`                                                                      | plain function   | real                      |
 | `internal.sources.cli.createSource({ key, name, kind, noCrosspost, newsSiteOnly, attribution? })`           | internalMutation | **scraper slice creates** |
 | `internal.sources.mutations.reportRun({ sourceKey, foundCount, error? })` (effects as `finish`, §7)         | internalMutation | **scraper slice creates** |
 | `internal.sources.queries.getRunState({ sourceKey })` (kind and the `start` answer's `enabled`)             | internalQuery    | **scraper slice creates** |
