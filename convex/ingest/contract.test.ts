@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IngestRequest } from "./contract";
+import { IngestRequest, IngestRunRequest } from "./contract";
 
 const item = {
   externalId: "msg-1",
@@ -57,5 +57,41 @@ describe("IngestRequest", () => {
     ["a non-URL", withItem({ url: "example" })],
   ])("rejects %s", (_, value) => {
     expect(accepts(value)).toBe(false);
+  });
+});
+
+describe("IngestRunRequest", () => {
+  const start = { phase: "start", source: "example-scraper" };
+  const finish = { phase: "finish", source: "example-scraper", foundCount: 5 };
+  const runAccepts = (value: unknown) =>
+    IngestRunRequest.safeParse(value).success;
+
+  it.each([
+    ["start", start],
+    ["finish without error", finish],
+    ["finish with error", { ...finish, error: "news:empty_list" }],
+    ["foundCount 0", { ...finish, foundCount: 0 }],
+    ["foundCount 10000", { ...finish, foundCount: 10_000 }],
+    ["a 1-char error", { ...finish, error: "x" }],
+    ["a 500-char error", { ...finish, error: "x".repeat(500) }],
+  ])("accepts %s", (_, value) => {
+    expect(runAccepts(value)).toBe(true);
+  });
+
+  it.each([
+    ["an extra key in start", { ...start, foundCount: 1 }],
+    ["an extra key in finish", { ...finish, extra: 1 }],
+    ["an unknown phase", { ...start, phase: "middle" }],
+    ["no phase", { source: "example-scraper" }],
+    ["a bad source key", { ...start, source: "Example_Scraper" }],
+    ["a bad source key in finish", { ...finish, source: "a b" }],
+    ["no foundCount", { phase: "finish", source: "example-scraper" }],
+    ["foundCount -1", { ...finish, foundCount: -1 }],
+    ["foundCount 10001", { ...finish, foundCount: 10_001 }],
+    ["a fractional foundCount", { ...finish, foundCount: 1.5 }],
+    ["an empty error", { ...finish, error: "" }],
+    ["a 501-char error", { ...finish, error: "x".repeat(501) }],
+  ])("rejects %s", (_, value) => {
+    expect(runAccepts(value)).toBe(false);
   });
 });

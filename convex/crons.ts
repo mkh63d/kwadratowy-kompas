@@ -21,5 +21,11 @@ crons.daily(
   internal.entries.crons.archivePastDeadline,
   {},
 );
+crons.daily(
+  "sources-health",
+  { hourUTC: 6, minuteUTC: 0 },
+  internal.sources.crons.checkHealth,
+  {},
+);
 
 export default crons;

@@ -19,5 +19,7 @@ export const sourcesTables = {
     lastItemCount: v.optional(v.number()),
     lastNonEmptyAt: v.optional(v.number()),
     lastError: v.optional(v.string()),
+    lastOkAt: v.optional(v.number()),
+    healthAlertedAt: v.optional(v.number()),
   }).index("by_key", ["key"]),
 };
