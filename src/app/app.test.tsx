@@ -1,7 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildRoutes, collectFeatures } from "./router";
+
+vi.mock("convex/react", () => ({ useQueries: () => ({ ping: undefined }) }));
 
 function renderAt(
   path: string,
@@ -17,7 +19,25 @@ function renderAt(
 describe("app shell", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.useRealTimers();
   });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])(
+    "shows the backend banner after 10 s only online (offline: %s)",
+    (offline, banners) => {
+      vi.useFakeTimers();
+      renderAt("/", offline);
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(
+        screen.queryAllByText(/Nie możemy połączyć się z serwerem/),
+      ).toHaveLength(banners);
+    },
+  );
 
   it("shows the offline banner when offline", () => {
     vi.stubEnv("VITE_CONVEX_URL", "");
@@ -64,6 +84,41 @@ describe("app shell", () => {
     );
     expect(
       screen.getByRole("heading", { name: "Demo page" }),
+    ).toBeInTheDocument();
+  });
+
+  it("serves a route without navLabel but leaves it out of the menu", () => {
+    const features = collectFeatures({
+      "../features/demo/feature.tsx": {
+        default: { path: "/w/:slug", order: 1, element: <h1>Entry page</h1> },
+      },
+    });
+    renderAt("/w/demo", true, features);
+    expect(
+      screen.getByRole("heading", { name: "Entry page" }),
+    ).toBeInTheDocument();
+    const nav = screen.getByRole("navigation");
+    expect(within(nav).getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("rejects an empty navLabel", () => {
+    expect(() =>
+      collectFeatures({
+        bad: {
+          default: { path: "/x", navLabel: "", order: 1, element: <p /> },
+        },
+      }),
+    ).toThrow(/navLabel/);
+  });
+
+  it.each([
+    ["/", true],
+    ["/nope", true],
+    ["/", false],
+  ])("shows the source link on %s (offline: %s)", (path, offline) => {
+    renderAt(path, offline);
+    expect(
+      screen.getByRole("link", { name: "Kod źródłowy" }),
     ).toBeInTheDocument();
   });
 

@@ -29,6 +29,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: "api",
+          environment: "node",
+          include: ["api/_lib/**/*.test.ts", "api/_tests/**/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "scripts",
           environment: "node",
           include: ["scripts/**/*.test.ts"],

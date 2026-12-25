@@ -1,0 +1,209 @@
+# Uruchomienie od zera (runbook)
+
+Jak przygotować nowy deployment Convex: źródła, klucze logowania, pierwszy administrator, przełączniki i tokeny dla `/ingest`. Opis działania tych mechanizmów: [specs/foundation.md](../specs/foundation.md).
+
+> **Przed pierwszym deployem produkcyjnym trzeba dodać limit maili z resetem hasła.** Dziś każdy, bez logowania, może prosić o kod dowolną liczbę razy i zasypać cudzą skrzynkę. Zamknięta rejestracja tego nie zatrzymuje: reset hasła wysyła kod na adres istniejącego konta.
+>
+> **Nie otwieraj rejestracji dla wszystkich**, dopóki nie ma limitu na wszystkie maile i pozostałych zabezpieczeń z [foundation.md §9](../specs/foundation.md).
+
+## Produkcja: kolejność
+
+Na produkcji nie idź po numerach sekcji, tylko tak:
+
+1. **Limit maili z resetem hasła** musi być już w kodzie. Dopóki go nie ma, nie wdrażaj.
+2. **Zmienne, poczta i klucze** (sekcja 2, wszystko z `--prod`).
+3. **Pierwszy deploy** ([deployment.md](deployment.md)). Dopiero teraz logowanie trafia na produkcję.
+4. **Seed** (sekcja 1): `npx convex run sources/seed:run --prod`.
+5. **Pierwszy administrator** (sekcja 3, z `--prod`).
+
+## Zanim zaczniesz
+
+- Komendy z JSON-em uruchamiaj w **Git Bash** (albo w powłoce na macOS i Linuksie). Windows PowerShell 5.1 psuje cudzysłowy w JSON-ie.
+- Lokalnie: backend musi działać (`npm run dev` w drugim terminalu). Jak go założyć bez konta: [README](../README.md#lokalny-backend-convex).
+- Produkcja: do każdej komendy `npx convex ...` dopisz `--prod`. Komend na chmurze nikt jeszcze nie uruchamiał: sprawdzone były tylko na lokalnym backendzie.
+
+## 1. Źródła (seed)
+
+```bash
+npm run seed
+```
+
+Zwraca listę dodanych źródeł: `manual`, `form`, `startupywpolsce-wa`. Można uruchamiać wiele razy. Seed **tylko dodaje brakujące** wiersze, więc zmiana domyślnej wartości istniejącego źródła wymaga migracji.
+
+## 2. Zmienne logowania i poczty
+
+```bash
+npx convex env set SITE_URL http://localhost:5173
+```
+
+`SITE_URL` to adres frontendu, **bez ukośnika na końcu**. Powyższa wartość jest tylko do pracy lokalnej. Na produkcji:
+
+```bash
+npx convex env set SITE_URL https://app.kwadratkreatywny.pl --prod
+```
+
+Klucze do podpisywania sesji (`JWT_PRIVATE_KEY`, `JWKS`). Komenda generuje je i wysyła prosto do Convex, bez zapisu na dysku i bez wypisywania:
+
+```bash
+node -e "const c=require('crypto'),{execSync:x}=require('child_process');const k=c.generateKeyPairSync('rsa',{modulusLength:2048});const set=(n,v)=>x('npx convex env set '+n,{input:v,stdio:['pipe','inherit','inherit']});set('JWT_PRIVATE_KEY',k.privateKey.export({type:'pkcs8',format:'pem'}));set('JWKS',JSON.stringify({keys:[{use:'sig',...k.publicKey.export({format:'jwk'})}]}));"
+```
+
+Na produkcji dopisz `--prod` wewnątrz komendy: `'npx convex env set --prod '+n`. Ponowne uruchomienie podmienia klucze, ale **nikogo nie wylogowuje**: sesje żyją dalej (patrz [sekcja 6](#6-kończenie-sesji)).
+
+### Poczta na produkcji
+
+**Ustaw ją przed pierwszym deployem.** Domyślne `log` nie wysyła nic, tylko zapisuje kody logowania i resetu hasła w logach Convex. Dlatego działa wyłącznie wtedy, gdy `SITE_URL` to adres lokalny (`localhost`, `127.0.0.1`, `[::1]`). W każdym innym przypadku, także bez `SITE_URL`, wysyłka kończy się błędem konfiguracji.
+
+```bash
+npx convex env set EMAIL_PROVIDER resend --prod
+npx convex env set EMAIL_FROM "<adres nadawcy>" --prod
+npx convex env set EMAIL_API_KEY --prod
+```
+
+Ostatnia komenda pyta o wartość, więc klucz nie zostaje w historii terminala.
+
+Na produkcji nigdy nie ustawiaj `AUTH_LOG_LEVEL=DEBUG` ani `AUTH_LOG_SECRETS=true`.
+
+## 3. Pierwszy administrator
+
+Ekranów logowania jeszcze nie ma, więc konto zakłada się z terminala. Podstaw swój e-mail i hasło (co najmniej 10 znaków). Hasło zostaje w historii terminala.
+
+`> /dev/null` jest ważne: odpowiedź zawiera tokeny sesji. Nie usuwaj tego i nie wklejaj nigdzie wyniku.
+
+1. Włącz rejestrację:
+
+   ```bash
+   npx convex run switches/cli:set '{"key":"registration","enabled":true}'
+   ```
+
+2. Załóż konto:
+
+   ```bash
+   npx convex run auth:signIn '{"provider":"password","params":{"flow":"signUp","email":"admin@example.com","password":"<haslo>"}}' > /dev/null
+   ```
+
+3. **Od razu wyłącz rejestrację**, także gdy krok 2 się nie udał:
+
+   ```bash
+   npx convex run switches/cli:set '{"key":"registration","enabled":false}'
+   ```
+
+4. Weź 8-cyfrowy kod. Lokalnie (`EMAIL_PROVIDER=log`) widać go w wyniku kroku 2 i w logach, na produkcji przyjdzie e-mailem. Jest ważny 15 minut.
+
+5. Potwierdź konto kodem **razem z hasłem**:
+
+   ```bash
+   npx convex run auth:signIn '{"provider":"password","params":{"flow":"email-verification","email":"admin@example.com","code":"<kod>","password":"<haslo>"}}' > /dev/null
+   ```
+
+6. Nadaj rolę. Działa tylko dla potwierdzonego adresu, inaczej dostaniesz `conflict`:
+
+   ```bash
+   npx convex run accounts/cli:grantRole '{"email":"admin@example.com","role":"admin"}'
+   ```
+
+   Gdy się uda, komenda nic nie wypisuje. Role: `user`, `moderator`, `admin`. Ostatniego administratora nie da się zdegradować.
+
+**Kod nie dotarł albo wygasł?** Nie otwieraj ponownie rejestracji. Zaloguj się tym samym hasłem, a dla niepotwierdzonego konta przyjdzie nowy kod (stary przestanie działać):
+
+```bash
+npx convex run auth:signIn '{"provider":"password","params":{"flow":"signIn","email":"admin@example.com","password":"<haslo>"}}' > /dev/null
+```
+
+Potem wróć do kroku 5. Rejestrację włącz ponownie (kroki 1–3) tylko wtedy, gdy krok 2 w ogóle nie utworzył konta (komenda wyżej kończy się błędem `InvalidAccountId`; inny błąd oznacza na przykład złe hasło albo kłopot z pocztą).
+
+## 4. Przełączniki
+
+```bash
+npx convex run switches/cli:set '{"key":"mcp","enabled":false,"reason":"przerwa"}'
+npx convex run switches/queries:get '{"key":"mcp"}'
+```
+
+Każda zmiana trafia do tabeli `switchLog`. Pole `reason` jest opcjonalne.
+
+**Co dziś naprawdę działa.** `registration` blokuje zakładanie kont. `sponsoring`, `promo.source:*` i `discord*` są już sprawdzane przez wspólny kod, ale żadna funkcja jeszcze z niego nie korzysta. Pozostałych (`scraping`, `ingest.source:*`, `ai`, `reminders`, `digest`, `mcp`, `submitForm`) na razie nic nie słucha: ustawienie zapisuje się i tyle.
+
+**Nie włączaj `discord`, dopóki nie ma wysyłki.** Nowe wiadomości trafiłyby wtedy do kolejki jako `pending`, pusta akcja by je zignorowała, a po wdrożeniu wysyłki mogłyby polecieć bez pytania.
+
+| Klucz                                                                         | Domyślnie     |
+| ----------------------------------------------------------------------------- | ------------- |
+| `scraping`, `ai`, `reminders`, `digest`, `mcp`                                | włączony      |
+| `submitForm`                                                                  | włączony      |
+| `discord`, `sponsoring`, `registration`                                       | **wyłączony** |
+| `scraping.source:<źródło>`, `ingest.source:<źródło>`, `promo.source:<źródło>` | włączony      |
+| `discord.channel:<id>`, `discord.crosspost:<id>`                              | włączony      |
+
+`<id>` kanału to same cyfry.
+
+**Zaległości.** Gdy włączasz `ai` albo `discord*`, a coś czekało, musisz wskazać, co z tym zrobić, inaczej dostaniesz `conflict`:
+
+- `ai`: `"backlog":"process"` (przetwórz) albo `"onlyNew"` (stare trafiają do ręcznej moderacji),
+- `discord*`: `"backlog":"send"` (wyślij) albo `"skip"` (porzuć).
+
+**`skip` nie porzuca usunięć, archiwizacji ani odpięć.** Czekające `delete`, `archive` i `unpin` i tak zostaną wysłane (o ile ich przełączniki są włączone), żeby wycofana treść nie została na Discordzie. Porzucane są tylko pozostałe wiadomości.
+
+Liczba zaległości w komunikacie ma górną granicę: `200+` dla `ai`, `1000+` dla `discord*`.
+
+Przykład: `ai` po przerwie (tryb podajesz tylko przy włączaniu):
+
+```bash
+npx convex run switches/cli:set '{"key":"ai","enabled":true,"backlog":"onlyNew"}'
+```
+
+## 5. Tokeny dla `/ingest`
+
+Każde zewnętrzne źródło (rodzaj `whatsapp` albo `scraper`) ma własny token. `manual` i `form` tokenów nie mają. Klucz źródła może zawierać tylko `a-z`, `0-9` i `-`.
+
+Utworzenie albo wymiana tokenu:
+
+```bash
+npx convex run sources/cli:rotateIngestToken '{"sourceKey":"startupywpolsce-wa"}'
+```
+
+- Token pojawia się **tylko raz**. Kompas przechowuje sam skrót (hash).
+- Wpisz go od razu w konfigurację nadawcy. Nie wklejaj go do czatu, issue ani repozytorium.
+- Stary token przestaje działać natychmiast. Nadawca dostaje `401`, dopóki nie dostanie nowego.
+
+Unieważnienie (wyciek albo wyłączenie nadawcy):
+
+```bash
+npx convex run sources/cli:revokeIngestToken '{"sourceKey":"startupywpolsce-wa"}'
+```
+
+`/ingest` działa na adresie HTTP actions Convex (`*.convex.site`). Na razie dla poprawnego tokenu odpowiada `501`: przyjmowanie wpisów dopiero powstanie.
+
+## 6. Kończenie sesji
+
+Po wycieku hasła albo tokenu, utracie laptopa itp. Sesja to wiersz w tabeli `authSessions`. Przeglądarka trzyma dwa tokeny: **odświeżający** (działa, dopóki istnieje sesja) i **dostępowy** (ważny do 1 godziny, baza go nie sprawdza). Dlatego same nowe klucze nie kończą sesji.
+
+Ekranu do tego jeszcze nie ma (zadanie dla 3.2).
+
+**Jeśli to konto administratora albo moderatora**, najpierw zabierz mu rolę (`accounts/cli:grantRole` z `"role":"user"`). Działa od razu. Ostatniego administratora nie da się zdegradować: wtedy przejdź od razu dalej.
+
+### Jeden użytkownik
+
+1. Otwórz panel: `npx convex dashboard` (chmura: dashboard.convex.dev), zakładka Data.
+2. W tabeli `users` znajdź konto po e-mailu i skopiuj jego `_id`.
+3. W tabeli `authSessions` usuń wszystkie wiersze z tym `userId`.
+
+Token odświeżający przestaje działać od razu, dostępowy do godziny. Żeby uciąć go wcześniej, podmień klucze (sekcja 2): po około minucie stare tokeny dostępowe są odrzucane, a pozostali dostają nowe automatycznie. Przez tę minutę logowanie może nie działać.
+
+Jeśli wyciekło hasło, zmień je przez reset. To też usuwa pozostałe sesje:
+
+```bash
+npx convex run auth:signIn '{"provider":"password","params":{"flow":"reset","email":"admin@example.com"}}' > /dev/null
+npx convex run auth:signIn '{"provider":"password","params":{"flow":"reset-verification","email":"admin@example.com","code":"<kod>","newPassword":"<nowe-haslo>"}}' > /dev/null
+```
+
+### Wszyscy
+
+Wylogowuje każdego. Komendy czyszczą obie tabele sesji (na produkcji z `--prod`):
+
+```bash
+: > pusty.jsonl
+npx convex import --table authSessions --replace -y pusty.jsonl
+npx convex import --table authRefreshTokens --replace -y pusty.jsonl
+rm pusty.jsonl
+```
+
+Potem podmień klucze (sekcja 2), żeby nie czekać godziny na wygaśnięcie tokenów dostępowych.

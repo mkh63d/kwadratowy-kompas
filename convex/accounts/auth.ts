@@ -1,0 +1,158 @@
+import {
+  ConvexCredentials,
+  type ConvexCredentialsUserConfig,
+} from "@convex-dev/auth/providers/ConvexCredentials";
+import { Email } from "@convex-dev/auth/providers/Email";
+import { Password } from "@convex-dev/auth/providers/Password";
+import { retrieveAccount } from "@convex-dev/auth/server";
+import { z } from "zod";
+import type { DataModel, Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
+import { sendEmail } from "../lib/email";
+import { appError } from "../lib/errors";
+import { assertEnabled } from "../lib/switches";
+
+const PROVIDER_ID = "password";
+const MIN_PASSWORD_LENGTH = 10;
+const CODE_LENGTH = 8;
+const CODE_TTL_MINUTES = 15;
+
+const CODE_RANGE = 10 ** CODE_LENGTH;
+const UNBIASED_LIMIT = Math.floor(2 ** 32 / CODE_RANGE) * CODE_RANGE;
+
+function generateCode(): string {
+  const random = new Uint32Array(1);
+  let value: number;
+  do {
+    [value = UNBIASED_LIMIT] = crypto.getRandomValues(random);
+  } while (value >= UNBIASED_LIMIT);
+  return String(value % CODE_RANGE).padStart(CODE_LENGTH, "0");
+}
+
+const EmailCode = Email({
+  maxAge: CODE_TTL_MINUTES * 60,
+  generateVerificationToken: () => Promise.resolve(generateCode()),
+  sendVerificationRequest: ({ identifier, token }) =>
+    sendEmail({
+      to: identifier,
+      subject: "Twój kod do Kwadratowego Kompasu",
+      text: `Twój kod: ${token}\n\nKod jest ważny ${CODE_TTL_MINUTES} minut. Jeśli to nie Ty o niego prosisz, zignoruj tę wiadomość.`,
+    }),
+});
+
+function validatePasswordRequirements(password: string) {
+  if ([...password].length < MIN_PASSWORD_LENGTH) {
+    appError(
+      "invalid",
+      `Password must have at least ${MIN_PASSWORD_LENGTH} characters`,
+    );
+  }
+}
+
+const passwordConfig = Password<DataModel>({
+  id: PROVIDER_ID,
+  verify: EmailCode,
+  reset: EmailCode,
+  validatePasswordRequirements,
+});
+
+// The library keeps the real config, `authorize` included, in an untyped `options` field.
+const { options } = passwordConfig as unknown as {
+  options: ConvexCredentialsUserConfig<DataModel>;
+};
+
+export const emailSchema = z.string().trim().toLowerCase().pipe(z.email());
+
+// Each flow gets only the keys it needs. The library acts on extra ones: `phone` is written
+// to the user, and `code` in the `reset` flow signs in without setting a new password.
+const credentialsSchema = z.discriminatedUnion("flow", [
+  z.object({
+    flow: z.enum(["signUp", "signIn"]),
+    email: emailSchema,
+    password: z.string(),
+  }),
+  z.object({ flow: z.literal("reset"), email: emailSchema }),
+  z.object({
+    flow: z.literal("reset-verification"),
+    email: emailSchema,
+    code: z.string(),
+    newPassword: z.string(),
+  }),
+  z.object({
+    flow: z.literal("email-verification"),
+    email: emailSchema,
+    code: z.string().optional(),
+    password: z.string().optional(),
+  }),
+]);
+
+type Credentials = z.infer<typeof credentialsSchema>;
+type AuthorizeCtx = Parameters<typeof options.authorize>[1];
+
+async function checkPassword(
+  ctx: AuthorizeCtx,
+  email: string,
+  password: string,
+) {
+  await retrieveAccount(ctx, {
+    provider: PROVIDER_ID,
+    account: { id: email, secret: password },
+  });
+}
+
+// The library's signUp flow checks the password of an existing account without the
+// failed-attempt limit, so the limited check has to run first.
+async function limitSignUpGuesses(
+  ctx: AuthorizeCtx,
+  email: string,
+  password: string,
+) {
+  try {
+    await checkPassword(ctx, email, password);
+  } catch (error) {
+    if (error instanceof Error && error.message === "InvalidAccountId") return;
+    throw error;
+  }
+}
+
+async function runLimitedChecks(ctx: AuthorizeCtx, credentials: Credentials) {
+  if (credentials.flow === "signUp") {
+    const { email, password } = credentials;
+    validatePasswordRequirements(password);
+    await limitSignUpGuesses(ctx, email, password);
+  }
+  // Without the password, the owner of an address could confirm an account that a stranger
+  // registered with it, and the stranger's password would start to work.
+  if (
+    credentials.flow === "email-verification" &&
+    credentials.code !== undefined
+  ) {
+    const { email, password } = credentials;
+    if (password === undefined) appError("invalid", "Password is required");
+    await checkPassword(ctx, email, password);
+  }
+}
+
+export const passwordProvider = ConvexCredentials<DataModel>({
+  ...options,
+  authorize: async (params, ctx) => {
+    // Convex validation errors quote the arguments, so a malformed call must not get that far.
+    const credentials = credentialsSchema.safeParse(params);
+    if (!credentials.success) appError("invalid", "Malformed credentials");
+    await runLimitedChecks(ctx, credentials.data);
+    return options.authorize(credentials.data, ctx);
+  },
+});
+
+// Runs in the transaction that inserts the user, so a throw leaves no user behind.
+export async function afterUserCreatedOrUpdated(
+  ctx: MutationCtx,
+  {
+    userId,
+    existingUserId,
+  }: { userId: Id<"users">; existingUserId: Id<"users"> | null },
+): Promise<void> {
+  if (existingUserId !== null) return;
+  await assertEnabled(ctx, "registration");
+  await ctx.db.insert("profiles", { userId, role: "user" });
+}

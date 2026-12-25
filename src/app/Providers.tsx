@@ -1,5 +1,7 @@
-import { ConvexProvider, ConvexReactClient } from "convex/react";
+import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { ConvexReactClient } from "convex/react";
 import { useMemo, type ReactNode } from "react";
+import { fallbackTokenStorage } from "./tokenStorage";
 
 function ConvexBoundary({
   url,
@@ -9,7 +11,18 @@ function ConvexBoundary({
   children: ReactNode;
 }) {
   const client = useMemo(() => new ConvexReactClient(url), [url]);
-  return <ConvexProvider client={client}>{children}</ConvexProvider>;
+  const storage = useMemo(() => fallbackTokenStorage(), []);
+  return (
+    // Sign-in codes are typed into a form. Reading them from the URL would let any
+    // `?code=` link sign the visitor out.
+    <ConvexAuthProvider
+      client={client}
+      storage={storage}
+      shouldHandleCode={false}
+    >
+      {children}
+    </ConvexAuthProvider>
+  );
 }
 
 export function Providers({

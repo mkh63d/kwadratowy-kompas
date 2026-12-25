@@ -6,6 +6,9 @@ test("home page renders in offline mode", async ({ page }) => {
     page.getByRole("heading", { level: 1, name: "Kwadratowy Kompas" }),
   ).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Tryb offline");
+  await expect(
+    page.getByRole("link", { name: "Kod źródłowy" }),
+  ).toHaveAttribute("href", /github\.com\/mkh63d\/kwadratowy-kompas/);
 });
 
 test("unknown route shows not-found and links back home", async ({ page }) => {
@@ -13,6 +16,7 @@ test("unknown route shows not-found and links back home", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Nie znaleziono strony" }),
   ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Kod źródłowy" })).toBeVisible();
   await page.getByRole("link", { name: "Wróć na stronę główną" }).click();
   await expect(page).toHaveURL("/");
   await expect(
