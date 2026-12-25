@@ -101,7 +101,7 @@ not edit hot files. "Wave 3" below means that feature work.
    action (§8.2) and schedule delivery in the same transaction.
 2. IF `discord` or the target channel's switch is off THEN the row SHALL be stored `paused` and
    nothing scheduled.
-3. IF the entry has `noCrosspost`, OR the channel has no route allowing crosspost, OR
+3. IF the entry has `noCrosspost` or is site-only (D22), OR the channel has no route allowing crosspost, OR
    `discord.crosspost:<channelId>` is off THEN `crosspost` SHALL NOT be enqueued; delivery SHALL
    re-check before calling Discord.
 4. IF a `create` resolves no route THEN nothing SHALL be enqueued and the result SHALL be `no_route`.
@@ -304,19 +304,19 @@ Indexes: `by_source_externalId [sourceKey, externalId]`, `by_state [state, recei
 
 ### 4.4 `sources` (owner `convex/sources/tables.ts`)
 
-| Field                                          | Type                              | Notes                                                                                                                                                                                                  |
-| ---------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `key`                                          | string                            | Unique, `[a-z0-9-]+`.                                                                                                                                                                                  |
-| `name`                                         | string                            |                                                                                                                                                                                                        |
-| `kind`                                         | `SourceKind`                      |                                                                                                                                                                                                        |
-| `ingestTokenHash`                              | string?                           | SHA-256 hex (64 chars) of the source's ingest token (D16). Absent = the source cannot use `/ingest`. Written only by `sources/cli`; never returned by a public function.                               |
-| `ingestTokenRotatedAt`                         | number?                           | Set with `ingestTokenHash`.                                                                                                                                                                            |
-| `noCrosspost`                                  | boolean                           |                                                                                                                                                                                                        |
-| `newsSiteOnly`                                 | boolean                           | Its `news` entries are site-only (D22). `mergeEntry` carries the dup's `sourceKey` into `attributionSourceKeys` when the source has `attribution` or this flag, so the flag works without attribution. |
-| `attribution`                                  | `{ name: string; url?: string }`? | Read live (D26).                                                                                                                                                                                       |
-| `promoLine`                                    | string?                           | Shown while `promo.source:<key>` is on.                                                                                                                                                                |
-| `lastRunAt`, `lastItemCount`, `lastNonEmptyAt` | number?                           | Scrapers.                                                                                                                                                                                              |
-| `lastError`                                    | string?                           |                                                                                                                                                                                                        |
+| Field                                          | Type                              | Notes                                                                                                                                                                                                                  |
+| ---------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`                                          | string                            | Unique, `[a-z0-9-]+`.                                                                                                                                                                                                  |
+| `name`                                         | string                            |                                                                                                                                                                                                                        |
+| `kind`                                         | `SourceKind`                      |                                                                                                                                                                                                                        |
+| `ingestTokenHash`                              | string?                           | SHA-256 hex (64 chars) of the source's ingest token (D16). Absent = the source cannot use `/ingest`. Written only by `sources/cli`; never returned by a public function.                                               |
+| `ingestTokenRotatedAt`                         | number?                           | Set with `ingestTokenHash`.                                                                                                                                                                                            |
+| `noCrosspost`                                  | boolean                           |                                                                                                                                                                                                                        |
+| `newsSiteOnly`                                 | boolean                           | Its `news` entries are site-only (D22). `mergeEntry` carries the dup's `sourceKey` into `attributionSourceKeys` when the source has `attribution`, this flag or `noCrosspost`, so both flags work without attribution. |
+| `attribution`                                  | `{ name: string; url?: string }`? | Read live (D26).                                                                                                                                                                                                       |
+| `promoLine`                                    | string?                           | Shown while `promo.source:<key>` is on.                                                                                                                                                                                |
+| `lastRunAt`, `lastItemCount`, `lastNonEmptyAt` | number?                           | Scrapers.                                                                                                                                                                                                              |
+| `lastError`                                    | string?                           |                                                                                                                                                                                                                        |
 
 Index `by_key [key]`. Seeded: `manual`, `form` (both `noCrosspost: false`,
 `newsSiteOnly: false`), `startupywpolsce-wa` (kind `whatsapp`, `noCrosspost: true`,
@@ -767,6 +767,7 @@ it as retryable).
 
 Known limitations:
 
+- `noCrosspost` set on a source later does not cover its existing entries; `newsSiteOnly` is read live.
 - Merges can chain (A→B, then B→C); readers of `mergedInto` must follow the chain.
 - Sending an unchanged `sponsored: true` while `sponsoring` is off rejects the whole patch: forms must
   send changed fields only.
@@ -995,8 +996,7 @@ for 3.3.
 - **Open product decision before 3.1:** archiving looks at `deadline` first. Example: a training with
   sign-up until 1 March, held on 15 March, is archived as `expired` on 2 March.
 - 3.2: the "enter code" screen sends `password` with `code`; when sign-up fails for an existing
-  account, offer a reset. The backend banner covers only the first answer, not a later disconnect, and
-  a route that throws loses the layout and the source link. With readable but not writable storage a
+  account, offer a reset. The backend banner covers only the first answer, not a later disconnect. With readable but not writable storage a
   signed-in user looks signed out. No screen or function lets an admin end a user's sessions yet.
 - 3.4: `submit` rate limit 10/24 h (`rate_limited`), `submitForm` switch; text stored as received
   (D25). `/ingest` keeps the §7 check order and answers 403 `source_mismatch` when the body `source` differs from the token's `sourceKey`. `ingestRaw` checks

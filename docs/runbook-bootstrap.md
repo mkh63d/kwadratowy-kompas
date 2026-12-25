@@ -10,10 +10,11 @@ Jak przygotować nowy deployment Convex: źródła, klucze logowania, pierwszy a
 
 Na produkcji nie idź po numerach sekcji, tylko tak:
 
-1. **Zmienne, poczta i klucze** (sekcja 2, wszystko z `--prod`).
-2. **Pierwszy deploy** ([deployment.md](deployment.md)). Dopiero teraz logowanie trafia na produkcję.
-3. **Seed** (sekcja 1): `npx convex run sources/seed:run --prod`.
-4. **Pierwszy administrator** (sekcja 3, z `--prod`).
+1. **Limit maili z resetem hasła** musi być już w kodzie. Dopóki go nie ma, nie wdrażaj.
+2. **Zmienne, poczta i klucze** (sekcja 2, wszystko z `--prod`).
+3. **Pierwszy deploy** ([deployment.md](deployment.md)). Dopiero teraz logowanie trafia na produkcję.
+4. **Seed** (sekcja 1): `npx convex run sources/seed:run --prod`.
+5. **Pierwszy administrator** (sekcja 3, z `--prod`).
 
 ## Zanim zaczniesz
 
@@ -109,7 +110,7 @@ Ekranów logowania jeszcze nie ma, więc konto zakłada się z terminala. Podsta
 npx convex run auth:signIn '{"provider":"password","params":{"flow":"signIn","email":"admin@example.com","password":"<haslo>"}}' > /dev/null
 ```
 
-Potem wróć do kroku 5. Rejestrację włącz ponownie (kroki 1–3) tylko wtedy, gdy krok 2 w ogóle nie utworzył konta (komenda wyżej kończy się błędem).
+Potem wróć do kroku 5. Rejestrację włącz ponownie (kroki 1–3) tylko wtedy, gdy krok 2 w ogóle nie utworzył konta (komenda wyżej kończy się błędem `InvalidAccountId`; inny błąd oznacza na przykład złe hasło albo kłopot z pocztą).
 
 ## 4. Przełączniki
 
