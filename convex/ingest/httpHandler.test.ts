@@ -579,14 +579,14 @@ describe("POST /ingest storing", () => {
 
   it("does not echo item text in a 400 body", async () => {
     const { t, token } = await scraperTest();
-    const secret = "tekst-do-ukrycia-5521";
+    const itemText = "tekst do ukrycia";
     const answer = await send(
       t,
       token,
-      request([{ externalId: "a", text: secret, url: "http://example.org" }]),
+      request([{ externalId: "a", text: itemText, url: "http://example.org" }]),
     );
     expect(answer.status).toBe(400);
-    expect(await answer.text()).not.toContain(secret);
+    expect(await answer.text()).not.toContain(itemText);
   });
 
   it("answers 403 source_mismatch when the body names another source", async () => {

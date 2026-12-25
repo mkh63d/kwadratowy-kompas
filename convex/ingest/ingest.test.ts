@@ -219,15 +219,15 @@ describe("item validation", () => {
 
   it("keeps the item text out of the error message", async () => {
     const t = await newTest();
-    const secret = "tekst-poufny-7731";
+    const itemText = "tekst poufny";
     const error = await t
       .mutation(internal.ingest.mutations.ingestBatch, {
         sourceKey: SCRAPER,
-        items: [{ externalId: secret, text: secret, url: "http://x.test" }],
+        items: [{ externalId: itemText, text: itemText, url: "http://x.test" }],
       })
       .catch((caught: unknown) => caught);
-    expect(JSON.stringify(error)).not.toContain(secret);
-    expect(String((error as Error).message)).not.toContain(secret);
+    expect(JSON.stringify(error)).not.toContain(itemText);
+    expect(String((error as Error).message)).not.toContain(itemText);
   });
 
   it("accepts an intact emoji", async () => {
