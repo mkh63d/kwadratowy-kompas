@@ -67,6 +67,7 @@ export const getHealthAlert = internalQuery({
     v.object({
       name: v.string(),
       lastRunAt: v.optional(v.number()),
+      lastItemCount: v.optional(v.number()),
       lastOkAt: v.optional(v.number()),
       lastError: v.optional(v.string()),
       recipients: v.array(v.string()),
@@ -82,10 +83,11 @@ export const getHealthAlert = internalQuery({
     const users = await Promise.all(
       admins.map(({ userId }) => ctx.db.get(userId)),
     );
-    const { name, lastRunAt, lastOkAt, lastError } = source;
+    const { name, lastRunAt, lastItemCount, lastOkAt, lastError } = source;
     return {
       name,
       lastRunAt,
+      lastItemCount,
       lastOkAt,
       lastError,
       recipients: users.flatMap((user) => (user?.email ? [user.email] : [])),

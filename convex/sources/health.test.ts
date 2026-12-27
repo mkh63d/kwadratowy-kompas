@@ -261,6 +261,19 @@ describe("reference time", () => {
     await expectStaleAfter(t, issued);
   });
 
+  it("stays the last good run when the token is rotated later", async () => {
+    const t = await withToken();
+    vi.setSystemTime(NOW);
+    await finish(t, 5);
+    const { lastOkAt } = await row(t);
+    vi.setSystemTime(NOW + 2 * DAY);
+    await t.action(internal.sources.cli.rotateIngestToken, {
+      sourceKey: SOURCE,
+    });
+
+    await expectStaleAfter(t, lastOkAt!);
+  });
+
   it("is the creation of the source once its token is revoked after runs that failed", async () => {
     const t = await withToken();
     await finish(t, 0, "news:empty_list");
@@ -335,7 +348,7 @@ describe("the e-mail", () => {
     expect(mail!.text).toContain(`(klucz: ${SOURCE}) od ponad 3 dni`);
     expect(mail!.text).toContain("Ostatni przebieg: 2026-12-03 06:00 UTC\n");
     expect(mail!.text).toContain(
-      "Ostatni przebieg bez błędu: 2026-12-02 06:00 UTC\n",
+      "Ostatni przebieg bez błędu, który coś znalazł: 2026-12-02 06:00 UTC\n",
     );
     expect(mail!.text).toContain(
       "Ostatni błąd (treść od nadawcy): news:empty_list\n",
@@ -349,9 +362,50 @@ describe("the e-mail", () => {
 
     expect(mail!.text).toContain("Ostatni przebieg: jeszcze żadnego nie było");
     expect(mail!.text).toContain(
-      "Ostatni przebieg bez błędu: jeszcze żadnego nie było",
+      "Ostatni przebieg bez błędu, który coś znalazł: jeszcze żadnego nie było",
+    );
+    expect(mail!.text).toContain(
+      "Liczba wpisów znalezionych w ostatnim przebiegu: brak, nie było jeszcze przebiegu\n",
     );
     expect(mail!.text).toContain("Ostatni błąd (treść od nadawcy): brak");
+  });
+
+  it("shows an empty list in every run as the cause", async () => {
+    const t = await withToken();
+    fetchMock.mockClear();
+
+    for (let day = 0; day <= 3; day++) {
+      vi.setSystemTime(NOW + day * DAY);
+      await finish(t, 0);
+      vi.setSystemTime(NOW + day * DAY + 1000);
+      await check(t);
+    }
+
+    expect(mails().map((mail) => mail.text)).toEqual(
+      ADMINS.map(() =>
+        [
+          `Źródło „Przykładowe źródło” (klucz: ${SOURCE}) od ponad 3 dni nie miało przebiegu bez błędu, który coś znalazł.`,
+          "",
+          "Ostatni przebieg: 2026-12-04 06:00 UTC",
+          "Liczba wpisów znalezionych w ostatnim przebiegu: 0",
+          "Ostatni przebieg bez błędu, który coś znalazł: jeszcze żadnego nie było",
+          "Ostatni błąd (treść od nadawcy): brak",
+          "",
+          "Sprawdź, czy scraper działa. Jeśli nic się nie zmieni, przypomnimy po ponad 7 dniach.",
+        ].join("\n"),
+      ),
+    );
+  });
+
+  it("keeps a source name with a line break on one line", async () => {
+    const t = await withToken({ name: "Pierwsza\r\nDruga" });
+
+    const [mail] = await checkAt(t, NOW + 4 * DAY);
+
+    expect(mail!.subject).toBe(
+      "Kompas: źródło „Pierwsza Druga” wymaga sprawdzenia",
+    );
+    expect(mail!.text.split("\n")[0]).toContain("Źródło „Pierwsza Druga” (");
   });
 
   it("keeps the reported error on its line and out of the subject", async () => {

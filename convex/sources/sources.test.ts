@@ -332,6 +332,18 @@ describe("internal.sources.cli.createSource", () => {
     { shown: "a URL without a scheme", args: attributionUrl("example.org") },
     { shown: "an http URL", args: attributionUrl("http://example.org") },
     { shown: "a URL without a host", args: attributionUrl("https://") },
+    {
+      shown: "a URL with a leading space",
+      args: attributionUrl(" https://example.org"),
+    },
+    {
+      shown: "a URL with a trailing space",
+      args: attributionUrl("https://example.org "),
+    },
+    {
+      shown: "a URL without slashes",
+      args: attributionUrl("https:example.org"),
+    },
     { shown: "a mailto URL", args: attributionUrl("mailto:a@example.org") },
   ])("rejects $shown with invalid", async ({ args }) => {
     const t = await newTest();
@@ -463,6 +475,27 @@ describe("internal.sources.mutations.reportRun", () => {
     const { row } = await reported({ foundCount: 1, error });
     expect(row.lastError).toBe(stored);
     expect(row.lastOkAt).toBe(OLD.lastOkAt);
+  });
+
+  it.each([
+    ["directly", ""],
+    ["by a hyphen", "-"],
+    ["by an underscore", "_"],
+    ["by a dot", "."],
+  ])("removes both of two sender tokens joined %s", async (_case, joint) => {
+    const { row } = await reported({
+      foundCount: 1,
+      error: `glued ${FAKE}${joint}${OTHER} end`,
+    });
+    expect(row.lastError).toBe("glued [redacted] end");
+  });
+
+  it("removes a sender token that follows a stray prefix", async () => {
+    const { row } = await reported({
+      foundCount: 1,
+      error: `glued kki.${FAKE} end`,
+    });
+    expect(row.lastError).toBe("glued [redacted] end");
   });
 
   it.each(["news:no_body", "see https://kki.example.org/a.b", "kki..x"])(

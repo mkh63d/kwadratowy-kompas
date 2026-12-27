@@ -170,6 +170,12 @@ Unieważnienie (wyciek albo wyłączenie nadawcy):
 npx convex run sources/cli:revokeIngestToken '{"sourceKey":"startupywpolsce-wa"}'
 ```
 
+Gdy wyłączasz scraper na stałe, wyłącz też jego przełącznik. Samo unieważnienie tokenu nie wystarczy: scraper, który choć raz raportował przebieg, nadal będzie mniej więcej co tydzień wywoływał e-mail o ciszy do administratorów.
+
+```bash
+npx convex run switches/cli:set '{"key":"scraping.source:example-scraper","enabled":false,"reason":"wycofany"}'
+```
+
 `/ingest` działa na adresie HTTP actions Convex (`*.convex.site`, lokalnie zwykle `http://127.0.0.1:3211`). Dla poprawnego tokenu zapisuje przysłane wpisy. Adres `/ingest/run` przyjmuje od scrapera pytanie, czy źródło jest włączone, i raport z przebiegu.
 
 ### Nowe źródło

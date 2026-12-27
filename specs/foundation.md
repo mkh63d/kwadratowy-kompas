@@ -1136,7 +1136,7 @@ Shared names that feature work relies on (D31).
 | `internal.sources.cli.createSource({ key, name, kind, noCrosspost, newsSiteOnly, attribution? })`                 | internalMutation | real                      |
 | `internal.sources.mutations.reportRun({ sourceKey, foundCount, error? })` (effects as `finish`, §7)               | internalMutation | real                      |
 | `internal.sources.queries.getRunState({ sourceKey })` (kind and the `start` answer's `enabled`)                   | internalQuery    | real                      |
-| `internal.sources.queries.getHealthAlert({ sourceKey })` (name, last run and good run, last error, admin e-mails) | internalQuery    | real                      |
+| `internal.sources.queries.getHealthAlert({ sourceKey })` (name, last run, count, last good, error, admin e-mails) | internalQuery    | real                      |
 | `internal.sources.actions.sendHealthAlert({ sourceKey })`                                                         | internalAction   | real                      |
 | `internal.ingest.cli.eraseRawItem({ sourceKey, externalId })` → `{ state }`                                       | internalMutation | **scraper slice creates** |
 | `api.auth.signIn`, `api.auth.signOut`, `api.auth.isAuthenticated`, `internal.auth.store`                          | Convex Auth      | real                      |

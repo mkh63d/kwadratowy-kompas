@@ -37,7 +37,13 @@ function assertShownFields({
     appError("invalid", "The attribution name must not be blank");
   }
   const { url } = attribution;
-  if (url !== undefined && !HttpsUrl.safeParse(url).success) {
+  // `z.url` also accepts surrounding spaces and "https:host", and the text is stored as given.
+  if (
+    url !== undefined &&
+    (url !== url.trim() ||
+      !url.startsWith("https://") ||
+      !HttpsUrl.safeParse(url).success)
+  ) {
     appError("invalid", "The attribution URL must be a valid https URL");
   }
 }
