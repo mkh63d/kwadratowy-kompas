@@ -252,7 +252,7 @@ Gdy źródło prosi o usunięcie treści, zachowaj kolejność: **najpierw wycof
 
 ### Krok 1: wycofaj wpis
 
-**Dziś nie ma jeszcze komendy ani ekranu do wycofywania wpisów** (ekran moderacji to osobne zadanie). Nic też jeszcze nie tworzy wpisów z surowych wiadomości, bo analiza AI to pusta akcja. Jeśli mimo to wiersz ma wypełnione `entryId`, przekaż wycofanie programiście. Nie zmieniaj statusu wpisu ręcznie w panelu: pominiesz kolejkę Discorda.
+**Dziś nie ma jeszcze komendy ani ekranu do wycofywania wpisów** (ekran moderacji to osobne zadanie). Nic też jeszcze nie tworzy wpisów z surowych wiadomości, bo analiza AI to pusta akcja. Jeśli mimo to wiersz w tabeli `rawItems` (jak go znaleźć: krok 2) ma wypełnione `entryId`, przekaż wycofanie programiście i dopiero po nim przejdź do kroku 3. Nie zmieniaj statusu wpisu ręcznie w panelu: pominiesz kolejkę Discorda.
 
 ### Krok 2: znajdź `externalId`
 
@@ -270,7 +270,7 @@ npx convex run ingest/cli:eraseRawItem '{"sourceKey":"example-scraper","external
 
 - `text` zostaje zastąpiony przez `[usunięto na prośbę źródła]`, a `contentHash` przez `erased`.
 - Wiersz zostaje, więc ta sama wiadomość przysłana ponownie to duplikat i tekst nie wraca.
-- Wiadomość czekająca na analizę albo na moderatora dostaje stan `discarded` i nie trafi już do analizy. Komenda wypisuje stan po zmianie.
+- Wiadomość czekająca na analizę albo na moderatora dostaje stan `discarded` i nie trafi już do analizy. Komenda wypisuje stan po zmianie. Stan `processed` oznacza, że z wiadomości powstał wpis: jeśli nie jest jeszcze wycofany, wróć do kroku 1.
 - Nieznana para `sourceKey` i `externalId` daje `not_found`. Ponowne uruchomienie niczego nie psuje.
 
 ### Czego komenda nie cofa
