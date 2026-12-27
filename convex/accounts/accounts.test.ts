@@ -1,4 +1,5 @@
 import { Password } from "@convex-dev/auth/providers/Password";
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexAuth } from "@convex-dev/auth/server";
 import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
@@ -51,6 +52,8 @@ const PASSWORD = "correct horse";
 const NEW_PASSWORD = "battery staple";
 const WRONG_PASSWORD = "wrong password";
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const OTHER_EMAIL = "ola@example.com";
 const CONSOLE_METHODS = ["log", "info", "warn", "error", "debug"] as const;
 
 type T = ReturnType<typeof setup>;
@@ -63,7 +66,9 @@ let consoleOutput: string[] = [];
 let jwtKey = "";
 
 function setup() {
-  return convexTest(schema, modules);
+  const t = convexTest(schema, modules);
+  rateLimiterTest.register(t);
+  return t;
 }
 
 beforeAll(async () => {
@@ -100,7 +105,7 @@ beforeEach(() => {
         to: string;
         text: string;
       };
-      expect(to).toBe(EMAIL);
+      expect([EMAIL, OTHER_EMAIL]).toContain(to);
       sentCodes.push(/\b\d{8}\b/.exec(text)?.[0] ?? "no code");
       return Promise.resolve(new Response("{}"));
     }),
@@ -607,6 +612,197 @@ describe("password reset", () => {
       "invalid",
     );
     expect(await resetPassword(t, lastCode())).toEqual(signedIn);
+  });
+});
+
+describe("code e-mail limit", () => {
+  const reset = (t: T, email = EMAIL) => call(t, "reset", { email });
+  const resend = (t: T, email = EMAIL) =>
+    call(t, "email-verification", { email });
+
+  function advance(ms: number) {
+    vi.setSystemTime(Date.now() + ms);
+  }
+
+  // Creating the account sends a code, so the clock moves until the limit is full again.
+  async function withFullLimit(prepare: () => Promise<T>) {
+    const t = await prepare();
+    advance(3 * HOUR);
+    sentCodes.length = 0;
+    return t;
+  }
+
+  async function unconfirmed() {
+    const t = await openRegistration();
+    await signUp(t);
+    return t;
+  }
+
+  const confirmedWithFullLimit = () => withFullLimit(withVerifiedUser);
+  const unconfirmedWithFullLimit = () => withFullLimit(unconfirmed);
+
+  async function expectLimited(attempt: Promise<unknown>) {
+    expect(await errorCode(attempt)).toBe("rate_limited");
+  }
+
+  async function exhaust(attempt: () => Promise<unknown>) {
+    for (let i = 0; i < 3; i++) await attempt();
+    await expectLimited(attempt());
+  }
+
+  it("sends exactly 3 e-mails for 50 reset requests in a row", async () => {
+    const t = await confirmedWithFullLimit();
+    for (let i = 0; i < 3; i++) await reset(t);
+    for (let i = 3; i < 50; i++) await expectLimited(reset(t));
+    expect(sentCodes).toHaveLength(3);
+  });
+
+  it("allows one more, and only one, after an hour", async () => {
+    const t = await confirmedWithFullLimit();
+    await exhaust(() => reset(t));
+
+    advance(59 * MINUTE);
+    await expectLimited(reset(t));
+    // convex-test moves its clock forward with every transaction, hence the second of margin.
+    advance(MINUTE + 1000);
+    await reset(t);
+    await expectLimited(reset(t));
+    expect(sentCodes).toHaveLength(4);
+  });
+
+  it.each([
+    ["reset", (t: T) => reset(t, "JAN@example.com")],
+    ["email-verification", (t: T) => resend(t, " jan@EXAMPLE.com ")],
+    [
+      "signIn",
+      (t: T) =>
+        call(t, "signIn", { email: "Jan@Example.com", password: PASSWORD }),
+    ],
+    [
+      "signUp",
+      (t: T) =>
+        call(t, "signUp", { email: " JAN@EXAMPLE.COM", password: PASSWORD }),
+    ],
+  ])(
+    "is shared by all flows and spellings: %s is refused after a mix",
+    async (_flow, attempt) => {
+      const t = await unconfirmedWithFullLimit();
+      await signUp(t);
+      await signIn(t);
+      await resend(t, "Jan@example.com ");
+      await expectLimited(attempt(t));
+      expect(sentCodes).toHaveLength(3);
+    },
+  );
+
+  it.each([
+    ["reset", confirmedWithFullLimit, reset, resetPassword],
+    ["verification", unconfirmedWithFullLimit, resend, verify],
+  ])(
+    "keeps the last %s code usable once the limit is reached",
+    async (_name, prepare, request, redeem) => {
+      const t = await prepare();
+      await exhaust(() => request(t));
+      const before = (await rows(t)).codes;
+
+      await expectLimited(request(t));
+      expect((await rows(t)).codes).toStrictEqual(before);
+      expect(await redeem(t, lastCode())).toEqual(signedIn);
+    },
+  );
+
+  it("does not affect other addresses", async () => {
+    const t = await confirmedWithFullLimit();
+    await exhaust(() => reset(t));
+
+    await call(t, "signUp", { email: OTHER_EMAIL, password: PASSWORD });
+    await reset(t, OTHER_EMAIL);
+    expect(sentCodes).toHaveLength(5);
+  });
+
+  it("holds for parallel requests", async () => {
+    const t = await confirmedWithFullLimit();
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => reset(t)),
+    );
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
+      3,
+    );
+    expect(sentCodes).toHaveLength(3);
+  });
+
+  it.each([
+    ["reset", {}],
+    ["email-verification", {}],
+    ["signIn", { password: PASSWORD }],
+  ])(
+    "counts and sends nothing for %s on an address without an account",
+    async (flow, params) => {
+      const t = await openRegistration();
+      for (let i = 0; i < 4; i++) {
+        await expect(call(t, flow, params)).rejects.toThrow("InvalidAccountId");
+      }
+      expect(sentCodes).toStrictEqual([]);
+      expect((await rows(t)).accounts).toStrictEqual([]);
+
+      await exhaust(() => signUp(t));
+      expect(sentCodes).toHaveLength(3);
+    },
+  );
+
+  it("counts nothing for a sign-up refused because registration is off", async () => {
+    const t = setup();
+    for (let i = 0; i < 4; i++) {
+      expect(await errorCode(signUp(t))).toBe("switch_off");
+    }
+    await setRegistration(t, true);
+    await exhaust(() => signUp(t));
+    expect(sentCodes).toHaveLength(3);
+  });
+
+  it("is not used by sign-ins to a confirmed account, which work without it", async () => {
+    const t = await confirmedWithFullLimit();
+    for (let i = 0; i < 5; i++) {
+      expect(await signIn(t)).toEqual(signedIn);
+      expect(await signUp(t)).toEqual(signedIn);
+    }
+    await exhaust(() => reset(t));
+
+    expect(await signIn(t)).toEqual(signedIn);
+    expect(await signUp(t)).toEqual(signedIn);
+    expect(sentCodes).toHaveLength(3);
+  });
+
+  it("is not used by a wrong password on an unconfirmed account", async () => {
+    const t = await unconfirmedWithFullLimit();
+    for (let i = 0; i < 4; i++) {
+      await expect(signIn(t, WRONG_PASSWORD)).rejects.toThrow("InvalidSecret");
+      await expect(signUp(t, WRONG_PASSWORD)).rejects.toThrow("InvalidSecret");
+    }
+    await exhaust(() => signIn(t));
+    expect(sentCodes).toHaveLength(3);
+  });
+
+  it("counts an e-mail that could not be sent", async () => {
+    const t = await confirmedWithFullLimit();
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(new Response("{}", { status: 500 })),
+    );
+    for (let i = 0; i < 3; i++) {
+      await expect(reset(t)).rejects.toMatchObject({ code: "unavailable" });
+    }
+    await expectLimited(reset(t));
+  });
+
+  it("tells the client neither the address nor whether it has an account", async () => {
+    const t = await confirmedWithFullLimit();
+    await exhaust(() => reset(t));
+    const error = await rejection(reset(t));
+    expect((error as ConvexError<Record<string, string>>).data).toStrictEqual({
+      code: "rate_limited",
+      message: "Too many code e-mails, try again later",
+    });
+    expect(error.message).not.toContain(EMAIL);
   });
 });
 

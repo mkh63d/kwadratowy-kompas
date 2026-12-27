@@ -2,19 +2,16 @@
 
 Jak przygotować nowy deployment Convex: źródła, klucze logowania, pierwszy administrator, przełączniki i tokeny dla `/ingest`. Opis działania tych mechanizmów: [specs/foundation.md](../specs/foundation.md).
 
-> **Przed pierwszym deployem produkcyjnym trzeba dodać limit maili z resetem hasła.** Dziś każdy, bez logowania, może prosić o kod dowolną liczbę razy i zasypać cudzą skrzynkę. Zamknięta rejestracja tego nie zatrzymuje: reset hasła wysyła kod na adres istniejącego konta.
->
-> **Nie otwieraj rejestracji dla wszystkich**, dopóki nie ma limitu na wszystkie maile i pozostałych zabezpieczeń z [foundation.md §9](../specs/foundation.md).
+> **Nie otwieraj rejestracji dla wszystkich.** Maile z kodem mają limit na jeden adres (3 od razu, potem jeden na godzinę), ale nie ma jeszcze łącznego limitu dla całej aplikacji ani pozostałych zabezpieczeń z [foundation.md §9](../specs/foundation.md).
 
 ## Produkcja: kolejność
 
 Na produkcji nie idź po numerach sekcji, tylko tak:
 
-1. **Limit maili z resetem hasła** musi być już w kodzie. Dopóki go nie ma, nie wdrażaj.
-2. **Zmienne, poczta i klucze** (sekcja 2, wszystko z `--prod`).
-3. **Pierwszy deploy** ([deployment.md](deployment.md)). Dopiero teraz logowanie trafia na produkcję.
-4. **Seed** (sekcja 1): `npx convex run sources/seed:run --prod`.
-5. **Pierwszy administrator** (sekcja 3, z `--prod`).
+1. **Zmienne, poczta i klucze** (sekcja 2, wszystko z `--prod`).
+2. **Pierwszy deploy** ([deployment.md](deployment.md)). Dopiero teraz logowanie trafia na produkcję.
+3. **Seed** (sekcja 1): `npx convex run sources/seed:run --prod`.
+4. **Pierwszy administrator** (sekcja 3, z `--prod`).
 
 ## Zanim zaczniesz
 
@@ -109,6 +106,8 @@ Ekranów logowania jeszcze nie ma, więc konto zakłada się z terminala. Podsta
 ```bash
 npx convex run auth:signIn '{"provider":"password","params":{"flow":"signIn","email":"admin@example.com","password":"<haslo>"}}' > /dev/null
 ```
+
+Na jeden adres idą najwyżej 3 maile z kodem od razu, potem jeden na godzinę. Liczą się razem: założenie konta, logowanie na niepotwierdzone konto, ponowne wysłanie kodu i reset hasła, także gdy wysyłka się nie udała. Po przekroczeniu dostaniesz `rate_limited`: nic nie zostaje wysłane, a ostatni kod nadal działa, jeśli nie minęło 15 minut. Logowanie na potwierdzone konto nie jest liczone.
 
 Potem wróć do kroku 5. Rejestrację włącz ponownie (kroki 1–3) tylko wtedy, gdy krok 2 w ogóle nie utworzył konta (komenda wyżej kończy się błędem `InvalidAccountId`; inny błąd oznacza na przykład złe hasło albo kłopot z pocztą).
 

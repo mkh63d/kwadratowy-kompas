@@ -6,6 +6,7 @@ import { Email } from "@convex-dev/auth/providers/Email";
 import { Password } from "@convex-dev/auth/providers/Password";
 import { retrieveAccount } from "@convex-dev/auth/server";
 import { z } from "zod";
+import { internal } from "../_generated/api";
 import type { DataModel, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { sendEmail } from "../lib/email";
@@ -89,15 +90,17 @@ const credentialsSchema = z.discriminatedUnion("flow", [
 type Credentials = z.infer<typeof credentialsSchema>;
 type AuthorizeCtx = Parameters<typeof options.authorize>[1];
 
-async function checkPassword(
+// Without a password this only looks the account up. Throws `InvalidAccountId` when there is none.
+async function retrievePasswordAccount(
   ctx: AuthorizeCtx,
   email: string,
-  password: string,
+  password?: string,
 ) {
-  await retrieveAccount(ctx, {
+  const { account } = await retrieveAccount(ctx, {
     provider: PROVIDER_ID,
     account: { id: email, secret: password },
   });
+  return account;
 }
 
 // The library's signUp flow checks the password of an existing account without the
@@ -108,28 +111,64 @@ async function limitSignUpGuesses(
   password: string,
 ) {
   try {
-    await checkPassword(ctx, email, password);
+    return await retrievePasswordAccount(ctx, email, password);
   } catch (error) {
-    if (error instanceof Error && error.message === "InvalidAccountId") return;
+    if (error instanceof Error && error.message === "InvalidAccountId") {
+      return null;
+    }
     throw error;
   }
 }
 
+async function reserveCodeEmail(
+  ctx: AuthorizeCtx,
+  email: string,
+  newAccount = false,
+) {
+  await ctx.runMutation(internal.accounts.mutations.reserveCodeEmail, {
+    email,
+    newAccount,
+  });
+}
+
+// The library replaces the last code before it sends the next one, so a flow that ends in an
+// e-mail has to be counted here, before the library runs.
 async function runLimitedChecks(ctx: AuthorizeCtx, credentials: Credentials) {
-  if (credentials.flow === "signUp") {
-    const { email, password } = credentials;
-    validatePasswordRequirements(password);
-    await limitSignUpGuesses(ctx, email, password);
-  }
-  // Without the password, the owner of an address could confirm an account that a stranger
-  // registered with it, and the stranger's password would start to work.
-  if (
-    credentials.flow === "email-verification" &&
-    credentials.code !== undefined
-  ) {
-    const { email, password } = credentials;
-    if (password === undefined) appError("invalid", "Password is required");
-    await checkPassword(ctx, email, password);
+  const { email } = credentials;
+  switch (credentials.flow) {
+    case "signUp": {
+      const { password } = credentials;
+      validatePasswordRequirements(password);
+      const account = await limitSignUpGuesses(ctx, email, password);
+      if (!account?.emailVerified) {
+        await reserveCodeEmail(ctx, email, account === null);
+      }
+      break;
+    }
+    case "signIn": {
+      const account = await retrievePasswordAccount(ctx, email);
+      if (account.emailVerified) break;
+      await retrievePasswordAccount(ctx, email, credentials.password);
+      await reserveCodeEmail(ctx, email);
+      break;
+    }
+    case "reset":
+      await retrievePasswordAccount(ctx, email);
+      await reserveCodeEmail(ctx, email);
+      break;
+    case "email-verification": {
+      const { code, password } = credentials;
+      if (code === undefined) {
+        await retrievePasswordAccount(ctx, email);
+        await reserveCodeEmail(ctx, email);
+        break;
+      }
+      // Without the password, the owner of an address could confirm an account that a stranger
+      // registered with it, and the stranger's password would start to work.
+      if (password === undefined) appError("invalid", "Password is required");
+      await retrievePasswordAccount(ctx, email, password);
+      break;
+    }
   }
 }
 

@@ -20,7 +20,7 @@ flowchart LR
 Kroki workflow po sprawdzeniu sekretów:
 
 1. `npx vercel pull --yes --environment=production` pobiera konfigurację projektu.
-2. `npx convex deploy --cmd "npx vercel build --prod" --cmd-url-env-var-name VITE_CONVEX_URL` wdraża funkcje Convex i uruchamia build Vercela z `VITE_CONVEX_URL` ustawionym na adres produkcyjnego deploymentu ([Convex: Using Convex with Vercel](https://docs.convex.dev/production/hosting/vercel), [Convex CLI](https://docs.convex.dev/cli)).
+2. `npx convex deploy --cmd "npx vercel build --prod" --cmd-url-env-var-name VITE_CONVEX_URL` wdraża funkcje Convex i uruchamia build Vercela z `VITE_CONVEX_URL` ustawionym na adres produkcyjnego deploymentu ([Convex: Using Convex with Vercel](https://docs.convex.dev/production/hosting/vercel), [Convex CLI](https://docs.convex.dev/cli)). Ten sam krok instaluje komponent `rateLimiter` z `convex/convex.config.ts` (limit maili z kodem): nie wymaga żadnych zmiennych ani osobnej komendy.
 3. Strażnik wyciąga nazwę deploymentu z klucza `CONVEX_DEPLOY_KEY` i szuka `<nazwa>.convex.cloud` w `.vercel/output/static`. Brak trafienia kończy job błędem. Dokumentacja nie opisuje, czy wstrzyknięty `VITE_CONVEX_URL` wygrywa z wartością pobraną przez `vercel pull`, więc workflow sprawdza wynik zamiast wierzyć, że zadziałało.
 4. `npx vercel deploy --prebuilt --prod` wysyła gotowy build ([Vercel: GitHub Actions](https://vercel.com/kb/guide/how-can-i-use-github-actions-with-vercel)).
 
