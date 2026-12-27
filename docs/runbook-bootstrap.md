@@ -107,9 +107,9 @@ Ekranów logowania jeszcze nie ma, więc konto zakłada się z terminala. Podsta
 npx convex run auth:signIn '{"provider":"password","params":{"flow":"signIn","email":"admin@example.com","password":"<haslo>"}}' > /dev/null
 ```
 
-Na jeden adres idą najwyżej 3 maile z kodem od razu, potem jeden na godzinę. Liczą się razem: założenie konta, logowanie na niepotwierdzone konto, ponowne wysłanie kodu i reset hasła, także gdy wysyłka się nie udała. Po przekroczeniu dostaniesz `rate_limited`: nic nie zostaje wysłane, a ostatni kod nadal działa, jeśli nie minęło 15 minut. Logowanie na potwierdzone konto nie jest liczone.
-
 Potem wróć do kroku 5. Rejestrację włącz ponownie (kroki 1–3) tylko wtedy, gdy krok 2 w ogóle nie utworzył konta (komenda wyżej kończy się błędem `InvalidAccountId`; inny błąd oznacza na przykład złe hasło albo kłopot z pocztą).
+
+Na jeden adres idą najwyżej 3 maile z kodem od razu, potem jeden na godzinę. Liczą się razem: założenie konta, logowanie na niepotwierdzone konto, ponowne wysłanie kodu i reset hasła, także gdy wysyłka się nie udała. Po przekroczeniu dostaniesz `rate_limited`: nic nie zostaje wysłane, a ostatni kod nadal działa, jeśli nie minęło 15 minut. Logowanie na potwierdzone konto nie jest liczone.
 
 ## 4. Przełączniki
 
@@ -231,6 +231,8 @@ Jeśli wyciekło hasło, zmień je przez reset. To też usuwa pozostałe sesje:
 npx convex run auth:signIn '{"provider":"password","params":{"flow":"reset","email":"admin@example.com"}}' > /dev/null
 npx convex run auth:signIn '{"provider":"password","params":{"flow":"reset-verification","email":"admin@example.com","code":"<kod>","newPassword":"<nowe-haslo>"}}' > /dev/null
 ```
+
+Pierwsza komenda może odpowiedzieć `rate_limited`, także dlatego, że o kody na ten adres prosił ktoś obcy. Użyj wtedy najnowszego kodu ze skrzynki (działa 15 minut od wysłania), a jeśli już wygasł, poczekaj do godziny i ponów reset.
 
 ### Wszyscy
 

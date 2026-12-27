@@ -773,6 +773,20 @@ describe("code e-mail limit", () => {
     expect(sentCodes).toHaveLength(3);
   });
 
+  it("counts a resend for a confirmed account too", async () => {
+    const t = await confirmedWithFullLimit();
+    await exhaust(() => reset(t));
+    await expectLimited(resend(t));
+    expect(sentCodes).toHaveLength(3);
+  });
+
+  it("still sends a code to an unconfirmed account while registration is off", async () => {
+    const t = await unconfirmedWithFullLimit();
+    await setRegistration(t, false);
+    expect(await signUp(t)).toEqual(notSignedIn);
+    expect(sentCodes).toHaveLength(1);
+  });
+
   it("is not used by a wrong password on an unconfirmed account", async () => {
     const t = await unconfirmedWithFullLimit();
     for (let i = 0; i < 4; i++) {
