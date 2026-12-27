@@ -245,3 +245,42 @@ rm pusty.jsonl
 ```
 
 Potem podmień klucze (sekcja 2), żeby nie czekać godziny na wygaśnięcie tokenów dostępowych.
+
+## 7. Usuwanie tekstu źródłowego na prośbę
+
+Gdy źródło prosi o usunięcie treści, zachowaj kolejność: **najpierw wycofaj wpis, potem usuń tekst.** Komenda usuwania nie dotyka wpisu.
+
+### Krok 1: wycofaj wpis
+
+**Dziś nie ma jeszcze komendy ani ekranu do wycofywania wpisów** (ekran moderacji to osobne zadanie). Nic też jeszcze nie tworzy wpisów z surowych wiadomości, bo analiza AI to pusta akcja. Jeśli mimo to wiersz ma wypełnione `entryId`, przekaż wycofanie programiście. Nie zmieniaj statusu wpisu ręcznie w panelu: pominiesz kolejkę Discorda.
+
+### Krok 2: znajdź `externalId`
+
+1. Otwórz panel: `npx convex dashboard`, zakładka Data, tabela `rawItems`.
+2. Znajdź wiersze z `sourceKey` równym `example-scraper` i adresem w `url`, o który chodzi (dla wiadomości bez adresu szukaj po `text`).
+3. Skopiuj `externalId` **każdego** takiego wiersza. Po zmianie treści u źródła ten sam adres może mieć kilka wierszy.
+
+### Krok 3: usuń tekst
+
+Dla każdego `externalId` osobno (na produkcji z `--prod`):
+
+```bash
+npx convex run ingest/cli:eraseRawItem '{"sourceKey":"example-scraper","externalId":"<externalId>"}'
+```
+
+- `text` zostaje zastąpiony przez `[usunięto na prośbę źródła]`, a `contentHash` przez `erased`.
+- Wiersz zostaje, więc ta sama wiadomość przysłana ponownie to duplikat i tekst nie wraca.
+- Wiadomość czekająca na analizę albo na moderatora dostaje stan `discarded` i nie trafi już do analizy. Komenda wypisuje stan po zmianie.
+- Nieznana para `sourceKey` i `externalId` daje `not_found`. Ponowne uruchomienie niczego nie psuje.
+
+### Czego komenda nie cofa
+
+- **Wpisu.** Jego tytuł, opis i pozostałe pola zostają w bazie, także po wycofaniu.
+- **`url` i `externalId`.** Zostają w wierszu i mogą zawierać słowa z tytułu.
+- **Tekstu już wysłanego do dostawcy AI.** Tego nie da się stąd odwołać.
+- **Kopii zrobionych wcześniej** (`npx convex export`, kopie zapasowe z panelu). Zawierają stary tekst, a ich przywrócenie go odtworzy.
+- **Kolejnych wersji.** Zmieniona wiadomość przysłana pod nowym `externalId` zapisze się od nowa. Jeśli źródło nie chce tego wcale, wyłącz jego przyjmowanie:
+
+  ```bash
+  npx convex run switches/cli:set '{"key":"ingest.source:example-scraper","enabled":false,"reason":"prośba źródła"}'
+  ```

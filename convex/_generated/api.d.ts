@@ -29,6 +29,7 @@ import type * as entries_tables from "../entries/tables.js";
 import type * as extraction_actions from "../extraction/actions.js";
 import type * as health_queries from "../health/queries.js";
 import type * as http from "../http.js";
+import type * as ingest_cli from "../ingest/cli.js";
 import type * as ingest_contract from "../ingest/contract.js";
 import type * as ingest_core from "../ingest/core.js";
 import type * as ingest_httpHandler from "../ingest/httpHandler.js";
@@ -91,6 +92,7 @@ declare const fullApi: ApiFromModules<{
   "extraction/actions": typeof extraction_actions;
   "health/queries": typeof health_queries;
   http: typeof http;
+  "ingest/cli": typeof ingest_cli;
   "ingest/contract": typeof ingest_contract;
   "ingest/core": typeof ingest_core;
   "ingest/httpHandler": typeof ingest_httpHandler;
