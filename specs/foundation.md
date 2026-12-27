@@ -503,7 +503,8 @@ Known limitations:
   - `start` changes nothing and answers `{ enabled: boolean }`: true only when `scraping`,
     `scraping.source:<key>` and `ingest.source:<key>` are all on.
   - `finish` answers `{ ok: true }` and writes to the source: `lastRunAt = now`; `lastItemCount = foundCount`;
-    `lastNonEmptyAt = now` if `foundCount > 0`; `lastError = error`, cleared when `error` is absent; and, only
+    `lastNonEmptyAt = now` if `foundCount > 0`; `lastError = error` (anything shaped like a sender
+    token replaced by `[redacted]`), cleared when `error` is absent; and, only
     if `foundCount > 0` **and** there is no `error`, `lastOkAt = now` and `healthAlertedAt` cleared.
   - `foundCount` is the number of entries the sender saw on the source's lists, not the number of new items.
     A quiet week still finds entries, so zero means the page or the parser broke. A sender with several
@@ -529,7 +530,7 @@ Known limitations:
   the hash; every call for that source then gets 401. On a `manual` or `form` source it changes nothing.
 - **Size:** after auth, the handler reads the body as a stream, counts the bytes, and rejects > 65 536
   with 413 (cancelling the stream), regardless of `Content-Length` (which may be absent or false). The
-  body is consumed by this count, so the scraper slice must keep the chunks it needs for parsing.
+  body is consumed by this count, so the handler keeps the chunks and parses them.
 - **Body:** JSON validated by `IngestRequest` (`convex/ingest/contract.ts`):
 
 ```ts
