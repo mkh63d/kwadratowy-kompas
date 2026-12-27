@@ -309,6 +309,59 @@ describe("internal.sources.cli.createSource", () => {
     },
   );
 
+  it("keeps newsSiteOnly", async () => {
+    const t = await newTest();
+
+    await create(t, { newsSiteOnly: true });
+
+    expect((await sourceByKey(t, NEW.key)).newsSiteOnly).toBe(true);
+  });
+
+  const attributionUrl = (url: string) => ({
+    attribution: { name: "Example", url },
+  });
+
+  it.each([
+    { shown: "a blank name", args: { name: " \t " } },
+    { shown: "an empty name", args: { name: "" } },
+    {
+      shown: "a blank attribution name",
+      args: { attribution: { name: "  " } },
+    },
+    { shown: "an empty URL", args: attributionUrl("") },
+    { shown: "a URL without a scheme", args: attributionUrl("example.org") },
+    { shown: "an http URL", args: attributionUrl("http://example.org") },
+    { shown: "a URL without a host", args: attributionUrl("https://") },
+    {
+      shown: "a URL with a leading space",
+      args: attributionUrl(" https://example.org"),
+    },
+    {
+      shown: "a URL with a trailing space",
+      args: attributionUrl("https://example.org "),
+    },
+    {
+      shown: "a URL without slashes",
+      args: attributionUrl("https:example.org"),
+    },
+    { shown: "a mailto URL", args: attributionUrl("mailto:a@example.org") },
+  ])("rejects $shown with invalid", async ({ args }) => {
+    const t = await newTest();
+    const before = await allSources(t);
+    await expect(errorCode(create(t, args))).resolves.toBe("invalid");
+    await expect(allSources(t)).resolves.toStrictEqual(before);
+  });
+
+  it("keeps an attribution without a URL", async () => {
+    const t = await newTest();
+
+    await create(t, { attribution: { name: "Example" } });
+
+    expect((await sourceByKey(t, NEW.key)).attribution).toStrictEqual({
+      name: "Example",
+    });
+  });
+
   it("keeps the attribution", async () => {
     const t = await newTest();
     const attribution = { name: "Example", url: "https://example.org" };
@@ -394,6 +447,64 @@ describe("internal.sources.mutations.reportRun", () => {
     expect(row).not.toHaveProperty("lastError");
     expect(row).not.toHaveProperty("healthAlertedAt");
   });
+
+  it("counts a single found entry", async () => {
+    const { row, now } = await reported({ foundCount: 1 });
+    expect(row).toMatchObject({
+      lastItemCount: 1,
+      lastNonEmptyAt: now,
+      lastOkAt: now,
+    });
+    expect(row).not.toHaveProperty("healthAlertedAt");
+  });
+
+  const FAKE = `kki.example-scraper.${"Ab1_-".repeat(9).slice(0, 43)}`;
+  const OTHER = `kki.other.${"z".repeat(43)}`;
+
+  it.each([
+    ["alone", FAKE, "[redacted]"],
+    ["inside text", `401 for (${FAKE}).`, "401 for ([redacted])."],
+    ["glued to text", `Bearer:x${FAKE}`, "Bearer:x[redacted]"],
+    [
+      "repeated, with another one",
+      `${FAKE} ${FAKE}\n${OTHER}`,
+      "[redacted] [redacted]\n[redacted]",
+    ],
+    ["cut short", `failed: ${FAKE.slice(0, 40)}`, "failed: [redacted]"],
+  ])("replaces a sender token that is %s", async (_case, error, stored) => {
+    const { row } = await reported({ foundCount: 1, error });
+    expect(row.lastError).toBe(stored);
+    expect(row.lastOkAt).toBe(OLD.lastOkAt);
+  });
+
+  it.each([
+    ["directly", ""],
+    ["by a hyphen", "-"],
+    ["by an underscore", "_"],
+    ["by a dot", "."],
+  ])("removes both of two sender tokens joined %s", async (_case, joint) => {
+    const { row } = await reported({
+      foundCount: 1,
+      error: `glued ${FAKE}${joint}${OTHER} end`,
+    });
+    expect(row.lastError).toBe("glued [redacted] end");
+  });
+
+  it("removes a sender token that follows a stray prefix", async () => {
+    const { row } = await reported({
+      foundCount: 1,
+      error: `glued kki.${FAKE} end`,
+    });
+    expect(row.lastError).toBe("glued [redacted] end");
+  });
+
+  it.each(["news:no_body", "see https://kki.example.org/a.b", "kki..x"])(
+    "stores %j unchanged",
+    async (error) => {
+      const { row } = await reported({ foundCount: 1, error });
+      expect(row.lastError).toBe(error);
+    },
+  );
 
   it("keeps the last good run and the alert when a run with entries reports an error", async () => {
     const { row, now } = await reported({

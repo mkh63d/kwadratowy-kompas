@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { z } from "zod";
 import { internal } from "../_generated/api";
 import {
   internalAction,
@@ -19,6 +20,32 @@ import { TOKEN_KINDS } from "./queries";
 // Any well-formed secret does: only the key part of the probe can fail to parse.
 function fitsInToken(sourceKey: string): boolean {
   return parseIngestToken(`kki.${sourceKey}.${"A".repeat(43)}`) !== null;
+}
+
+const HttpsUrl = z.url({ protocol: /^https$/ });
+
+function assertShownFields({
+  name,
+  attribution,
+}: {
+  name: string;
+  attribution?: { name: string; url?: string };
+}) {
+  if (name.trim() === "") appError("invalid", "The name must not be blank");
+  if (attribution === undefined) return;
+  if (attribution.name.trim() === "") {
+    appError("invalid", "The attribution name must not be blank");
+  }
+  const { url } = attribution;
+  // `z.url` also accepts surrounding spaces and "https:host", and the text is stored as given.
+  if (
+    url !== undefined &&
+    (url !== url.trim() ||
+      !url.startsWith("https://") ||
+      !HttpsUrl.safeParse(url).success)
+  ) {
+    appError("invalid", "The attribution URL must be a valid https URL");
+  }
 }
 
 async function requireSource(ctx: MutationCtx, sourceKey: string) {
@@ -50,6 +77,7 @@ export const createSource = internalMutation({
     if (!TOKEN_KINDS.includes(kind)) {
       appError("invalid", `Sources of kind "${kind}" cannot be created here`);
     }
+    assertShownFields(source);
     if ((await getSourceByKey(ctx, key)) !== null) {
       appError("conflict", `Source "${key}" already exists`);
     }
