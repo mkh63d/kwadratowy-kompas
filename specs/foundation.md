@@ -946,21 +946,21 @@ mismatch; otherwise XOR over every character, no early exit).
 
 ### 11.1 Features
 
-| Feature                   | Tables (2.1)                                     | Created in 2.1 (stub = final name/args, empty body)                                                                                                         | Implemented by                                                                                                                                                       |
-| ------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `accounts`                | `profiles`, `roleLog`                            | `auth.ts` (provider, callback), `cli.ts` `grantRole`, `mutations.ts` `setRole` (real)                                                                       | 2.1; UI 3.2                                                                                                                                                          |
-| `health`                  | –                                                | `queries.ts` `ping` (real)                                                                                                                                  | 2.1                                                                                                                                                                  |
-| `entries`                 | `entries`                                        | `queries.ts` `list`/`getBySlug`/`upcoming`/`search` (stubs), `crons.ts` `expireFeatured`/`archivePastDeadline` (stubs)                                      | 3.1                                                                                                                                                                  |
-| `moderation`              | –                                                | –                                                                                                                                                           | 3.2 (uses §10.1 only)                                                                                                                                                |
-| `switches`                | `switches`, `switchLog`                          | `queries.ts` `get`/`publicState`, `mutations.ts` `set`, `cli.ts` `set` (real)                                                                               | 2.1; UI 3.2                                                                                                                                                          |
-| `discord`                 | `discordRoutes`, `discordPosts`, `discordOutbox` | `actions.ts` `deliver`, `crons.ts` `retry` (stubs)                                                                                                          | 3.3                                                                                                                                                                  |
-| `ingest`                  | `rawItems`                                       | `httpHandler.ts` (`ingestHandler`, `ingestRunHandler`), `contract.ts` (real)                                                                                | scraper slice (adds `core.ts`, `mutations.ts`, `cli.ts`, real `httpHandler.ts`); 3.4 extends                                                                         |
-| `extraction`              | –                                                | `actions.ts` `extract` (stub)                                                                                                                               | 3.4                                                                                                                                                                  |
-| `sources`                 | `sources`                                        | `seed.ts`, `cli.ts` `rotateIngestToken`/`setIngestTokenHash`/`revokeIngestToken`, `queries.ts` `getIngestTokenHash` (real); `crons.ts` `checkHealth` (stub) | 2.1; scraper slice (`createSource`, `getRunState`, `mutations.ts` `reportRun` real; adds `actions.ts`, `getHealthAlert`, real `checkHealth`); in-Convex scrapers 4.2 |
-| `programs`                | `programs`                                       | –                                                                                                                                                           | 3.6                                                                                                                                                                  |
-| `submit` (frontend)       | –                                                | –                                                                                                                                                           | 3.4                                                                                                                                                                  |
-| Vercel `api/`             | –                                                | `_lib/convex.ts` (real), `mcp.ts`, `og.ts`, `feed.ts`, `ical.ts`, `sitemap.ts` (501 stubs)                                                                  | 3.5 (mcp), 3.7 (og, sitemap), 3.1 (feed, ical)                                                                                                                       |
-| `seo`, `guide`, `reviews` | –                                                | –                                                                                                                                                           | 3.7, 4.4, 4.5                                                                                                                                                        |
+| Feature                   | Tables (2.1)                                     | Created in 2.1 (stub = final name/args, empty body)                                                                                                         | Implemented by                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accounts`                | `profiles`, `roleLog`                            | `auth.ts` (provider, callback), `cli.ts` `grantRole`, `mutations.ts` `setRole` (real)                                                                       | 2.1; UI 3.2                                                                                                                                                     |
+| `health`                  | –                                                | `queries.ts` `ping` (real)                                                                                                                                  | 2.1                                                                                                                                                             |
+| `entries`                 | `entries`                                        | `queries.ts` `list`/`getBySlug`/`upcoming`/`search` (stubs), `crons.ts` `expireFeatured`/`archivePastDeadline` (stubs)                                      | 3.1                                                                                                                                                             |
+| `moderation`              | –                                                | –                                                                                                                                                           | 3.2 (uses §10.1 only)                                                                                                                                           |
+| `switches`                | `switches`, `switchLog`                          | `queries.ts` `get`/`publicState`, `mutations.ts` `set`, `cli.ts` `set` (real)                                                                               | 2.1; UI 3.2                                                                                                                                                     |
+| `discord`                 | `discordRoutes`, `discordPosts`, `discordOutbox` | `actions.ts` `deliver`, `crons.ts` `retry` (stubs)                                                                                                          | 3.3                                                                                                                                                             |
+| `ingest`                  | `rawItems`                                       | `httpHandler.ts` (`ingestHandler`, `ingestRunHandler`), `contract.ts` (real)                                                                                | scraper slice (adds `core.ts`, `mutations.ts`, `cli.ts`, real `httpHandler.ts`); 3.4 extends                                                                    |
+| `extraction`              | –                                                | `actions.ts` `extract` (stub)                                                                                                                               | 3.4                                                                                                                                                             |
+| `sources`                 | `sources`                                        | `seed.ts`, `cli.ts` `rotateIngestToken`/`setIngestTokenHash`/`revokeIngestToken`, `queries.ts` `getIngestTokenHash` (real); `crons.ts` `checkHealth` (real) | 2.1; scraper slice (`createSource`, `getRunState`, `getHealthAlert`, `mutations.ts` `reportRun`, `actions.ts`, `checkHealth`, all real); in-Convex scrapers 4.2 |
+| `programs`                | `programs`                                       | –                                                                                                                                                           | 3.6                                                                                                                                                             |
+| `submit` (frontend)       | –                                                | –                                                                                                                                                           | 3.4                                                                                                                                                             |
+| Vercel `api/`             | –                                                | `_lib/convex.ts` (real), `mcp.ts`, `og.ts`, `feed.ts`, `ical.ts`, `sitemap.ts` (501 stubs)                                                                  | 3.5 (mcp), 3.7 (og, sitemap), 3.1 (feed, ical)                                                                                                                  |
+| `seo`, `guide`, `reviews` | –                                                | –                                                                                                                                                           | 3.7, 4.4, 4.5                                                                                                                                                   |
 
 Frontend routes: a feature's `navLabel` is optional; without it the route exists but has no menu link.
 A page that throws (in offline mode any Convex hook does, as there is no provider) is replaced by
@@ -1109,45 +1109,45 @@ Shared names that feature work relies on (D31).
 
 ### Convex functions
 
-| Name                                                                                                        | Kind             | After 2.1                 |
-| ----------------------------------------------------------------------------------------------------------- | ---------------- | ------------------------- |
-| `api.health.queries.ping` → `{ ok: true }`                                                                  | publicQuery      | real                      |
-| `api.switches.queries.publicState` → `{ registration, submitForm, mcp, sponsoring }`                        | publicQuery      | real                      |
-| `api.switches.mutations.set({ key, enabled, reason?, backlog? })`                                           | adminMutation    | real                      |
-| `internal.switches.queries.get({ key })`                                                                    | internalQuery    | real                      |
-| `internal.switches.cli.set({ key, enabled, reason?, backlog? })`                                            | internalMutation | real                      |
-| `internal.switches.backlog.processBatch({ key, mode, cursor? })` (`mode`: `BacklogMode \| "pause"`)         | internalMutation | real                      |
-| `api.accounts.mutations.setRole({ userId, role })`                                                          | adminMutation    | real                      |
-| `internal.accounts.cli.grantRole({ email, role })`                                                          | internalMutation | real                      |
-| `internal.sources.seed.run({})`                                                                             | internalMutation | real                      |
-| `internal.sources.cli.rotateIngestToken({ sourceKey })` → `{ token }`                                       | internalAction   | real                      |
-| `internal.sources.cli.setIngestTokenHash({ sourceKey, tokenHash })` (called by `rotateIngestToken` only)    | internalMutation | real                      |
-| `internal.sources.cli.revokeIngestToken({ sourceKey })`                                                     | internalMutation | real                      |
-| `internal.sources.queries.getIngestTokenHash({ sourceKey })` → `string \| null`                             | internalQuery    | real                      |
-| `internal.sources.crons.checkHealth({})`                                                                    | internalMutation | stub → scraper slice      |
-| `api.entries.queries.list` / `getBySlug` / `upcoming` / `search` (§10.2, all with `includeSiteOnly?`)       | publicQuery      | stub → 3.1                |
-| `internal.entries.crons.expireFeatured({})`, `internal.entries.crons.archivePastDeadline({})`               | internalMutation | stub → 3.1                |
-| `internal.discord.actions.deliver({ outboxId })`                                                            | internalAction   | stub → 3.3                |
-| `internal.discord.crons.retry({})`                                                                          | internalMutation | stub → 3.3                |
-| `internal.extraction.actions.extract({ rawItemId })`                                                        | internalAction   | stub → 3.4                |
-| `internal.ingest.mutations.ingestBatch({ sourceKey, items })`                                               | internalMutation | real                      |
-| `api.ingest.mutations.submit({ text, url? })`                                                               | userMutation     | **3.4 creates**           |
-| `ingestRaw` in `convex/ingest/core.ts`                                                                      | plain function   | real                      |
-| `internal.sources.cli.createSource({ key, name, kind, noCrosspost, newsSiteOnly, attribution? })`           | internalMutation | real                      |
-| `internal.sources.mutations.reportRun({ sourceKey, foundCount, error? })` (effects as `finish`, §7)         | internalMutation | real                      |
-| `internal.sources.queries.getRunState({ sourceKey })` (kind and the `start` answer's `enabled`)             | internalQuery    | real                      |
-| `internal.sources.queries.getHealthAlert({ sourceKey })` (source name, last run, last good run, last error) | internalQuery    | **scraper slice creates** |
-| `internal.sources.actions.sendHealthAlert({ sourceKey })`                                                   | internalAction   | **scraper slice creates** |
-| `internal.ingest.cli.eraseRawItem({ sourceKey, externalId })` → `{ state }`                                 | internalMutation | **scraper slice creates** |
-| `api.auth.signIn`, `api.auth.signOut`, `api.auth.isAuthenticated`, `internal.auth.store`                    | Convex Auth      | real                      |
+| Name                                                                                                              | Kind             | After 2.1                 |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------- | ------------------------- |
+| `api.health.queries.ping` → `{ ok: true }`                                                                        | publicQuery      | real                      |
+| `api.switches.queries.publicState` → `{ registration, submitForm, mcp, sponsoring }`                              | publicQuery      | real                      |
+| `api.switches.mutations.set({ key, enabled, reason?, backlog? })`                                                 | adminMutation    | real                      |
+| `internal.switches.queries.get({ key })`                                                                          | internalQuery    | real                      |
+| `internal.switches.cli.set({ key, enabled, reason?, backlog? })`                                                  | internalMutation | real                      |
+| `internal.switches.backlog.processBatch({ key, mode, cursor? })` (`mode`: `BacklogMode \| "pause"`)               | internalMutation | real                      |
+| `api.accounts.mutations.setRole({ userId, role })`                                                                | adminMutation    | real                      |
+| `internal.accounts.cli.grantRole({ email, role })`                                                                | internalMutation | real                      |
+| `internal.sources.seed.run({})`                                                                                   | internalMutation | real                      |
+| `internal.sources.cli.rotateIngestToken({ sourceKey })` → `{ token }`                                             | internalAction   | real                      |
+| `internal.sources.cli.setIngestTokenHash({ sourceKey, tokenHash })` (called by `rotateIngestToken` only)          | internalMutation | real                      |
+| `internal.sources.cli.revokeIngestToken({ sourceKey })`                                                           | internalMutation | real                      |
+| `internal.sources.queries.getIngestTokenHash({ sourceKey })` → `string \| null`                                   | internalQuery    | real                      |
+| `internal.sources.crons.checkHealth({})`                                                                          | internalMutation | real                      |
+| `api.entries.queries.list` / `getBySlug` / `upcoming` / `search` (§10.2, all with `includeSiteOnly?`)             | publicQuery      | stub → 3.1                |
+| `internal.entries.crons.expireFeatured({})`, `internal.entries.crons.archivePastDeadline({})`                     | internalMutation | stub → 3.1                |
+| `internal.discord.actions.deliver({ outboxId })`                                                                  | internalAction   | stub → 3.3                |
+| `internal.discord.crons.retry({})`                                                                                | internalMutation | stub → 3.3                |
+| `internal.extraction.actions.extract({ rawItemId })`                                                              | internalAction   | stub → 3.4                |
+| `internal.ingest.mutations.ingestBatch({ sourceKey, items })`                                                     | internalMutation | real                      |
+| `api.ingest.mutations.submit({ text, url? })`                                                                     | userMutation     | **3.4 creates**           |
+| `ingestRaw` in `convex/ingest/core.ts`                                                                            | plain function   | real                      |
+| `internal.sources.cli.createSource({ key, name, kind, noCrosspost, newsSiteOnly, attribution? })`                 | internalMutation | real                      |
+| `internal.sources.mutations.reportRun({ sourceKey, foundCount, error? })` (effects as `finish`, §7)               | internalMutation | real                      |
+| `internal.sources.queries.getRunState({ sourceKey })` (kind and the `start` answer's `enabled`)                   | internalQuery    | real                      |
+| `internal.sources.queries.getHealthAlert({ sourceKey })` (name, last run and good run, last error, admin e-mails) | internalQuery    | real                      |
+| `internal.sources.actions.sendHealthAlert({ sourceKey })`                                                         | internalAction   | real                      |
+| `internal.ingest.cli.eraseRawItem({ sourceKey, externalId })` → `{ state }`                                       | internalMutation | **scraper slice creates** |
+| `api.auth.signIn`, `api.auth.signOut`, `api.auth.isAuthenticated`, `internal.auth.store`                          | Convex Auth      | real                      |
 
 `eraseRawItem` (scraper slice) keeps the row, moves `waiting_ai` and `manual` items to `discarded`, and does not touch the entry: withdraw the entry first.
 
 ### Crons (`convex/crons.ts`)
 
 `discord-retry` every 5 min; `entries-expire-featured` every 15 min;
-`entries-archive-past-deadline` daily 03:00 UTC; `sources-health` daily 06:00 UTC (stub
-`internal.sources.crons.checkHealth`, real in the scraper slice).
+`entries-archive-past-deadline` daily 03:00 UTC; `sources-health` daily 06:00 UTC
+(`internal.sources.crons.checkHealth`).
 
 ### HTTP routes
 
@@ -1188,8 +1188,8 @@ No Convex env var holds an ingest token; tokens live hashed in `sources.ingestTo
 
 Repository URL `https://github.com/mkh63d/kwadratowy-kompas` (source link, MCP server info).
 
-The scraper slice creates `SOURCE_STALE_AFTER_MS` (3 days: how long an enabled scraper source may go without an
-error-free run that found entries) and the 7-day interval between repeated stale-source alerts.
+`convex/sources/crons.ts` holds `SOURCE_STALE_AFTER_MS` (3 days: how long an enabled scraper source may go without an
+error-free run that found entries) and `HEALTH_ALERT_REPEAT_MS`, the 7-day interval between repeated stale-source alerts.
 
 ### Error codes
 

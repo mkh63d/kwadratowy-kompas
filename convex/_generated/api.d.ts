@@ -50,6 +50,7 @@ import type * as lib_switches from "../lib/switches.js";
 import type * as lib_testing_fixtures from "../lib/testing/fixtures.js";
 import type * as lib_visibility from "../lib/visibility.js";
 import type * as programs_tables from "../programs/tables.js";
+import type * as sources_actions from "../sources/actions.js";
 import type * as sources_cli from "../sources/cli.js";
 import type * as sources_crons from "../sources/crons.js";
 import type * as sources_mutations from "../sources/mutations.js";
@@ -111,6 +112,7 @@ declare const fullApi: ApiFromModules<{
   "lib/testing/fixtures": typeof lib_testing_fixtures;
   "lib/visibility": typeof lib_visibility;
   "programs/tables": typeof programs_tables;
+  "sources/actions": typeof sources_actions;
   "sources/cli": typeof sources_cli;
   "sources/crons": typeof sources_crons;
   "sources/mutations": typeof sources_mutations;

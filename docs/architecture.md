@@ -39,7 +39,7 @@ flowchart LR
 | ------------------- | ------------------------------------------ | ---------------------------------- |
 | `accounts`          | konta, role (`user`, `moderator`, `admin`) | działa (bez ekranów)               |
 | `switches`          | przełączniki kroków przepływu              | działa (bez ekranów)               |
-| `sources`           | źródła, tokeny i raporty z przebiegów      | działa (bez alertu o ciszy)        |
+| `sources`           | źródła, tokeny i raporty z przebiegów      | działa                             |
 | `health`            | `ping` dla banera o braku połączenia       | działa                             |
 | `entries`           | wpisy i publiczne zapytania                | zapytania i crony puste            |
 | `ingest`            | przyjmowanie wpisów                        | `/ingest` i `/ingest/run` działają |
