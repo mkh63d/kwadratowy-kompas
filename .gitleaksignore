@@ -1,3 +1,6 @@
 # Made-up Discord channel ids in a test (convex/lib/switches.test.ts), not secrets.
 687e5afd23562aeef0e5a1a57ba0ad855a0112d0:convex/lib/switches.test.ts:discord-client-id:29
 687e5afd23562aeef0e5a1a57ba0ad855a0112d0:convex/lib/switches.test.ts:discord-client-id:30
+# Made-up item texts in tests, held in a variable called "secret" at the time, not secrets.
+731c671fb7d8e154a2856a64de4967c417dcb1ac:convex/ingest/ingest.test.ts:generic-api-key:222
+07d3f686eaa4a14ece8611869da8165b5def21a0:convex/ingest/httpHandler.test.ts:generic-api-key:510

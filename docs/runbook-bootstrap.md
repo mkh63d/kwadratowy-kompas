@@ -121,7 +121,7 @@ npx convex run switches/queries:get '{"key":"mcp"}'
 
 Każda zmiana trafia do tabeli `switchLog`. Pole `reason` jest opcjonalne.
 
-**Co dziś naprawdę działa.** `registration` blokuje zakładanie kont. `sponsoring`, `promo.source:*` i `discord*` są już sprawdzane przez wspólny kod, ale żadna funkcja jeszcze z niego nie korzysta. Pozostałych (`scraping`, `ingest.source:*`, `ai`, `reminders`, `digest`, `mcp`, `submitForm`) na razie nic nie słucha: ustawienie zapisuje się i tyle.
+**Co dziś naprawdę działa.** `registration` blokuje zakładanie kont. `scraping`, `scraping.source:*` i `ingest.source:*` są sprawdzane przez `/ingest` i `/ingest/run`, a `ai` decyduje, czy `/ingest` zleca analizę zapisanych wpisów (sama analiza to na razie pusta akcja). `sponsoring`, `promo.source:*` i `discord*` są już sprawdzane przez wspólny kod, ale żadna funkcja jeszcze z niego nie korzysta. Pozostałych (`reminders`, `digest`, `mcp`, `submitForm`) na razie nic nie słucha: ustawienie zapisuje się i tyle.
 
 **Nie włączaj `discord`, dopóki nie ma wysyłki.** Nowe wiadomości trafiłyby wtedy do kolejki jako `pending`, pusta akcja by je zignorowała, a po wdrożeniu wysyłki mogłyby polecieć bez pytania.
 
@@ -170,7 +170,39 @@ Unieważnienie (wyciek albo wyłączenie nadawcy):
 npx convex run sources/cli:revokeIngestToken '{"sourceKey":"startupywpolsce-wa"}'
 ```
 
-`/ingest` działa na adresie HTTP actions Convex (`*.convex.site`). Na razie dla poprawnego tokenu odpowiada `501`: przyjmowanie wpisów dopiero powstanie.
+`/ingest` działa na adresie HTTP actions Convex (`*.convex.site`, lokalnie zwykle `http://127.0.0.1:3211`). Dla poprawnego tokenu zapisuje przysłane wpisy. Adres `/ingest/run` przyjmuje od scrapera pytanie, czy źródło jest włączone, i raport z przebiegu.
+
+### Nowe źródło
+
+Źródła spoza seeda dodaje się z terminala, bez zmian w kodzie. Przykład dla wymyślonego scrapera `example-scraper`:
+
+1. Utwórz źródło:
+
+   ```bash
+   npx convex run sources/cli:createSource '{"key":"example-scraper","name":"Przykładowy scraper","kind":"scraper","noCrosspost":true,"newsSiteOnly":false}'
+   ```
+
+   - `kind`: `scraper` albo `whatsapp`. `key` tylko z `a-z`, `0-9` i `-`.
+   - `noCrosspost`: `true`, jeśli wpisów nie wolno przekazywać dalej na inne serwery Discord.
+   - `newsSiteOnly`: `true`, jeśli newsy z tego źródła mają być widoczne tylko na stronie i Discordzie.
+   - Opcjonalnie `"attribution":{"name":"…","url":"https://…"}`, czyli podpis źródła przy wpisach.
+   - Istniejący klucz daje `conflict` i niczego nie zmienia.
+
+2. Wydaj token:
+
+   ```bash
+   npx convex run sources/cli:rotateIngestToken '{"sourceKey":"example-scraper"}'
+   ```
+
+3. Sprawdź token zapytaniem `start` (tylko dla `kind: "scraper"`, niczego nie zapisuje). `read -rs` nie pokazuje wklejonego tokenu i nie zostawia go w historii:
+
+   ```bash
+   read -rs INGEST_TOKEN
+   curl -sS -X POST "<adres HTTP actions>/ingest/run" -H "Authorization: Bearer $INGEST_TOKEN" -d '{"phase":"start","source":"example-scraper"}'
+   unset INGEST_TOKEN
+   ```
+
+   Odpowiedź `{"enabled":true}` oznacza, że wszystko działa. `{"enabled":false}`: któryś z przełączników `scraping`, `scraping.source:example-scraper` albo `ingest.source:example-scraper` jest wyłączony. `401` oznacza zły token.
 
 ## 6. Kończenie sesji
 

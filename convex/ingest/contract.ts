@@ -2,6 +2,10 @@ import { z } from "zod";
 
 const SourceKey = z.string().regex(/^[a-z0-9-]+$/);
 
+// Convex refuses a string with a lone surrogate, which would be a 500 the sender retries forever.
+const isWellFormed = (value: string) => !/\p{Surrogate}/u.test(value);
+const WELL_FORMED = "must not contain a lone surrogate";
+
 export const IngestRequest = z
   .object({
     source: SourceKey,
@@ -9,10 +13,21 @@ export const IngestRequest = z
       .array(
         z
           .object({
-            externalId: z.string().min(1).max(200),
-            text: z.string().min(1).max(20_000),
+            externalId: z
+              .string()
+              .min(1)
+              .max(200)
+              .refine(isWellFormed, WELL_FORMED),
+            text: z
+              .string()
+              .min(1)
+              .max(20_000)
+              .refine(isWellFormed, WELL_FORMED),
             postedAt: z.number().int().positive().optional(),
-            url: z.url({ protocol: /^https$/ }).optional(),
+            url: z
+              .url({ protocol: /^https$/ })
+              .refine(isWellFormed, WELL_FORMED)
+              .optional(),
           })
           .strict(),
       )
@@ -28,7 +43,12 @@ export const IngestRunRequest = z.discriminatedUnion("phase", [
       phase: z.literal("finish"),
       source: SourceKey,
       foundCount: z.number().int().min(0).max(10_000),
-      error: z.string().min(1).max(500).optional(),
+      error: z
+        .string()
+        .min(1)
+        .max(500)
+        .refine(isWellFormed, WELL_FORMED)
+        .optional(),
     })
     .strict(),
 ]);
