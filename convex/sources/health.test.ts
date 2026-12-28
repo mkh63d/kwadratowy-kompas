@@ -126,9 +126,9 @@ function row(t: T) {
 }
 
 describe("stale-source limit", () => {
-  it("alerts every admin, and nobody else, only after more than 3 days", async () => {
+  it("alerts every admin, and nobody else, only after more than 8 days", async () => {
     const t = await withToken();
-    const limit = (await issuedAt(t)) + 3 * DAY;
+    const limit = (await issuedAt(t)) + 8 * DAY;
 
     expect(await checkAt(t, limit - 1)).toEqual([]);
     expect(await checkAt(t, limit)).toEqual([]);
@@ -141,7 +141,7 @@ describe("stale-source limit", () => {
 
   it("repeats only after more than 7 days", async () => {
     const t = await withToken();
-    const first = NOW + 4 * DAY;
+    const first = NOW + 9 * DAY;
     expect(await checkAt(t, first)).toHaveLength(2);
 
     expect(await checkAt(t, first + DAY)).toEqual([]);
@@ -155,21 +155,37 @@ describe("stale-source limit", () => {
 
   it("alerts again at once after a recovery and a new outage", async () => {
     const t = await withToken();
-    expect(await checkAt(t, NOW + 4 * DAY)).toHaveLength(2);
+    expect(await checkAt(t, NOW + 9 * DAY)).toHaveLength(2);
 
-    vi.setSystemTime(NOW + 4 * DAY + 1);
+    const recovery = NOW + 9 * DAY + 1;
+    vi.setSystemTime(recovery);
     await finish(t, 1);
-    expect(await checkAt(t, NOW + 5 * DAY)).toEqual([]);
+    expect(await row(t)).not.toHaveProperty("healthAlertedAt");
 
-    // Less than 7 days after the first alert.
-    expect(await checkAt(t, NOW + 8 * DAY)).toHaveLength(2);
+    expect(await checkAt(t, recovery + 8 * DAY)).toEqual([]);
+    expect(await checkAt(t, recovery + 8 * DAY + 1)).toHaveLength(2);
+  });
+
+  it("stays silent while weekly runs find entries, even when one starts 20 hours late", async () => {
+    const t = await withToken();
+    fetchMock.mockClear();
+    const HOUR = DAY / 24;
+    const runHours = [5, 7 * 24 + 25, 14 * 24 + 5];
+
+    for (let hour = 0; hour <= 21 * 24; hour++) {
+      vi.setSystemTime(NOW + hour * HOUR);
+      if (runHours.includes(hour)) await finish(t, 9);
+      if (hour % 24 === 0) await check(t);
+    }
+
+    expect(mails()).toEqual([]);
   });
 
   it("sends exactly one e-mail per admin while every daily run finds entries and fails", async () => {
     const t = await withToken();
     fetchMock.mockClear();
 
-    for (let day = 0; day <= 7; day++) {
+    for (let day = 0; day <= 12; day++) {
       vi.setSystemTime(NOW + day * DAY);
       await finish(t, 9, "news:no_body");
       vi.setSystemTime(NOW + day * DAY + 1000);
@@ -177,7 +193,7 @@ describe("stale-source limit", () => {
     }
 
     expect(recipients(mails())).toEqual(ADMINS);
-    expect((await row(t)).healthAlertedAt).toBe(NOW + 3 * DAY + 1000);
+    expect((await row(t)).healthAlertedAt).toBe(NOW + 8 * DAY + 1000);
   });
 });
 
@@ -212,7 +228,7 @@ describe("which sources are checked", () => {
     await addSource(t, { key: "bad_key", lastRunAt: NOW });
     await addSource(t, { lastRunAt: NOW });
 
-    expect(await checkAt(t, NOW + 4 * DAY)).toHaveLength(2);
+    expect(await checkAt(t, NOW + 9 * DAY)).toHaveLength(2);
   });
 
   it("alerts each stale source on its own", async () => {
@@ -220,14 +236,14 @@ describe("which sources are checked", () => {
     await addSource(t, { lastRunAt: NOW });
     await addSource(t, { key: "other-scraper", lastRunAt: NOW });
 
-    expect(await checkAt(t, NOW + 4 * DAY)).toHaveLength(4);
+    expect(await checkAt(t, NOW + 9 * DAY)).toHaveLength(4);
   });
 });
 
 describe("reference time", () => {
   async function expectStaleAfter(t: T, reference: number) {
-    expect(await checkAt(t, reference + 3 * DAY)).toEqual([]);
-    expect(await checkAt(t, reference + 3 * DAY + 1)).toHaveLength(2);
+    expect(await checkAt(t, reference + 8 * DAY)).toEqual([]);
+    expect(await checkAt(t, reference + 8 * DAY + 1)).toHaveLength(2);
   }
 
   it("is the token issue when there was never a run", async () => {
@@ -340,12 +356,12 @@ describe("the e-mail", () => {
     vi.setSystemTime(NOW + 2 * DAY);
     await finish(t, 0, "news:empty_list");
 
-    const [mail] = await checkAt(t, NOW + 5 * DAY);
+    const [mail] = await checkAt(t, NOW + 10 * DAY);
 
     expect(mail!.subject).toBe(
       "Kompas: źródło „Przykładowe źródło” wymaga sprawdzenia",
     );
-    expect(mail!.text).toContain(`(klucz: ${SOURCE}) od ponad 3 dni`);
+    expect(mail!.text).toContain(`(klucz: ${SOURCE}) od ponad 8 dni`);
     expect(mail!.text).toContain("Ostatni przebieg: 2026-12-03 06:00 UTC\n");
     expect(mail!.text).toContain(
       "Ostatni przebieg bez błędu, który coś znalazł: 2026-12-02 06:00 UTC\n",
@@ -358,7 +374,7 @@ describe("the e-mail", () => {
   it("says when there was no run yet", async () => {
     const t = await withToken();
 
-    const [mail] = await checkAt(t, NOW + 4 * DAY);
+    const [mail] = await checkAt(t, NOW + 9 * DAY);
 
     expect(mail!.text).toContain("Ostatni przebieg: jeszcze żadnego nie było");
     expect(mail!.text).toContain(
@@ -374,7 +390,7 @@ describe("the e-mail", () => {
     const t = await withToken();
     fetchMock.mockClear();
 
-    for (let day = 0; day <= 3; day++) {
+    for (let day = 0; day <= 8; day++) {
       vi.setSystemTime(NOW + day * DAY);
       await finish(t, 0);
       vi.setSystemTime(NOW + day * DAY + 1000);
@@ -384,9 +400,9 @@ describe("the e-mail", () => {
     expect(mails().map((mail) => mail.text)).toEqual(
       ADMINS.map(() =>
         [
-          `Źródło „Przykładowe źródło” (klucz: ${SOURCE}) od ponad 3 dni nie miało przebiegu bez błędu, który coś znalazł.`,
+          `Źródło „Przykładowe źródło” (klucz: ${SOURCE}) od ponad 8 dni nie miało przebiegu bez błędu, który coś znalazł.`,
           "",
-          "Ostatni przebieg: 2026-12-04 06:00 UTC",
+          "Ostatni przebieg: 2026-12-09 06:00 UTC",
           "Liczba wpisów znalezionych w ostatnim przebiegu: 0",
           "Ostatni przebieg bez błędu, który coś znalazł: jeszcze żadnego nie było",
           "Ostatni błąd (treść od nadawcy): brak",
@@ -400,7 +416,7 @@ describe("the e-mail", () => {
   it("keeps a source name with a line break on one line", async () => {
     const t = await withToken({ name: "Pierwsza\r\nDruga" });
 
-    const [mail] = await checkAt(t, NOW + 4 * DAY);
+    const [mail] = await checkAt(t, NOW + 9 * DAY);
 
     expect(mail!.subject).toBe(
       "Kompas: źródło „Pierwsza Druga” wymaga sprawdzenia",
@@ -412,7 +428,7 @@ describe("the e-mail", () => {
     const t = await withToken();
     await finish(t, 0, "boom\r\nOstatni przebieg bez błędu:\u2028dziś\u202e!");
 
-    const [mail] = await checkAt(t, NOW + 4 * DAY);
+    const [mail] = await checkAt(t, NOW + 9 * DAY);
 
     expect(mail!.text).toContain(
       "Ostatni błąd (treść od nadawcy): boom Ostatni przebieg bez błędu: dziś !\n",
