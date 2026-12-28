@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { Providers } from "./Providers";
 
+vi.mock("../routes/HomePage", () => ({
+  HomePage: () => <h1>Home page</h1>,
+}));
+
 const URL = "https://example.convex.cloud";
 const NAMESPACE = "httpsexampleconvexcloud";
 const JWT_KEY = `__convexAuthJWT_${NAMESPACE}`;
@@ -71,7 +75,7 @@ describe("Providers with the real auth provider", () => {
     await settle();
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Kwadratowy Kompas" }),
+      screen.getByRole("heading", { level: 1, name: "Home page" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Kod źródłowy" }),
