@@ -21,7 +21,7 @@ Kroki workflow po sprawdzeniu sekretów:
 
 1. `npx vercel pull --yes --environment=production` pobiera konfigurację projektu.
 2. `npx convex deploy --cmd "npx vercel build --prod" --cmd-url-env-var-name VITE_CONVEX_URL` wdraża funkcje Convex i uruchamia build Vercela z `VITE_CONVEX_URL` ustawionym na adres produkcyjnego deploymentu ([Convex: Using Convex with Vercel](https://docs.convex.dev/production/hosting/vercel), [Convex CLI](https://docs.convex.dev/cli)). Ten sam krok instaluje komponent `rateLimiter` z `convex/convex.config.ts` (limit maili z kodem): nie wymaga żadnych zmiennych ani osobnej komendy.
-3. Strażnik wyciąga nazwę deploymentu z klucza `CONVEX_DEPLOY_KEY` i szuka `<nazwa>.convex.cloud` w `.vercel/output/static`. Brak trafienia kończy job błędem. Dokumentacja nie opisuje, czy wstrzyknięty `VITE_CONVEX_URL` wygrywa z wartością pobraną przez `vercel pull`, więc workflow sprawdza wynik zamiast wierzyć, że zadziałało.
+3. Strażnik wyciąga nazwę deploymentu z klucza `CONVEX_DEPLOY_KEY` i szuka jego adresu w `.vercel/output/static`: `https://<nazwa>.convex.cloud` albo, poza USA, z regionem, np. `https://<nazwa>.eu-west-1.convex.cloud`. Brak trafienia kończy job błędem. Dokumentacja nie opisuje, czy wstrzyknięty `VITE_CONVEX_URL` wygrywa z wartością pobraną przez `vercel pull`, więc workflow sprawdza wynik zamiast wierzyć, że zadziałało.
 4. `npx vercel deploy --prebuilt --prod` wysyła gotowy build ([Vercel: GitHub Actions](https://vercel.com/kb/guide/how-can-i-use-github-actions-with-vercel)).
 
 Sekrety trafiają tylko do kroków, które ich potrzebują (każdy krok ma własny blok `env`), a wersje narzędzi (`vercel@65.16.0`) i akcji są przypięte.
@@ -89,7 +89,7 @@ Sekrety dodane do środowiska widzi tylko job z `environment: production`, czyli
 
 1. **Przed pierwszym deployem produkcyjnym** przejdź kolejność z [runbooka](runbook-bootstrap.md#produkcja-kolejność): na produkcji muszą już być `EMAIL_PROVIDER=resend` i klucze logowania (`JWT_PRIVATE_KEY`, `JWKS`).
 2. Scal PR do `main` albo uruchom workflow ręcznie: Actions > Deploy > Run workflow.
-3. W logu jobu `deploy` sprawdź, że krok „Verify build targets the production Convex deployment” pokazał `Found <nazwa>.convex.cloud in build output`.
+3. W logu jobu `deploy` sprawdź, że krok „Verify build targets the production Convex deployment” pokazał `Found the Convex URL of <nazwa> in build output`.
 4. Otwórz adres z Vercela i sprawdź, że baner „Tryb offline” się **nie** pojawia. Jeśli się pojawia, front zbudował się bez `VITE_CONVEX_URL`.
 
 ## Plany darmowe: co działa, a co nie
