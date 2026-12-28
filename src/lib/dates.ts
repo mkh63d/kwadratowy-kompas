@@ -1,7 +1,7 @@
 const TIME_ZONE = "Europe/Warsaw";
 const HOUR_MS = 60 * 60 * 1000;
 
-// Warsaw has been only ever UTC+1 or UTC+2 throughout these years.
+// Warsaw is only ever UTC+1 or UTC+2 in these years.
 const MIN_YEAR = 2000;
 const MAX_YEAR = 2100;
 
@@ -120,7 +120,7 @@ export function formatDateRange(startsAt: number, endsAt?: number): string {
   const to = toWarsawInput(endsAt, "end");
   if (from.date === to.date) {
     if (to.time === "") return start;
-    if (from.time !== "") return `${start}–${to.time}`;
+    return from.time === "" ? `${start}, do ${to.time}` : `${start}–${to.time}`;
   }
   return `${start} – ${formatDateTime(endsAt, "end")}`;
 }

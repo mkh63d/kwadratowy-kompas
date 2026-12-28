@@ -153,12 +153,7 @@ describe("formatting", () => {
     ["a whole day", "00:00", ["15", "23:59"], "15 lipca 2027"],
     ["hours of a day", "10:00", ["15", "12:00"], "15 lipca 2027, 10:00–12:00"],
     ["no end time", "10:00", ["15", "23:59"], "15 lipca 2027, 10:00"],
-    [
-      "no start time",
-      "00:00",
-      ["15", "12:00"],
-      "15 lipca 2027 – 15 lipca 2027, 12:00",
-    ],
+    ["no start time", "00:00", ["15", "12:00"], "15 lipca 2027, do 12:00"],
     ["whole days", "00:00", ["17", "23:59"], "15 lipca 2027 – 17 lipca 2027"],
     [
       "days with times",
