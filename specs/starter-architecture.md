@@ -94,16 +94,16 @@ OpenSSF Scorecard via deps.dev where available: react-router 5.3, zod 5.1, playw
 | ---------------------------------- | --------- | ---------- | --------------------------------------------------------------------------------------------------------------- |
 | react, react-dom                   | 19.3.1    | MIT        | UI                                                                                                              |
 | react-router                       | 8.5.1     | MIT        | Two routes (home, notes) so the smoke test can check navigation. Peer `react >=19.2.7` OK.                      |
-| convex                             | 1.50.0    | Apache-2.0 | Backend, React client. Engines `node >=22`.                                                                     |
+| convex                             | 1.52.0    | Apache-2.0 | Backend, React client. Engines `node >=22`.                                                                     |
 | zod                                | 4.6.7     | MIT        | Boundary validation; Zod 4 has native `z.toJSONSchema()` used for structured output.                            |
 | @convex-dev/rate-limiter           | 0.5.0     | Apache-2.0 | Transactional rate limits (Convex component): the limit on code e-mails. Added 2026-12-28. Pre-1.0.             |
 | vite                               | 8.3.8     | MIT        | Dev server/build.                                                                                               |
 | @vitejs/plugin-react               | 6.3.0     | MIT        | React for Vite 8.                                                                                               |
-| typescript                         | **6.0.3** | Apache-2.0 | Not 7.0.2: `typescript-eslint@8.72.2` declares `typescript >=4.8.4 <6.1.0` [S3]. Revisit when it supports 7.    |
+| typescript                         | **6.0.3** | Apache-2.0 | Not 7.0.2: `typescript-eslint@8.77.0` declares `typescript >=4.8.4 <6.1.0` [S3]. Revisit when it supports 7.    |
 | tailwindcss, @tailwindcss/vite     | 4.3.5     | MIT        | Styling; Vite plugin accepts Vite 8.                                                                            |
 | eslint                             | 10.15.0   | MIT        | Lint (flat config).                                                                                             |
 | @eslint/js                         | 10.0.1    | MIT        | Recommended rules.                                                                                              |
-| typescript-eslint                  | 8.72.2    | MIT        | TS rules (type-aware).                                                                                          |
+| typescript-eslint                  | 8.77.0    | MIT        | TS rules (type-aware).                                                                                          |
 | eslint-plugin-react-hooks          | 7.1.1     | MIT        | Hooks rules.                                                                                                    |
 | eslint-plugin-react-refresh        | 0.5.8     | MIT        | Vite HMR safety.                                                                                                |
 | eslint-config-prettier             | 10.1.8    | MIT        | Turn off rules that fight Prettier.                                                                             |
@@ -473,7 +473,7 @@ several lanes (A6) this has to be one command, not a convention people remember.
 - **Lane script:** `npm run lane:new -- <member> <issue> <slug>` (cross-platform
   `scripts/lane.mjs`): creates `../<repo>-<issue>-<slug>` as a git worktree on branch
   `feat/<issue>-<slug>` (the repo's branch rule), runs `npm ci` in it (prints that it takes a
-  minute or two) so every later `npx convex` uses the pinned `convex@1.50.0` from that worktree's
+  minute or two) so every later `npx convex` uses the pinned `convex@1.52.0` from that worktree's
   `node_modules` instead of downloading the latest, picks the first free lane number on this
   machine, creates and selects the Convex dev deployment `dev/<member>/<issue>-<slug>` (or
   `--local`), then adds `PORT`/`PREVIEW_PORT` to the worktree's `.env.local`. Cloud lanes need
