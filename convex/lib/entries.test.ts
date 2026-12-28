@@ -18,6 +18,7 @@ import {
   type EntryPatch,
   type NewEntry,
 } from "./entries";
+import { NEWS_SORT_BASE, UNDATED_SORT_BASE } from "./entryDates";
 import type { EntryStatus } from "./enums";
 import type { AppErrorCode } from "./errors";
 import { setSwitch } from "./switches";
@@ -122,14 +123,13 @@ describe("insertEntry", () => {
       tags: ["ai", "fintech"],
     });
     expect(withOrganizer.searchText).toBe(
-      "hackathon łódź dwa dni kodu fundacja x ai fintech " +
-        "hackathon lodz dwa dni kodu fundacja x ai fintech",
+      "hackathon łódź dwa dni kodu fundacja x ai fintech lodz",
     );
     const withoutOrganizer = await insert(t, {
       title: "Meetup",
       summary: "Wieczór",
     });
-    expect(withoutOrganizer.searchText).toBe("meetup wieczór meetup wieczor");
+    expect(withoutOrganizer.searchText).toBe("meetup wieczór wieczor");
   });
 
   it("adds no folded copy to searchText when nothing folds", async () => {
@@ -140,6 +140,15 @@ describe("insertEntry", () => {
       tags: ["ai"],
     });
     expect(entry.searchText).toBe("demo day pitch 2027 ai");
+  });
+
+  it('lets "lodz" find "Łódź" and keeps an unaccented word once', async () => {
+    const t = await setup();
+    const entry = await insert(t, {
+      title: "Startup Łódź",
+      summary: "demo",
+    });
+    expect(entry.searchText).toBe("startup łódź demo lodz");
   });
 
   it("makes searchText match both the Polish and the folded spelling", async () => {
@@ -165,7 +174,7 @@ describe("insertEntry", () => {
     expect(entry.tags).toEqual(["ai", "łódź", "fintech"]);
     expect(entry.searchText).toBe(
       "grant dla startupów do 50 000 zł na mvp. ai łódź fintech " +
-        "grant dla startupow do 50 000 zl na mvp. ai lodz fintech",
+        "startupow zl lodz",
     );
   });
 
@@ -208,7 +217,7 @@ describe("insertEntry", () => {
       status: "pending",
       attributionSourceKeys: [],
       noCrosspost: false,
-      searchText: "kopia do 50 000 zł na mvp. kopia do 50 000 zl na mvp.",
+      searchText: "kopia do 50 000 zł na mvp. zl",
     });
     expect(entry.sortAt).not.toBe(3);
     expect(entry.updatedAt).not.toBe(4);
@@ -344,18 +353,29 @@ describe("insertEntry", () => {
       expect(entry.updatedAt).toBe(NOW);
     });
 
-    it("falls back to startsAt without a deadline", async () => {
+    it("uses startsAt for an event, even with a deadline", async () => {
       vi.useFakeTimers({ now: NOW });
       const t = await setup();
-      const entry = await insert(t, { startsAt: STARTS });
+      const entry = await insert(t, {
+        type: "szkolenie",
+        deadline: DEADLINE,
+        startsAt: STARTS,
+      });
       expect(entry.sortAt).toBe(STARTS);
     });
 
-    it("falls back to the insert-time Date.now() without deadline and startsAt", async () => {
+    it("stores the news key for news", async () => {
+      vi.useFakeTimers({ now: NOW });
+      const t = await setup();
+      const entry = await insert(t, { type: "news", deadline: DEADLINE });
+      expect(entry.sortAt).toBe(NEWS_SORT_BASE - NOW);
+    });
+
+    it("counts an undated entry from the insert-time Date.now()", async () => {
       vi.useFakeTimers({ now: NOW });
       const t = await setup();
       const entry = await insert(t);
-      expect(entry.sortAt).toBe(NOW);
+      expect(entry.sortAt).toBe(UNDATED_SORT_BASE - NOW);
       expect(entry.updatedAt).toBe(NOW);
     });
   });
@@ -728,7 +748,7 @@ describe("lifecycle helpers", () => {
       const entry = await read(t, id);
       expect(entry).toMatchObject({ status: "published", discordPing: false });
       expect(entry.publishedAt).toBeGreaterThanOrEqual(LATER);
-      expect(entry.sortAt).toBe(entry.publishedAt);
+      expect(entry.sortAt).toBe(UNDATED_SORT_BASE - entry.publishedAt!);
       expect(entry.updatedAt).toBe(entry.publishedAt);
       await expect(rows(t, id)).resolves.toEqual(["create:pending"]);
     });
@@ -743,7 +763,7 @@ describe("lifecycle helpers", () => {
 
     it.each([
       ["deadline", { deadline: LATER, startsAt: LATER + 1 }, LATER],
-      ["startsAt", { startsAt: LATER + 1 }, LATER + 1],
+      ["startsAt", { type: "event" as const, startsAt: LATER + 1 }, LATER + 1],
     ])("keeps sortAt on %s", async (_name, dates, sortAt) => {
       const t = await setupDiscord();
       const id = await add(t, dates);
@@ -763,7 +783,7 @@ describe("lifecycle helpers", () => {
       expect(entry).toMatchObject({
         status: "published",
         publishedAt,
-        sortAt: publishedAt,
+        sortAt: UNDATED_SORT_BASE - publishedAt!,
       });
       expect(entry.updatedAt).toBeGreaterThanOrEqual(LATER);
       expect(entry).not.toHaveProperty("archiveReason");
@@ -1152,28 +1172,51 @@ describe("lifecycle helpers", () => {
       await patch(t, id, { title: "Łódź", summary: "s", tags: [" AI "] });
       await expect(read(t, id)).resolves.toMatchObject({
         tags: ["ai"],
-        searchText: "łódź s ai lodz s ai",
+        searchText: "łódź s ai lodz",
         updatedAt: LATER,
       });
     });
 
     it("moves sortAt with deadline and startsAt", async () => {
       const t = await setupDiscord();
-      const id = await add(t);
+      const id = await add(t, { type: "event" });
       const { _creationTime } = await read(t, id);
       const sortAt = async (fields: EntryPatch) => {
         await patch(t, id, fields);
         return (await read(t, id)).sortAt;
       };
       await expect(sortAt({ startsAt: LATER })).resolves.toBe(LATER);
-      await expect(sortAt({ deadline: LATER + 1 })).resolves.toBe(LATER + 1);
-      await expect(sortAt({ deadline: undefined })).resolves.toBe(LATER);
-      await expect(sortAt({ startsAt: undefined })).resolves.toBe(
-        _creationTime,
+      await expect(sortAt({ deadline: LATER + 1 })).resolves.toBe(LATER);
+      await expect(sortAt({ startsAt: undefined })).resolves.toBe(LATER + 1);
+      await expect(sortAt({ deadline: undefined })).resolves.toBe(
+        UNDATED_SORT_BASE - _creationTime,
       );
       vi.setSystemTime(LATER + 2);
       await publish(t, id);
-      await expect(sortAt({ title: "x" })).resolves.toBe(LATER + 2);
+      await expect(sortAt({ title: "x" })).resolves.toBe(
+        UNDATED_SORT_BASE - (LATER + 2),
+      );
+    });
+
+    it("recomputes sortAt when the type changes to and from news", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t, { deadline: LATER });
+      const { publishedAt } = await read(t, id);
+      await patch(t, id, { type: "news" });
+      await expect(read(t, id)).resolves.toMatchObject({
+        sortAt: NEWS_SORT_BASE - publishedAt!,
+      });
+      await patch(t, id, { type: "konkurs" });
+      await expect(read(t, id)).resolves.toMatchObject({ sortAt: LATER });
+    });
+
+    it("stores the news key when a news entry is published", async () => {
+      const t = await setupDiscord();
+      const id = await add(t, { type: "news" });
+      vi.setSystemTime(LATER);
+      await publish(t, id);
+      const entry = await read(t, id);
+      expect(entry.sortAt).toBe(NEWS_SORT_BASE - entry.publishedAt!);
     });
 
     it("turns a site-only news into a normal entry that still cannot be crossposted", async () => {

@@ -2,6 +2,7 @@ import type { WithoutSystemFields } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { enqueueDiscord, readMainPost, skipOutboxRows } from "./discordOutbox";
+import { sortAtOf } from "./entryDates";
 import {
   entryStatusValidator,
   type ArchiveReason,
@@ -221,16 +222,11 @@ function buildSearchText(
     .filter((part) => part !== undefined && part !== "")
     .join(" ")
     .toLowerCase();
-  const folded = foldDiacritics(text);
-  return folded === text ? text : `${text} ${folded}`;
-}
-
-// D33
-function sortAtOf(
-  entry: Pick<EntryFields, "deadline" | "startsAt" | "publishedAt">,
-  createdAt: number,
-): number {
-  return entry.deadline ?? entry.startsAt ?? entry.publishedAt ?? createdAt;
+  const folded = text.split(/\s+/).flatMap((word) => {
+    const plain = foldDiacritics(word);
+    return plain === word ? [] : [plain];
+  });
+  return [text, ...folded].join(" ");
 }
 
 export async function insertEntry(

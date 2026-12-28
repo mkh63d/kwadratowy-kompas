@@ -38,6 +38,7 @@ import type * as ingest_tables from "../ingest/tables.js";
 import type * as lib_discordOutbox from "../lib/discordOutbox.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_entries from "../lib/entries.js";
+import type * as lib_entryDates from "../lib/entryDates.js";
 import type * as lib_enums from "../lib/enums.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_functions from "../lib/functions.js";
@@ -101,6 +102,7 @@ declare const fullApi: ApiFromModules<{
   "lib/discordOutbox": typeof lib_discordOutbox;
   "lib/email": typeof lib_email;
   "lib/entries": typeof lib_entries;
+  "lib/entryDates": typeof lib_entryDates;
   "lib/enums": typeof lib_enums;
   "lib/errors": typeof lib_errors;
   "lib/functions": typeof lib_functions;
