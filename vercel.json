@@ -1,4 +1,5 @@
 {
+  "framework": "vite",
   "git": { "deploymentEnabled": false },
   "rewrites": [
     { "source": "/feed.xml", "destination": "/api/feed" },

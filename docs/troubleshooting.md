@@ -199,7 +199,7 @@ Nie wyłączaj `engine-strict` ani nie instaluj z `--engine-strict=false`: róż
 
 ## Deploy: strażnik nie znalazł adresu Convex
 
-**Objaw:** krok „Verify build targets the production Convex deployment” kończy się błędem `<nazwa>.convex.cloud not found in .vercel/output/static`.
+**Objaw:** krok „Verify build targets the production Convex deployment” kończy się błędem `no Convex URL of <nazwa> in .vercel/output/static`.
 
 **Przyczyna:** build nie dostał adresu produkcyjnego deploymentu. Najczęściej `CONVEX_DEPLOY_KEY` nie jest kluczem produkcyjnym (`prod:...`) albo `VITE_CONVEX_URL` jest ustawione w projekcie Vercel i przykrywa wartość z `convex deploy`. Usuń tę zmienną w Vercelu i użyj klucza produkcyjnego.
 

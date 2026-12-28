@@ -93,12 +93,13 @@ jobs:
           # Deploy key format: <prod|dev>:<deployment-name>|<token>
           deployment="${CONVEX_DEPLOY_KEY#*:}"
           deployment="${deployment%%|*}"
-          host="${deployment}.convex.cloud"
-          if ! grep -rqF "$host" .vercel/output/static; then
-            echo "::error::$host not found in .vercel/output/static; the build did not use the production Convex URL"
+          # Outside the US the host carries a region: <name>.eu-west-1.convex.cloud
+          pattern="https://${deployment}(\.[a-z0-9-]+)?\.convex\.cloud"
+          if ! grep -rqE "$pattern" .vercel/output/static; then
+            echo "::error::no Convex URL of $deployment in .vercel/output/static; the build did not use the production Convex URL"
             exit 1
           fi
-          echo "Found $host in build output"
+          echo "Found the Convex URL of $deployment in build output"
 
       - if: steps.creds.outputs.ready == 'true'
         env:
