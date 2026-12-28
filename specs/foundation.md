@@ -882,8 +882,9 @@ Never includes `createdBy`, `rawItemId`, `discord*`, `mergedInto`, `searchText`,
       `sortAt < UNDATED_SORT_BASE`, with `"published"` as a filter.
     - `type` = filter on the query. A `type` other than `news` uses the same index range as
       `excludeNews`.
-    - `featured: true` pages on `by_status_featuredUntil` with `featuredUntil > now`, ordered by
-      that field; `sort` is then ignored and `from`/`to` are post-filters.
+    - `featured: true` pages on `by_status_featuredUntil` with `featuredUntil > 0`, ordered by that
+      field; `featuredUntil > now` is a post-filter (a cursor is valid only for exactly the same
+      query), `sort` is ignored and `from`/`to` are post-filters.
     - `tag`, `stage`, ended entries (`hasEnded`, §10.9), site-only and sponsoring are post-filters.
     - The server always sets `maximumRowsRead: 200` itself and ignores the client's value, so a
       page may be short or empty while `isDone` is `false`; clients keep loading.
@@ -891,14 +892,14 @@ Never includes `createdBy`, `rawItemId`, `discord*`, `mergedInto`, `searchText`,
     archived; `null` for a site-only entry without `includeSiteOnly: true`).
   - `api.entries.queries.upcoming({ type?, limit, includeSiteOnly? })` (limit ≤ 20) →
     `PublicEntry[]`, listed entries with `startsAt ≥ now` ascending (landing widget, MCP
-    `upcoming_events`); after the site-only post-filter it keeps reading until `limit` results or
+    `upcoming_events`); after the ended and site-only post-filters it keeps reading until `limit` results or
     the end of the range.
   - `api.entries.queries.search({ query, type?, limit, includeSiteOnly? })` (limit ≤ 20) →
-    `PublicEntry[]` via `search_text` (MCP `search_opportunities`), filled up to `limit` the same way,
+    `PublicEntry[]` via `search_text` (MCP `search_opportunities`), without ended entries, filled up to `limit` the same way,
     bounded by Convex's 1024-hit scan limit for a search query (not by the end of the data).
-  - Time in queries: `featured`, `upcoming` and the `featured` filter use `Date.now()` at query time.
-    Convex does not re-run subscriptions as time passes, so a live client can show a stale
-    `featured` until `expireFeatured` writes (≤ 15 min). This is expected, not a bug.
+  - Time in queries: `featured`, `upcoming`, the `featured` filter and `hasEnded` use `Date.now()` at
+    query time. Convex does not re-run subscriptions as time passes, so a live client can show a stale
+    `featured` until `expireFeatured` writes (≤ 15 min), or an ended entry until the page reloads or its data changes. This is expected, not a bug.
 
 ### 10.3 Visibility (`visibility.ts`)
 
@@ -1141,7 +1142,7 @@ Shared names that feature work relies on (D31).
 | `random.ts`                        | `randomAlphanumeric` (not for secrets)                                                                                                                                        |
 | `ingestToken.ts`                   | `generateIngestToken`, `parseIngestToken`, `hashIngestToken`, `timingSafeEqualHex`                                                                                            |
 | `moderationLog.ts`                 | `logModeration`, `type ModerationLogRow`                                                                                                                                      |
-| `entryDates.ts`                    | `isEventType`, `activeUntil`, `hasEnded`, `entryTiming`, `sortAtOf`, `UNDATED_SORT_BASE`, `NEWS_SORT_BASE`                                                                    |
+| `entryDates.ts`                    | `isEventType`, `activeUntil`, `hasEnded`, `entryTiming`, `sortAtOf`, `UNDATED_SORT_BASE`, `NEWS_SORT_BASE`, types `EntryDates`, `EntryTiming`                                 |
 | `roles.ts`                         | `changeRole`                                                                                                                                                                  |
 | `email.ts`                         | `sendEmail`                                                                                                                                                                   |
 | `accounts/auth.ts` (not in `lib/`) | `passwordProvider`, `afterUserCreatedOrUpdated`, `emailSchema`                                                                                                                |

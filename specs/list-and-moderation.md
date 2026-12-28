@@ -262,8 +262,9 @@ Common order: index → `isListed` (or `isViewable`) → not ended (§3.1) → s
 
 - `type` filters on the query; `tag`, `stage`, ended, site-only and sponsoring are post-filters. A `type`
   other than `news` uses the same index range as `excludeNews`.
-- `featured: true` pages on `by_status_featuredUntil` with `featuredUntil > now`, ordered by that field;
-  `sort` is then ignored and `from`/`to` are post-filters.
+- `featured: true` pages on `by_status_featuredUntil` with `featuredUntil > 0`, ordered by that field;
+  `featuredUntil > now` is a post-filter, `sort` is ignored and `from`/`to` are post-filters. `now` must not
+  be in the index range: Convex accepts a cursor only for exactly the same query.
 - The server always sets `maximumRowsRead: 200` itself and ignores the client's value. A page can thus be
   short or empty while `isDone` is `false`; clients keep loading (L7).
 
@@ -278,7 +279,8 @@ Common order: index → `isListed` (or `isViewable`) → not ended (§3.1) → s
   `0 ≤ featuredUntil ≤ now`; calls `setFeatured(null)`. The lower bound matters: a missing value sorts
   before every number, so without it the cron would touch entries that were never featured.
 
-`cursor` is a **new** optional argument; `convex/crons.ts` does not change. No switch governs either cron.
+`cursor` is a **new** optional argument, an opaque string that also carries the `now` of the first run, so
+that every page asks exactly the same query. `convex/crons.ts` does not change. No switch governs either cron.
 
 ### 4.3 Moderation (`convex/moderation/`)
 
