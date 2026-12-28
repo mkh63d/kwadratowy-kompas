@@ -23,3 +23,15 @@ test("unknown route shows not-found and links back home", async ({ page }) => {
     page.getByRole("heading", { level: 1, name: "Kwadratowy Kompas" }),
   ).toBeVisible();
 });
+
+test("account page says it needs the server in offline mode", async ({
+  page,
+}) => {
+  await page.goto("/konto");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Konto" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Ta strona potrzebuje połączenia z serwerem."),
+  ).toBeVisible();
+});
