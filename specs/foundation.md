@@ -1203,7 +1203,7 @@ No Convex env var holds an ingest token; tokens live hashed in `sources.ingestTo
 
 Repository URL `https://github.com/mkh63d/kwadratowy-kompas` (source link, MCP server info).
 
-`convex/sources/crons.ts` holds `SOURCE_STALE_AFTER_MS` (3 days: how long an enabled scraper source may go without an
+`convex/sources/crons.ts` holds `SOURCE_STALE_AFTER_MS` (8 days: how long an enabled scraper source may go without an
 error-free run that found entries) and `HEALTH_ALERT_REPEAT_MS`, the 7-day interval between repeated stale-source alerts.
 
 ### Error codes

@@ -6,7 +6,7 @@ import { isValidSwitchKey } from "../lib/switches";
 import { areRunSwitchesOn, lastRunSwitchChange } from "./queries";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-export const SOURCE_STALE_AFTER_MS = 3 * DAY_MS;
+export const SOURCE_STALE_AFTER_MS = 8 * DAY_MS;
 export const HEALTH_ALERT_REPEAT_MS = 7 * DAY_MS;
 
 async function isStale(ctx: MutationCtx, source: Doc<"sources">, now: number) {
