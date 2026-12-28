@@ -11,6 +11,7 @@
 import type * as accounts_auth from "../accounts/auth.js";
 import type * as accounts_cli from "../accounts/cli.js";
 import type * as accounts_mutations from "../accounts/mutations.js";
+import type * as accounts_queries from "../accounts/queries.js";
 import type * as accounts_tables from "../accounts/tables.js";
 import type * as ai_config from "../ai/config.js";
 import type * as ai_index from "../ai/index.js";
@@ -77,6 +78,7 @@ declare const fullApi: ApiFromModules<{
   "accounts/auth": typeof accounts_auth;
   "accounts/cli": typeof accounts_cli;
   "accounts/mutations": typeof accounts_mutations;
+  "accounts/queries": typeof accounts_queries;
   "accounts/tables": typeof accounts_tables;
   "ai/config": typeof ai_config;
   "ai/index": typeof ai_index;

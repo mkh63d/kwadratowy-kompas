@@ -19,6 +19,8 @@ export const list = publicQuery({
     featured: v.optional(v.boolean()),
     order: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
     includeSiteOnly: v.optional(v.boolean()),
+    excludeNews: v.optional(v.boolean()),
+    sort: v.optional(v.union(v.literal("date"), v.literal("published"))),
     paginationOpts: paginationOptsValidator,
   },
   returns: paginationResultValidator(publicEntryValidator),

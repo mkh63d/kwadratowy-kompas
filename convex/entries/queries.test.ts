@@ -24,6 +24,8 @@ const LIST_ARGS: Required<FunctionArgs<Queries["list"]>> = {
   featured: true,
   order: "desc",
   includeSiteOnly: true,
+  excludeNews: true,
+  sort: "published",
   paginationOpts: { numItems: 10, cursor: null },
 };
 const GET_ARGS: Required<FunctionArgs<Queries["getBySlug"]>> = {
@@ -131,6 +133,8 @@ describe("entries.queries stubs (§10.2)", () => {
       featured: "optional",
       order: "optional",
       includeSiteOnly: "optional",
+      excludeNews: "optional",
+      sort: "optional",
       paginationOpts: "required",
     });
     expect(argsOf(getBySlug)).toStrictEqual({
