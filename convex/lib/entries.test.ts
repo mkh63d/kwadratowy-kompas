@@ -1188,6 +1188,7 @@ describe("lifecycle helpers", () => {
       await expect(sortAt({ startsAt: LATER })).resolves.toBe(LATER);
       await expect(sortAt({ deadline: LATER + 1 })).resolves.toBe(LATER);
       await expect(sortAt({ startsAt: undefined })).resolves.toBe(LATER + 1);
+      vi.setSystemTime(LATER);
       await expect(sortAt({ deadline: undefined })).resolves.toBe(
         UNDATED_SORT_BASE - _creationTime,
       );
