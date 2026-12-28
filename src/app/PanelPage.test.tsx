@@ -3,7 +3,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../convex/lib/enums";
-import { PanelPage } from "./PanelPage";
+import { PanelMenu, PanelPage } from "./PanelPage";
 import { buildRoutes, collectFeatures } from "./router";
 
 type Queries = Record<string, { query: FunctionReference<"query"> }>;
@@ -44,7 +44,12 @@ const LINKS = [
 
 function Child() {
   mocks.childRendered();
-  return <p>Treść panelu</p>;
+  return (
+    <>
+      <p>Treść panelu</p>
+      <button>Zapisz</button>
+    </>
+  );
 }
 
 function panelFeatures(minRole: "moderator" | "admin" = "moderator") {
@@ -65,7 +70,11 @@ function panelFeatures(minRole: "moderator" | "admin" = "moderator") {
           path: "/panel/konta",
           order: 2,
           links: [{ place: "panel", label: "Konta", minRole: "admin" }],
-          element: <h1>Accounts page</h1>,
+          element: (
+            <PanelPage title="Konta" minRole="admin">
+              <p>Lista kont</p>
+            </PanelPage>
+          ),
         },
       ],
     },
@@ -99,6 +108,7 @@ const footerMenu = () =>
   screen.queryByRole("navigation", { name: "Menu w stopce" });
 const title = () =>
   screen.getByRole("heading", { level: 1, name: "Kolejka wpisów" });
+const status = () => within(screen.getByRole("main")).getByRole("status");
 
 function expectClosed() {
   expect(mocks.childRendered).not.toHaveBeenCalled();
@@ -139,7 +149,7 @@ describe("PanelPage", () => {
     mocks.auth = { isLoading, isAuthenticated };
     open();
     expect(title()).toBeInTheDocument();
-    expect(screen.getByText("Wczytuję…")).toHaveAttribute("role", "status");
+    expect(status()).toHaveTextContent("Wczytuję…");
     expect(screen.queryByText(/Nie masz uprawnień/)).not.toBeInTheDocument();
     expect(screen.queryByText(/żeby otworzyć panel/)).not.toBeInTheDocument();
     expectClosed();
@@ -201,23 +211,93 @@ describe("PanelPage", () => {
     },
   );
 
+  it("marks only the link of the open page, not the one above it", () => {
+    signInAs("admin");
+    open("/panel/konta");
+    const menu = within(panelMenu()!);
+    expect(menu.getByRole("link", { name: "Konta" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(menu.getByRole("link", { name: "Kolejka" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it("leaves focus alone when the page loads already closed", async () => {
+    // `PageHeading` remembers the pages opened by earlier tests.
+    vi.resetModules();
+    const fresh = await import("./PanelPage");
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/panel",
+          element: (
+            <fresh.PanelPage title="Kolejka wpisów" minRole="moderator">
+              <Child />
+            </fresh.PanelPage>
+          ),
+        },
+      ],
+      { initialEntries: ["/panel"] },
+    );
+    render(<RouterProvider router={router} />);
+    expect(screen.getByRole("status")).not.toBeEmptyDOMElement();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("announces each text state in one region that stays mounted", async () => {
+    mocks.auth = { isLoading: true, isAuthenticated: false };
+    const { refresh } = open();
+    const region = status();
+    // Stands for wherever the visitor is: only closing the content may move them.
+    const elsewhere = screen.getByRole("link", { name: "Start" });
+    elsewhere.focus();
+    expect(region).toHaveTextContent("Wczytuję…");
+
+    mocks.auth = { isLoading: false, isAuthenticated: false };
+    await refresh();
+    expect(status()).toBe(region);
+    expect(region).toHaveTextContent("Zaloguj się, żeby otworzyć panel.");
+    expect(elsewhere).toHaveFocus();
+
+    signInAs("user");
+    await refresh();
+    expect(status()).toBe(region);
+    expect(region).toHaveTextContent("Nie masz uprawnień do tej strony.");
+    expect(elsewhere).toHaveFocus();
+
+    signInAs("moderator");
+    await refresh();
+    expect(status()).toBe(region);
+    expect(region).toBeEmptyDOMElement();
+    expect(screen.getByText("Treść panelu")).toBeInTheDocument();
+    expect(elsewhere).toHaveFocus();
+  });
+
   it.each([
-    ["the role drops", () => signInAs("user")],
+    ["the role drops", () => signInAs("user"), "Nie masz uprawnień"],
     [
-      "the visitor signs out",
+      "the session ends",
       () => {
         mocks.auth = { isLoading: false, isAuthenticated: false };
       },
+      "żeby otworzyć panel",
     ],
-  ])("unmounts the content when %s", async (_, change) => {
-    signInAs("moderator");
-    const { refresh } = open();
-    expect(screen.getByText("Treść panelu")).toBeInTheDocument();
-    change();
-    await refresh();
-    expect(screen.queryByText("Treść panelu")).not.toBeInTheDocument();
-    expect(panelMenu()).not.toBeInTheDocument();
-  });
+  ])(
+    "replaces the content and focuses the heading when %s",
+    async (_, change, text) => {
+      signInAs("moderator");
+      const { refresh } = open();
+      screen.getByRole("button", { name: "Zapisz" }).focus();
+      change();
+      await refresh();
+      expect(screen.queryByText("Treść panelu")).not.toBeInTheDocument();
+      expect(panelMenu()).not.toBeInTheDocument();
+      expect(status()).toHaveTextContent(text);
+      expect(title()).toHaveFocus();
+    },
+  );
 
   it("sends a failed `me` to the route error", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -293,5 +373,54 @@ describe("footer links", () => {
     expect(screen.queryByText("Panel")).not.toBeInTheDocument();
     expect(mocks.useConvexAuth).not.toHaveBeenCalled();
     expect(mocks.useFooterQueries).not.toHaveBeenCalled();
+  });
+});
+
+describe("PanelMenu in another feature", () => {
+  function openAccountPage(role: Role | undefined, registered = true) {
+    const account = {
+      path: "/konto",
+      order: 3,
+      element: <PanelMenu role={role} />,
+    };
+    const panel = {
+      path: "/panel",
+      order: 1,
+      links: [
+        { place: "panel", label: "Kolejka" },
+        { place: "footer", label: "Stopka" },
+      ],
+      element: <p />,
+    };
+    const accounts = {
+      path: "/panel/konta",
+      order: 2,
+      links: [{ place: "panel", label: "Konta", minRole: "admin" }],
+      element: <p />,
+    };
+    const features = collectFeatures({
+      "../features/demo/feature.tsx": {
+        default: registered ? [account, panel, accounts] : [account],
+      },
+    });
+    open("/konto", { features, offline: true });
+  }
+
+  it.each([
+    ["moderator", ["Kolejka"]],
+    ["admin", ["Kolejka", "Konta"]],
+  ] as const)("shows a %s the registered panel links", (role, labels) => {
+    openAccountPage(role);
+    const links = within(panelMenu()!).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(labels);
+  });
+
+  it.each([
+    ["a user", "user", true],
+    ["a visitor", undefined, true],
+    ["an admin while nothing registers a link", "admin", false],
+  ] as const)("renders nothing for %s", (_, role, registered) => {
+    openAccountPage(role, registered);
+    expect(screen.getByRole("main")).toBeEmptyDOMElement();
   });
 });
