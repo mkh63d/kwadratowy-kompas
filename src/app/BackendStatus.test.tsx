@@ -121,6 +121,23 @@ describe("BackendStatus", () => {
     expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
   });
 
+  it("drops the timer of a disconnect that ended early", () => {
+    const setConnected = renderAnswered();
+    setConnected(false);
+    wait(9_000);
+    setConnected(true);
+    setConnected(false);
+    wait(9_999);
+    expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
+  });
+
+  it("leaves no timer behind after unmount", () => {
+    const { unmount } = render(<BackendStatus />);
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("treats a failing ping as no answer instead of crashing", () => {
     answerWith(new Error("Could not find public function"));
     render(<BackendStatus />);
