@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import { buildRoutes, collectFeatures } from "./router";
 
+vi.mock("../routes/HomePage", () => ({
+  HomePage: () => <h1>Home page</h1>,
+}));
+
 function QueryPage() {
   useQuery(api.entries.queries.getBySlug, { slug: "demo" });
   return <h1>Query page</h1>;
@@ -39,7 +43,7 @@ describe("a feature page that throws", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "Start" }));
     expect(
-      await screen.findByRole("heading", { name: "Kwadratowy Kompas" }),
+      await screen.findByRole("heading", { name: "Home page" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
