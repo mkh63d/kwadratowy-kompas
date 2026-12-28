@@ -1,7 +1,9 @@
+import { PageHeading } from "../components/ui/PageHeading";
+
 export function RouteError() {
   return (
     <div role="alert">
-      <h1 className="text-2xl font-semibold">Coś poszło nie tak</h1>
+      <PageHeading title="Coś poszło nie tak" />
       <p className="mt-2 text-slate-600">
         Nie udało się wyświetlić tej strony. Odśwież ją albo wybierz inną.
       </p>

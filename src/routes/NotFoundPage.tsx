@@ -1,11 +1,10 @@
 import { Link } from "react-router";
+import { PageHeading } from "../components/ui/PageHeading";
 
 export function NotFoundPage() {
   return (
     <section>
-      <h1 className="text-3xl font-bold tracking-tight">
-        Nie znaleziono strony
-      </h1>
+      <PageHeading title="Nie znaleziono strony" />
       <p className="mt-2">
         <Link to="/" className="text-indigo-600 underline">
           Wróć na stronę główną

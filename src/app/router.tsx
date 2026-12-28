@@ -3,7 +3,7 @@ import { createBrowserRouter, type RouteObject } from "react-router";
 import { z } from "zod";
 import { HomePage } from "../routes/HomePage";
 import { NotFoundPage } from "../routes/NotFoundPage";
-import { Layout, type NavItem } from "./Layout";
+import { Layout, type NavItem, type RouteLink } from "./Layout";
 import { RouteError } from "./RouteError";
 
 const linkSchema = z.object({
@@ -78,9 +78,12 @@ export function buildRoutes(
   const nav: NavItem[] = features.flatMap((f) =>
     f.navLabel ? [{ path: f.path, label: f.navLabel }] : [],
   );
+  const links: RouteLink[] = features.flatMap((f) =>
+    (f.links ?? []).map((link) => ({ ...link, path: f.path })),
+  );
   return [
     {
-      element: <Layout nav={nav} offline={offline} />,
+      element: <Layout nav={nav} links={links} offline={offline} />,
       children: [
         {
           // Below the layout route, so a failing page keeps the banner, menu and source link.

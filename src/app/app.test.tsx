@@ -66,6 +66,7 @@ describe("app shell", () => {
     expect(
       screen.getByRole("heading", { name: "Nie znaleziono strony" }),
     ).toBeInTheDocument();
+    expect(document.title).toBe("Nie znaleziono strony · Kwadratowy Kompas");
     expect(
       screen.getByRole("link", { name: "Wróć na stronę główną" }),
     ).toHaveAttribute("href", "/");
