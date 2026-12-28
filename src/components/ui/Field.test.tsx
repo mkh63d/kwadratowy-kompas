@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { describe, expect, it } from "vitest";
 import { Field } from "./Field";
 import { Input } from "./Input";
@@ -76,6 +77,34 @@ describe("Field", () => {
     );
     expect(screen.getByLabelText("Od")).toHaveAccessibleDescription("Błąd od");
     expect(screen.getByLabelText("Do")).toHaveAccessibleDescription("Błąd do");
+  });
+
+  it("lets the caller focus each control through a ref", () => {
+    const input = createRef<HTMLInputElement>();
+    const textarea = createRef<HTMLTextAreaElement>();
+    const select = createRef<HTMLSelectElement>();
+    render(
+      <>
+        <Field label="Tytuł">
+          <Input ref={input} />
+        </Field>
+        <Field label="Opis">
+          <Textarea ref={textarea} />
+        </Field>
+        <Field label="Typ">
+          <Select ref={select} />
+        </Field>
+      </>,
+    );
+
+    for (const [ref, label] of [
+      [input, "Tytuł"],
+      [textarea, "Opis"],
+      [select, "Typ"],
+    ] as const) {
+      ref.current?.focus();
+      expect(screen.getByLabelText(label)).toHaveFocus();
+    }
   });
 
   it("keeps the caller's own description", () => {

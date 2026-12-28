@@ -1,11 +1,11 @@
-import type { TextareaHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import { CONTROL_CLASS, useFieldControl } from "./fieldControl";
 
 export function Textarea({
   className = "",
   rows = 4,
   ...props
-}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+}: ComponentProps<"textarea">) {
   const control = useFieldControl(props);
   return (
     <textarea

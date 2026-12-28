@@ -3,14 +3,15 @@ import { NavigationType, useLocation, useNavigationType } from "react-router";
 
 const APP_NAME = "Kwadratowy Kompas";
 
-// Outlives the component: a heading that remounts on the same page must not take focus again.
-let openedKey: string | undefined;
+// Both outlive the component, so that a heading which remounts on the same page does
+// not take focus again. `undefined`: nothing opened yet; `null`: a page without a heading.
+let openedPath: string | null | undefined;
+let mountedHeadings = 0;
 
 export function PageHeading({ title }: { title: string }) {
-  const { pathname, key } = useLocation();
+  const { pathname } = useLocation();
   const navigationType = useNavigationType();
   const heading = useRef<HTMLHeadingElement>(null);
-  const openedPath = useRef<string>(undefined);
 
   useEffect(() => {
     document.title = title === APP_NAME ? title : `${title} · ${APP_NAME}`;
@@ -20,16 +21,25 @@ export function PageHeading({ title }: { title: string }) {
   }, [title]);
 
   useEffect(() => {
-    const previousKey = openedKey;
-    openedKey = key;
-    // A new query string on the same page (a filter, a search) is not a new page.
-    const samePage = openedPath.current === pathname;
-    openedPath.current = pathname;
+    mountedHeadings += 1;
+    return () => {
+      mountedHeadings -= 1;
+      // Deferred: the next page's heading mounts in the same commit.
+      queueMicrotask(() => {
+        if (mountedHeadings === 0) openedPath = null;
+      });
+    };
+  }, []);
+
+  useEffect(() => {
+    // Comparing paths: a new query string (a filter, a search) is not a new page.
+    const previousPath = openedPath;
+    openedPath = pathname;
     const firstLoad =
-      previousKey === undefined && navigationType === NavigationType.Pop;
-    if (samePage || previousKey === key || firstLoad) return;
+      previousPath === undefined && navigationType === NavigationType.Pop;
+    if (previousPath === pathname || firstLoad) return;
     heading.current?.focus();
-  }, [pathname, key, navigationType]);
+  }, [pathname, navigationType]);
 
   return (
     <h1

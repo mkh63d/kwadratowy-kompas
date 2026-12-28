@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Button } from "./Button";
 
@@ -37,6 +38,13 @@ describe("Button", () => {
     );
     expect(button).not.toHaveClass("bg-indigo-600");
     expect(button).not.toHaveAttribute("variant");
+  });
+
+  it("can be focused through a ref", () => {
+    const ref = createRef<HTMLButtonElement>();
+    render(<Button ref={ref}>Pokaż więcej</Button>);
+    ref.current?.focus();
+    expect(screen.getByRole("button")).toHaveFocus();
   });
 
   it("does not submit a form unless told to", async () => {

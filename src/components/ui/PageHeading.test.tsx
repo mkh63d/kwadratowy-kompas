@@ -1,6 +1,11 @@
 import { act, render, screen } from "@testing-library/react";
 import { StrictMode, useState } from "react";
-import { createMemoryRouter, RouterProvider, useParams } from "react-router";
+import {
+  createMemoryRouter,
+  RouterProvider,
+  useParams,
+  useSearchParams,
+} from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The component remembers whether a page was already opened, so each test loads it anew.
@@ -27,12 +32,27 @@ function Home() {
   );
 }
 
+// The heading sits elsewhere in the tree once there is a query, so it remounts.
+function Search() {
+  const [params] = useSearchParams();
+  const title = <PageHeading title="Wyniki" />;
+  return (
+    <>
+      {params.has("q") ? <div>{title}</div> : title}
+      <input aria-label="Fraza" />
+    </>
+  );
+}
+
 function open(path = "/") {
   const router = createMemoryRouter(
     [
       { path: "/", element: <Home /> },
       { path: "/newsy", element: <PageHeading title="Newsy" /> },
       { path: "/w/:id", element: <Entry /> },
+      { path: "/s", element: <Search /> },
+      { path: "/app", element: <PageHeading title="Kwadratowy Kompas" /> },
+      { path: "/plain", element: <h1>Bez komponentu</h1> },
     ],
     { initialEntries: [path] },
   );
@@ -88,5 +108,37 @@ describe("PageHeading", () => {
     button.focus();
     act(() => button.click());
     expect(button).toHaveFocus();
+  });
+
+  it("keeps focus when a new query string remounts the heading", async () => {
+    const go = open("/s");
+    const search = screen.getByRole("textbox", { name: "Fraza" });
+    search.focus();
+    await go("/s?q=a");
+    expect(search).toHaveFocus();
+  });
+
+  it("moves focus on going back from a page without a heading", async () => {
+    const go = open("/newsy");
+    await go("/plain");
+    await go(-1);
+    expect(heading()).toHaveFocus();
+  });
+
+  it("moves focus when the first page with a heading is navigated to", async () => {
+    const go = open("/plain");
+    await go("/newsy");
+    expect(heading()).toHaveFocus();
+  });
+
+  it("leaves no stale title on a page without a heading", async () => {
+    const go = open("/newsy");
+    await go("/plain");
+    expect(document.title).toBe("Kwadratowy Kompas");
+  });
+
+  it("does not repeat the app name in the title", () => {
+    open("/app");
+    expect(document.title).toBe("Kwadratowy Kompas");
   });
 });
