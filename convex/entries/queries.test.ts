@@ -693,6 +693,25 @@ describe("list paging", () => {
     expect(result.isDone).toBe(false);
   });
 
+  it("reads expired featured rows too, so the index range does not depend on the time", async () => {
+    const app = await setup();
+    for (const [title, days] of [
+      ["over", 1],
+      ["running", 5],
+    ] as const) {
+      const id = await publish(app, title);
+      await act(app, (ctx) => setFeatured(ctx, id, NOW + days * DAY));
+    }
+    vi.setSystemTime(NOW + 2 * DAY);
+
+    const first = await page(
+      app,
+      { featured: true },
+      { numItems: 1, cursor: null },
+    );
+    expect(first).toMatchObject({ page: [], isDone: false });
+  });
+
   it.each([{}, { featured: true }] as const)(
     "continues from a cursor after time has passed (%o)",
     async (args) => {
