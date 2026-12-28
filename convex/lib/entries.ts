@@ -10,6 +10,7 @@ import {
   type WithdrawReason,
 } from "./enums";
 import { appError } from "./errors";
+import { logModeration } from "./moderationLog";
 import { randomAlphanumeric } from "./random";
 import { getSourceByKey } from "./sources";
 import { assertEnabled } from "./switches";
@@ -243,7 +244,7 @@ export async function insertEntry(
 
   const tags = normalizeTags(entry.tags ?? []);
   const now = Date.now();
-  return ctx.db.insert("entries", {
+  const id = await ctx.db.insert("entries", {
     ...entry,
     slug: await uniqueSlug(ctx, entry.title),
     status: "pending",
@@ -256,6 +257,13 @@ export async function insertEntry(
     sortAt: sortAtOf(entry, now),
     updatedAt: now,
   });
+  await logModeration(ctx, {
+    action: "create",
+    by: entry.createdBy,
+    entryId: id,
+    rawItemId: entry.rawItemId,
+  });
+  return id;
 }
 
 async function requireEntry(
@@ -334,8 +342,7 @@ export async function patchEntry(
   ctx: MutationCtx,
   id: Id<"entries">,
   patch: EntryPatch,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- §10.1 signature; no column records the moderator
-  _options: { by: Id<"users"> },
+  { by }: { by: Id<"users"> },
 ): Promise<void> {
   const entry = await requireEntry(ctx, id, NON_TERMINAL);
   const picked = pickPatchFields(patch);
@@ -357,9 +364,14 @@ export async function patchEntry(
     updatedAt: Date.now(),
   });
 
-  const rendersDifferently = RENDERED_FIELDS.some(
-    (field) => JSON.stringify(entry[field]) !== JSON.stringify(next[field]),
-  );
+  const differs = (field: keyof EntryPatch) =>
+    JSON.stringify(entry[field]) !== JSON.stringify(next[field]);
+  const fields = (Object.keys(changes) as (keyof EntryPatch)[]).filter(differs);
+  if (fields.length > 0) {
+    await logModeration(ctx, { action: "edit", by, entryId: id, fields });
+  }
+
+  const rendersDifferently = RENDERED_FIELDS.some(differs);
   if (entry.status === "published" && rendersDifferently) {
     await enqueueDiscord(ctx, { entryId: id, action: "update" });
   }
@@ -368,7 +380,7 @@ export async function patchEntry(
 export async function publishEntry(
   ctx: MutationCtx,
   id: Id<"entries">,
-  { discordPing }: { by: Id<"users">; discordPing?: boolean },
+  { by, discordPing }: { by: Id<"users">; discordPing?: boolean },
 ): Promise<void> {
   const entry = await requireEntry(ctx, id, ["pending", "archived"]);
   const now = Date.now();
@@ -380,6 +392,12 @@ export async function publishEntry(
     discordPing: discordPing ?? entry.discordPing,
     sortAt: sortAtOf({ ...entry, publishedAt }, entry._creationTime),
     updatedAt: now,
+  });
+
+  await logModeration(ctx, {
+    action: entry.status === "archived" ? "restore" : "publish",
+    by,
+    entryId: id,
   });
 
   await enqueueDiscord(ctx, { entryId: id, action: "create" });
@@ -397,19 +415,20 @@ export async function publishEntry(
 export async function rejectEntry(
   ctx: MutationCtx,
   id: Id<"entries">,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- §10.1 signature; no column records the moderator
-  _options: { by: Id<"users"> },
+  { by }: { by: Id<"users"> },
 ): Promise<void> {
   await requireEntry(ctx, id, ["pending"]);
   await ctx.db.patch(id, { status: "rejected", updatedAt: Date.now() });
+  await logModeration(ctx, { action: "reject", by, entryId: id });
 }
 
 export async function setFeatured(
   ctx: MutationCtx,
   id: Id<"entries">,
   until: number | null,
+  { by }: { by?: Id<"users"> } = {},
 ): Promise<void> {
-  await requireEntry(ctx, id, ["published"]);
+  const entry = await requireEntry(ctx, id, ["published"]);
   const now = Date.now();
   // Written as a negation so that NaN is refused too.
   if (until !== null && !(until > now))
@@ -418,6 +437,13 @@ export async function setFeatured(
     featuredUntil: until ?? undefined,
     updatedAt: now,
   });
+  if (entry.featuredUntil !== (until ?? undefined)) {
+    await logModeration(ctx, {
+      action: until === null ? "unfeature" : "feature",
+      by,
+      entryId: id,
+    });
+  }
   await enqueueDiscord(ctx, {
     entryId: id,
     action: until === null ? "unpin" : "pin",
@@ -428,6 +454,7 @@ export async function archiveEntry(
   ctx: MutationCtx,
   id: Id<"entries">,
   reason: ArchiveReason,
+  { by }: { by?: Id<"users"> } = {},
 ): Promise<void> {
   await requireEntry(ctx, id, ["published"]);
   await ctx.db.patch(id, {
@@ -436,6 +463,7 @@ export async function archiveEntry(
     featuredUntil: undefined,
     updatedAt: Date.now(),
   });
+  await logModeration(ctx, { action: "archive", by, entryId: id, reason });
   await enqueueDiscord(ctx, { entryId: id, action: "archive" });
 }
 
@@ -443,6 +471,7 @@ export async function withdrawEntry(
   ctx: MutationCtx,
   id: Id<"entries">,
   reason: WithdrawReason,
+  { by }: { by?: Id<"users"> } = {},
 ): Promise<void> {
   await requireEntry(ctx, id, ["published", "archived"]);
   await ctx.db.patch(id, {
@@ -452,6 +481,7 @@ export async function withdrawEntry(
     featuredUntil: undefined,
     updatedAt: Date.now(),
   });
+  await logModeration(ctx, { action: "withdraw", by, entryId: id, reason });
   await enqueueDiscord(ctx, { entryId: id, action: "delete" });
 }
 
@@ -477,7 +507,18 @@ export async function mergeEntry(
 
   await ctx.db.patch(dupId, { mergedInto: targetId });
   if (dup.status === "pending") await rejectEntry(ctx, dupId, { by });
-  else await withdrawEntry(ctx, dupId, "duplicate");
+  else await withdrawEntry(ctx, dupId, "duplicate", { by });
+  for (const [entryId, relatedEntryId] of [
+    [dupId, targetId],
+    [targetId, dupId],
+  ] as const) {
+    await logModeration(ctx, {
+      action: "merge",
+      by,
+      entryId,
+      relatedEntryId,
+    });
+  }
 
   await ctx.db.patch(targetId, {
     attributionSourceKeys: [

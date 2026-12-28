@@ -219,24 +219,25 @@ the table. `convex/schema.ts` spreads every feature's tables plus `authTables`.
 
 ### 4.1 Shared enums (`convex/lib/enums.ts`: validator `xxxValidator` + TS type `Xxx`)
 
-| Name             | Values                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| `EntryType`      | `dofinansowanie`, `konkurs`, `hackathon`, `szkolenie`, `event`, `news`, `ogloszenie` |
-| `EntryStatus`    | `pending`, `published`, `rejected`, `archived`, `withdrawn`                          |
-| `ArchiveReason`  | `expired`, `cancelled`, `manual`                                                     |
-| `WithdrawReason` | `error`, `spam`, `legal`, `duplicate`                                                |
-| `Stage`          | `idea`, `mvp`, `traction`, `scale`                                                   |
-| `Cost`           | `free`, `subsidised`, `paid`                                                         |
-| `Role`           | `user`, `moderator`, `admin` (order = privilege)                                     |
-| `SourceKind`     | `manual`, `form`, `whatsapp`, `scraper`                                              |
-| `RawItemState`   | `waiting_ai`, `processed`, `manual`, `discarded`                                     |
-| `DiscardReason`  | `prefilter`, `irrelevant`, `dismissed`                                               |
-| `ChannelKind`    | `text`, `announcement`                                                               |
-| `PingPolicy`     | `never`, `new`, `featured`                                                           |
-| `OutboxAction`   | `create`, `update`, `pin`, `unpin`, `crosspost`, `remind`, `archive`, `delete`       |
-| `OutboxStatus`   | `pending`, `paused`, `sent`, `failed`, `needs_review`, `skipped`                     |
-| `PostKind`       | `main`, `reminder`                                                                   |
-| `ProgramKind`    | `incubator`, `accelerator`, `hackathon`, `mentoring`, `other`                        |
+| Name               | Values                                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `EntryType`        | `dofinansowanie`, `konkurs`, `hackathon`, `szkolenie`, `event`, `news`, `ogloszenie`                                          |
+| `EntryStatus`      | `pending`, `published`, `rejected`, `archived`, `withdrawn`                                                                   |
+| `ArchiveReason`    | `expired`, `cancelled`, `manual`                                                                                              |
+| `WithdrawReason`   | `error`, `spam`, `legal`, `duplicate`                                                                                         |
+| `Stage`            | `idea`, `mvp`, `traction`, `scale`                                                                                            |
+| `Cost`             | `free`, `subsidised`, `paid`                                                                                                  |
+| `Role`             | `user`, `moderator`, `admin` (order = privilege)                                                                              |
+| `SourceKind`       | `manual`, `form`, `whatsapp`, `scraper`                                                                                       |
+| `RawItemState`     | `waiting_ai`, `processed`, `manual`, `discarded`                                                                              |
+| `DiscardReason`    | `prefilter`, `irrelevant`, `dismissed`                                                                                        |
+| `ChannelKind`      | `text`, `announcement`                                                                                                        |
+| `PingPolicy`       | `never`, `new`, `featured`                                                                                                    |
+| `OutboxAction`     | `create`, `update`, `pin`, `unpin`, `crosspost`, `remind`, `archive`, `delete`                                                |
+| `OutboxStatus`     | `pending`, `paused`, `sent`, `failed`, `needs_review`, `skipped`                                                              |
+| `PostKind`         | `main`, `reminder`                                                                                                            |
+| `ProgramKind`      | `incubator`, `accelerator`, `hackathon`, `mentoring`, `other`                                                                 |
+| `ModerationAction` | `create`, `edit`, `publish`, `restore`, `reject`, `archive`, `withdraw`, `merge`, `feature`, `unfeature`, `dismiss`, `reopen` |
 
 ### 4.2 `entries` (owner `convex/entries/tables.ts`)
 
@@ -377,6 +378,14 @@ Indexes: `by_entry_action_status [entryId, action, status]`, `by_entry_status [e
 Indexes `by_userId`, `by_role`.
 **`roleLog`**: `userId`, `from: Role`, `to: Role`, `at`, `by?: Id<"users">` (absent = CLI).
 Index `by_userId_at [userId, at]`.
+
+### 4.9 Moderation log (owner `convex/moderation/tables.ts`)
+
+**`moderationLog`**: `action: ModerationAction`, `at`, `by?: Id<"users">` (absent = cron or CLI),
+`entryId?: Id<"entries">`, `rawItemId?: Id<"rawItems">` (at least one of the two is set), `reason?`
+(the archive or withdraw reason value), `fields?: string[]` (`edit` only: names of changed fields),
+`relatedEntryId?: Id<"entries">` (`merge` only: the other entry). Indexes `by_entry_at [entryId, at]`,
+`by_rawItem_at [rawItemId, at]`. It never holds entry text, names or e-mails.
 
 ---
 
@@ -780,23 +789,30 @@ up. On production set `EMAIL_PROVIDER=resend` before auth is first deployed, and
 
 ### 10.1 Entry lifecycle (`entries.ts`): the only code that writes `entries.status`
 
-| Helper                                        | Allowed from → to                                                                                           | Effects                                                                                                                                                                                                                                                                                                                                                          |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `insertEntry(ctx, NewEntry)`                  | – → `pending` (or `published` via `publishEntry` right after)                                               | defaults: `sponsored:false`, `discordPing:false`, `tags:[]`; `slug` via `uniqueSlug`; `attributionSourceKeys`, `noCrosspost` from the source; `searchText`; `sortAt`; `updatedAt`. Unknown `sourceKey` → `invalid`; `sponsored:true` while `sponsoring` off → `switch_off`.                                                                                      |
-| `patchEntry(ctx, id, patch, { by })`          | any non-terminal status, status unchanged                                                                   | rejects `slug` change after publication, `noCrosspost:false` while a contributing source has it, `sponsored:true` while off, shrinking `attributionSourceKeys`, any `status`/`archiveReason`/`withdrawReason`/`mergedInto`/`sortAt`/`searchText` key; refreshes `searchText`, `sortAt`, `updatedAt`; enqueues `update` if published and rendered fields changed. |
-| `publishEntry(ctx, id, { by, discordPing? })` | `pending` → `published`; `archived` → `published`                                                           | sets `publishedAt` (first time), clears `archiveReason`, recomputes `sortAt`; always enqueues `create` (→ `update` if posted); on restore calls `skipOutboxRows({ actions: ["archive"], reason: "cancelled_by_restore" })` and enqueues `unpin` if that skipped ≥ 1 row or the main post is `pinned` (R4.9).                                                     |
-| `rejectEntry(ctx, id, { by })`                | `pending` → `rejected`                                                                                      | –                                                                                                                                                                                                                                                                                                                                                                |
-| `setFeatured(ctx, id, until \| null)`         | `published` only                                                                                            | `pin` / `unpin`.                                                                                                                                                                                                                                                                                                                                                 |
-| `archiveEntry(ctx, id, reason)`               | `published` → `archived`                                                                                    | sets `archiveReason`, clears `featuredUntil`; `archive`.                                                                                                                                                                                                                                                                                                         |
-| `withdrawEntry(ctx, id, reason)`              | `published` \| `archived` → `withdrawn`                                                                     | sets `withdrawReason`, clears `featuredUntil`; `delete`.                                                                                                                                                                                                                                                                                                         |
-| `mergeEntry(ctx, dupId, targetId, { by })`    | dup `pending` → `rejected`; dup `published`/`archived` → `withdrawn` (`duplicate`); target status unchanged | preconditions, else `conflict`: `dupId ≠ targetId`; neither terminal; neither has `mergedInto`. Sets `dup.mergedInto`; target `attributionSourceKeys` ∪= dup's (+ dup `sourceKey` if that source has `attribution`, `newsSiteOnly` or `noCrosspost`), `noCrosspost` \|\|= dup's; target `update` only if target is `published`.                                  |
-| `uniqueSlug(ctx, title)`                      | –                                                                                                           | diacritics folded, `[a-z0-9-]`, ≤ 60 chars, `-2`, `-3`…                                                                                                                                                                                                                                                                                                          |
+| Helper                                         | Allowed from → to                                                                                           | Effects                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `insertEntry(ctx, NewEntry)`                   | – → `pending` (or `published` via `publishEntry` right after)                                               | defaults: `sponsored:false`, `discordPing:false`, `tags:[]`; `slug` via `uniqueSlug`; `attributionSourceKeys`, `noCrosspost` from the source; `searchText`; `sortAt`; `updatedAt`. Unknown `sourceKey` → `invalid`; `sponsored:true` while `sponsoring` off → `switch_off`.                                                                                      |
+| `patchEntry(ctx, id, patch, { by })`           | any non-terminal status, status unchanged                                                                   | rejects `slug` change after publication, `noCrosspost:false` while a contributing source has it, `sponsored:true` while off, shrinking `attributionSourceKeys`, any `status`/`archiveReason`/`withdrawReason`/`mergedInto`/`sortAt`/`searchText` key; refreshes `searchText`, `sortAt`, `updatedAt`; enqueues `update` if published and rendered fields changed. |
+| `publishEntry(ctx, id, { by, discordPing? })`  | `pending` → `published`; `archived` → `published`                                                           | sets `publishedAt` (first time), clears `archiveReason`, recomputes `sortAt`; always enqueues `create` (→ `update` if posted); on restore calls `skipOutboxRows({ actions: ["archive"], reason: "cancelled_by_restore" })` and enqueues `unpin` if that skipped ≥ 1 row or the main post is `pinned` (R4.9).                                                     |
+| `rejectEntry(ctx, id, { by })`                 | `pending` → `rejected`                                                                                      | –                                                                                                                                                                                                                                                                                                                                                                |
+| `setFeatured(ctx, id, until \| null, { by? })` | `published` only                                                                                            | `pin` / `unpin`.                                                                                                                                                                                                                                                                                                                                                 |
+| `archiveEntry(ctx, id, reason, { by? })`       | `published` → `archived`                                                                                    | sets `archiveReason`, clears `featuredUntil`; `archive`.                                                                                                                                                                                                                                                                                                         |
+| `withdrawEntry(ctx, id, reason, { by? })`      | `published` \| `archived` → `withdrawn`                                                                     | sets `withdrawReason`, clears `featuredUntil`; `delete`.                                                                                                                                                                                                                                                                                                         |
+| `mergeEntry(ctx, dupId, targetId, { by })`     | dup `pending` → `rejected`; dup `published`/`archived` → `withdrawn` (`duplicate`); target status unchanged | preconditions, else `conflict`: `dupId ≠ targetId`; neither terminal; neither has `mergedInto`. Sets `dup.mergedInto`; target `attributionSourceKeys` ∪= dup's (+ dup `sourceKey` if that source has `attribution`, `newsSiteOnly` or `noCrosspost`), `noCrosspost` \|\|= dup's; target `update` only if target is `published`.                                  |
+| `uniqueSlug(ctx, title)`                       | –                                                                                                           | diacritics folded, `[a-z0-9-]`, ≤ 60 chars, `-2`, `-3`…                                                                                                                                                                                                                                                                                                          |
 
 Terminal statuses: `rejected`, `withdrawn`. Archived entries can be restored or withdrawn.
 
-The `by` argument of `patchEntry`, `publishEntry`, `rejectEntry` and `mergeEntry` is **not stored**:
-there is no audit trail of who moderated an entry. Adding one needs a contract PR before 3.2 relies
-on it.
+Every change writes a `moderationLog` row (§4.9) in the same transaction through `logModeration`;
+`by` is the helper's argument. `setFeatured`, `archiveEntry` and `withdrawEntry` also accept an
+optional last argument `{ by? }`; without it (cron, CLI) the row has no `by`.
+
+- `insertEntry` → `create`, `by` = `createdBy`, with `rawItemId` when set.
+- `publishEntry` → `publish`, or `restore` from `archived`. `rejectEntry` → `reject`.
+- `patchEntry` → `edit`, only if a stored field value changed (derived fields do not count).
+- `setFeatured` → `feature` or `unfeature`, only if `featuredUntil` changed.
+- `archiveEntry` → `archive`, `withdrawEntry` → `withdraw`, both with `reason`.
+- `mergeEntry` → `merge` on both entries, besides the duplicate's `reject` or `withdraw`.
 
 `insertEntry` takes only the `NewEntry` fields; anything else on the object is ignored. In
 `patchEntry`, `undefined` on a required field means "not provided" and on an optional one clears it.
@@ -969,7 +985,7 @@ mismatch; otherwise XOR over every character, no early exit).
 | `accounts`                | `profiles`, `roleLog`                            | `auth.ts` (provider, callback), `cli.ts` `grantRole`, `mutations.ts` `setRole` (real)                                                                       | 2.1; UI 3.2                                                                                                                                                     |
 | `health`                  | –                                                | `queries.ts` `ping` (real)                                                                                                                                  | 2.1                                                                                                                                                             |
 | `entries`                 | `entries`                                        | `queries.ts` `list`/`getBySlug`/`upcoming`/`search` (stubs), `crons.ts` `expireFeatured`/`archivePastDeadline` (stubs)                                      | 3.1                                                                                                                                                             |
-| `moderation`              | –                                                | –                                                                                                                                                           | 3.2 (uses §10.1 only)                                                                                                                                           |
+| `moderation`              | `moderationLog`                                  | –                                                                                                                                                           | 3.2 (uses §10.1 only)                                                                                                                                           |
 | `switches`                | `switches`, `switchLog`                          | `queries.ts` `get`/`publicState`, `mutations.ts` `set`, `cli.ts` `set` (real)                                                                               | 2.1; UI 3.2                                                                                                                                                     |
 | `discord`                 | `discordRoutes`, `discordPosts`, `discordOutbox` | `actions.ts` `deliver`, `crons.ts` `retry` (stubs)                                                                                                          | 3.3                                                                                                                                                             |
 | `ingest`                  | `rawItems`                                       | `httpHandler.ts` (`ingestHandler`, `ingestRunHandler`), `contract.ts` (real)                                                                                | scraper slice (adds `core.ts`, `mutations.ts`, `cli.ts`, real `httpHandler.ts`); 3.4 extends                                                                    |
@@ -1092,7 +1108,7 @@ Shared names that feature work relies on (D31).
 ### Tables, fields, indexes
 
 §4 in full (with `sources.lastOkAt` and `sources.healthAlertedAt`): `entries`, `rawItems`, `sources`, `programs`, `discordRoutes`, `discordPosts`,
-`discordOutbox`, `switches`, `switchLog`, `profiles`, `roleLog`, plus `authTables`.
+`discordOutbox`, `switches`, `switchLog`, `profiles`, `roleLog`, `moderationLog`, plus `authTables`.
 
 ### Enums
 
@@ -1113,6 +1129,7 @@ Shared names that feature work relies on (D31).
 | `sources.ts`                       | `getSourceByKey`                                                                                                                                                              |
 | `random.ts`                        | `randomAlphanumeric` (not for secrets)                                                                                                                                        |
 | `ingestToken.ts`                   | `generateIngestToken`, `parseIngestToken`, `hashIngestToken`, `timingSafeEqualHex`                                                                                            |
+| `moderationLog.ts`                 | `logModeration`, `type ModerationLogRow`                                                                                                                                      |
 | `roles.ts`                         | `changeRole`                                                                                                                                                                  |
 | `email.ts`                         | `sendEmail`                                                                                                                                                                   |
 | `accounts/auth.ts` (not in `lib/`) | `passwordProvider`, `afterUserCreatedOrUpdated`, `emailSchema`                                                                                                                |

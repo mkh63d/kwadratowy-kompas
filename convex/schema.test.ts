@@ -11,6 +11,7 @@ import {
   discardReasonValidator,
   entryStatusValidator,
   entryTypeValidator,
+  moderationActionValidator,
   outboxActionValidator,
   outboxStatusValidator,
   pingPolicyValidator,
@@ -37,7 +38,8 @@ type AppTable =
   | "switches"
   | "switchLog"
   | "profiles"
-  | "roleLog";
+  | "roleLog"
+  | "moderationLog";
 
 type Refs = {
   userId: Id<"users">;
@@ -107,6 +109,20 @@ const ENUMS = {
   ),
   ArchiveReason: oneOf("expired", "cancelled", "manual"),
   WithdrawReason: oneOf("error", "spam", "legal", "duplicate"),
+  ModerationAction: oneOf(
+    "create",
+    "edit",
+    "publish",
+    "restore",
+    "reject",
+    "archive",
+    "withdraw",
+    "merge",
+    "feature",
+    "unfeature",
+    "dismiss",
+    "reopen",
+  ),
   Stage: oneOf("idea", "mvp", "traction", "scale"),
   Cost: oneOf("free", "subsidised", "paid"),
   Role: oneOf("user", "moderator", "admin"),
@@ -143,7 +159,7 @@ const ENUMS = {
   ),
 };
 
-// Spec §4.2-4.8 field by field; a trailing "?" marks an optional field.
+// Spec §4.2-4.9 field by field; a trailing "?" marks an optional field.
 const SPEC: Record<AppTable, Record<string, string>> = {
   entries: {
     slug: "string",
@@ -296,6 +312,16 @@ const SPEC: Record<AppTable, Record<string, string>> = {
     at: "float64",
     by: "id:users?",
   },
+  moderationLog: {
+    action: ENUMS.ModerationAction,
+    at: "float64",
+    by: "id:users?",
+    entryId: "id:entries?",
+    rawItemId: "id:rawItems?",
+    reason: "string?",
+    fields: "string[]?",
+    relatedEntryId: "id:entries?",
+  },
 };
 
 const SPEC_INDEXES: Record<AppTable, Record<string, string[]>> = {
@@ -336,6 +362,10 @@ const SPEC_INDEXES: Record<AppTable, Record<string, string[]>> = {
   switchLog: { by_at: ["at"], by_key_at: ["key", "at"] },
   profiles: { by_userId: ["userId"], by_role: ["role"] },
   roleLog: { by_userId_at: ["userId", "at"] },
+  moderationLog: {
+    by_entry_at: ["entryId", "at"],
+    by_rawItem_at: ["rawItemId", "at"],
+  },
 };
 
 const SPEC_SEARCH_INDEX = {
@@ -425,6 +455,23 @@ const FIELD_RULES: { [T in AppTable]?: FieldRule[] } = {
     {
       field: "skipReason",
       condition: (doc) => doc.status === "skipped",
+      mode: "iff",
+    },
+  ],
+  moderationLog: [
+    {
+      field: "reason",
+      condition: (doc) => doc.action === "archive" || doc.action === "withdraw",
+      mode: "iff",
+    },
+    {
+      field: "fields",
+      condition: (doc) => doc.action === "edit",
+      mode: "iff",
+    },
+    {
+      field: "relatedEntryId",
+      condition: (doc) => doc.action === "merge",
       mode: "iff",
     },
   ],
@@ -665,6 +712,15 @@ const VALID_DOCS: {
       by: refs.userId,
     },
   ],
+  moderationLog: (refs) => {
+    const common = { at: NOW, by: refs.userId, entryId: refs.entryId };
+    return [
+      { ...common, action: "create", rawItemId: refs.rawItemId },
+      { ...common, action: "edit", fields: ["title"] },
+      { ...common, action: "archive", reason: "expired" },
+      { ...common, action: "merge", relatedEntryId: refs.entryId },
+    ];
+  },
 };
 
 const TABLES = Object.keys(SPEC) as AppTable[];
@@ -741,6 +797,7 @@ function insertUnchecked(t: TestConvex, table: AppTable, doc: object) {
 describe("enums (§4.1)", () => {
   it.each([
     ["EntryType", entryTypeValidator],
+    ["ModerationAction", moderationActionValidator],
     ["EntryStatus", entryStatusValidator],
     ["ArchiveReason", archiveReasonValidator],
     ["WithdrawReason", withdrawReasonValidator],
@@ -854,6 +911,9 @@ describe("fixtures", () => {
     ],
     ["sources", { ingestTokenHash: "h" }],
     ["discordOutbox", { status: "failed", skipReason: "backlog_skipped" }],
+    ["moderationLog", { action: "publish", reason: "manual" }],
+    ["moderationLog", { action: "edit" }],
+    ["moderationLog", { action: "create", relatedEntryId: "e" }],
   ] as const)("the rule check rejects %s %j", (table, doc) => {
     expect(ruleViolations(table, doc)).not.toEqual([]);
   });

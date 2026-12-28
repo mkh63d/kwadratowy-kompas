@@ -638,6 +638,23 @@ describe("lifecycle helpers", () => {
     );
   }
 
+  function logRows(t: T) {
+    return t.run((ctx) => ctx.db.query("moderationLog").collect());
+  }
+
+  // The log rows a call adds, without the system fields and the time.
+  async function logged(t: T, call: () => Promise<unknown>) {
+    const before = (await logRows(t)).length;
+    await call();
+    return (await logRows(t)).slice(before).map((stored) => {
+      const row: Partial<Doc<"moderationLog">> = { ...stored };
+      delete row._id;
+      delete row._creationTime;
+      delete row.at;
+      return row;
+    });
+  }
+
   // Rows already delivered are left out, so this shows what is still open or was cancelled.
   async function rows(t: T, entryId: Id<"entries">) {
     return (await outbox(t, entryId))
@@ -692,9 +709,11 @@ describe("lifecycle helpers", () => {
   ) {
     const before = await read(t, id);
     const rowsBefore = await outbox(t, id);
+    const logBefore = await logRows(t);
     await expect(appErrorCode(call())).resolves.toBe(code);
     await expect(read(t, id)).resolves.toEqual(before);
     await expect(outbox(t, id)).resolves.toEqual(rowsBefore);
+    await expect(logRows(t)).resolves.toEqual(logBefore);
   }
 
   describe("forbidden transitions", () => {
@@ -1403,6 +1422,207 @@ describe("lifecycle helpers", () => {
         merge(t, ids.dup, ids.target),
       );
       await expect(read(t, other)).resolves.toEqual(before);
+    });
+  });
+
+  describe("moderation log", () => {
+    it("stamps a row with the time of the change", async () => {
+      const t = await setupDiscord();
+      const id = await add(t);
+      vi.setSystemTime(LATER);
+      await publish(t, id);
+      const last = (await logRows(t)).at(-1)!;
+      expect(last).toMatchObject({ action: "publish", entryId: id });
+      expect(last.at).toBeGreaterThanOrEqual(LATER);
+      expect(last.at).toBeLessThan(LATER + 1000);
+    });
+
+    it("logs create with createdBy and the raw item it used", async () => {
+      const t = await setupDiscord();
+      const createdBy = await moderator(t);
+      const rawItemId = await t.run((ctx) =>
+        ctx.db.insert("rawItems", {
+          sourceKey: "manual",
+          externalId: "x",
+          text: "t",
+          receivedAt: 0,
+          contentHash: "0".repeat(64),
+          state: "waiting_ai",
+        }),
+      );
+      let id!: Id<"entries">;
+      const rows = await logged(t, async () => {
+        id = await add(t, { createdBy, rawItemId });
+      });
+      expect(rows).toEqual([
+        { action: "create", by: createdBy, entryId: id, rawItemId },
+      ]);
+    });
+
+    it("logs create without by for an automatic insert", async () => {
+      const t = await setupDiscord();
+      let id!: Id<"entries">;
+      const rows = await logged(t, async () => {
+        id = await add(t);
+      });
+      expect(rows).toEqual([{ action: "create", entryId: id }]);
+    });
+
+    it("logs publish, then archive with its reason, then restore", async () => {
+      const t = await setupDiscord();
+      const by = await moderator(t);
+      const id = await add(t);
+      const row = { by, entryId: id };
+      await expect(
+        logged(t, () => t.run((ctx) => publishEntry(ctx, id, { by }))),
+      ).resolves.toEqual([{ ...row, action: "publish" }]);
+      await expect(
+        logged(t, () =>
+          t.run((ctx) => archiveEntry(ctx, id, "cancelled", { by })),
+        ),
+      ).resolves.toEqual([{ ...row, action: "archive", reason: "cancelled" }]);
+      await expect(
+        logged(t, () => t.run((ctx) => publishEntry(ctx, id, { by }))),
+      ).resolves.toEqual([{ ...row, action: "restore" }]);
+    });
+
+    it("logs reject and withdraw", async () => {
+      const t = await setupDiscord();
+      const by = await moderator(t);
+      const pending = await add(t);
+      await expect(
+        logged(t, () => t.run((ctx) => rejectEntry(ctx, pending, { by }))),
+      ).resolves.toEqual([{ action: "reject", by, entryId: pending }]);
+      const published = await posted(t);
+      await expect(
+        logged(t, () =>
+          t.run((ctx) => withdrawEntry(ctx, published, "spam", { by })),
+        ),
+      ).resolves.toEqual([
+        {
+          action: "withdraw",
+          by,
+          entryId: published,
+          reason: "spam",
+        },
+      ]);
+    });
+
+    it("logs feature and unfeature, and nothing when the value stays", async () => {
+      const t = await setupDiscord();
+      const by = await moderator(t);
+      const id = await posted(t);
+      const set = (until: number | null) =>
+        logged(t, () => t.run((ctx) => setFeatured(ctx, id, until, { by })));
+      const row = { by, entryId: id };
+      await expect(set(null)).resolves.toEqual([]);
+      await expect(set(LATER)).resolves.toEqual([
+        { ...row, action: "feature" },
+      ]);
+      await expect(set(LATER)).resolves.toEqual([]);
+      await expect(set(LATER + 1)).resolves.toEqual([
+        { ...row, action: "feature" },
+      ]);
+      await expect(set(null)).resolves.toEqual([
+        { ...row, action: "unfeature" },
+      ]);
+    });
+
+    it("leaves by out when a cron or the CLI calls", async () => {
+      const t = await setupDiscord();
+      const id = await posted(t);
+      const rows = await logged(t, async () => {
+        await feature(t, id);
+        await feature(t, id, null);
+        await archive(t, id);
+        await withdraw(t, id);
+      });
+      expect(rows.map((row) => row.action)).toEqual([
+        "feature",
+        "unfeature",
+        "archive",
+        "withdraw",
+      ]);
+      for (const row of rows) expect(row).not.toHaveProperty("by");
+    });
+
+    it("names only the fields whose stored value changed, never their values", async () => {
+      const t = await setupDiscord();
+      const by = await moderator(t);
+      const id = await add(t, { tags: ["ai"], body: "Treść" });
+      const rows = await logged(t, () =>
+        t.run((ctx) =>
+          patchEntry(
+            ctx,
+            id,
+            {
+              title: "Tajny tytuł",
+              summary: BASE.summary,
+              tags: [" AI "],
+              body: undefined,
+              attributionSourceKeys: [SWP],
+            },
+            { by },
+          ),
+        ),
+      );
+      expect(rows).toEqual([
+        {
+          action: "edit",
+          by,
+          entryId: id,
+          fields: ["title", "body", "attributionSourceKeys", "noCrosspost"],
+        },
+      ]);
+      expect(JSON.stringify(rows)).not.toContain("Tajny");
+    });
+
+    it.each<[string, EntryPatch]>([
+      ["an empty patch", {}],
+      ["the same title", { title: BASE.title }],
+      ["tags differing only by case", { tags: [" AI "] }],
+      ["undefined on a required field", { title: undefined }],
+      ["clearing an unset field", { body: undefined }],
+    ])("writes no row for %s", async (_, fields) => {
+      const t = await setupDiscord();
+      const id = await add(t, { tags: ["ai"] });
+      await expect(logged(t, () => patch(t, id, fields))).resolves.toEqual([]);
+    });
+
+    it.each(["pending", "published"] as const)(
+      "logs a merge on both entries beside the %s duplicate's own row",
+      async (status) => {
+        const t = await setupDiscord();
+        const by = await moderator(t);
+        const dup = status === "published" ? await posted(t) : await add(t);
+        const target = await add(t);
+        const rows = await logged(t, () =>
+          t.run((ctx) => mergeEntry(ctx, dup, target, { by })),
+        );
+        const row = { by };
+        expect(rows).toEqual([
+          status === "published"
+            ? { ...row, action: "withdraw", entryId: dup, reason: "duplicate" }
+            : { ...row, action: "reject", entryId: dup },
+          { ...row, action: "merge", entryId: dup, relatedEntryId: target },
+          { ...row, action: "merge", entryId: target, relatedEntryId: dup },
+        ]);
+      },
+    );
+
+    it("keeps no row when the transaction fails after the change", async () => {
+      const t = await setupDiscord();
+      const by = await moderator(t);
+      const id = await add(t);
+      const rows = await logged(t, () =>
+        expect(
+          t.mutation(async (ctx) => {
+            await publishEntry(ctx, id, { by });
+            throw new Error("later step failed");
+          }),
+        ).rejects.toThrow("later step failed"),
+      );
+      expect(rows).toEqual([]);
     });
   });
 });
