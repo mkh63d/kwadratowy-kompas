@@ -64,8 +64,7 @@ const { options } = passwordConfig as unknown as {
 
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email());
 
-// Each flow gets only the keys it needs. The library acts on extra ones: `phone` is written
-// to the user, and `code` in the `reset` flow signs in without setting a new password.
+// Each flow gets only the keys it needs, so the library never acts on one that was not checked here.
 const credentialsSchema = z.discriminatedUnion("flow", [
   z.object({
     flow: z.enum(["signUp", "signIn"]),
@@ -103,8 +102,8 @@ async function retrievePasswordAccount(
   return account;
 }
 
-// The library's signUp flow checks the password of an existing account without the
-// failed-attempt limit, so the limited check has to run first.
+// Tells whether `signUp` is for a new, unconfirmed or confirmed account, and so whether it ends
+// in an e-mail. The library limits wrong passwords here too.
 async function limitSignUpGuesses(
   ctx: AuthorizeCtx,
   email: string,
@@ -159,8 +158,9 @@ async function runLimitedChecks(ctx: AuthorizeCtx, credentials: Credentials) {
     case "email-verification": {
       const { code, password } = credentials;
       if (code === undefined) {
-        await retrievePasswordAccount(ctx, email);
-        await reserveCodeEmail(ctx, email);
+        const account = await retrievePasswordAccount(ctx, email);
+        // The library refuses a confirmed account and sends nothing, so it costs nothing.
+        if (!account.emailVerified) await reserveCodeEmail(ctx, email);
         break;
       }
       // Without the password, the owner of an address could confirm an account that a stranger

@@ -432,7 +432,9 @@ describe("e-mailed code", () => {
     await signUp(t);
     const code = lastCode();
     expect(await verify(t, code)).toEqual(signedIn);
-    await expect(verify(t, code)).rejects.toThrow("Could not verify code");
+    expect((await rows(t)).codes).toStrictEqual([]);
+    await expect(verify(t, code)).rejects.toThrow("Email is already verified");
+    expect((await rows(t)).sessions).toHaveLength(1);
   });
 
   it("stops working when a newer one is sent", async () => {
@@ -490,6 +492,15 @@ describe("e-mailed code", () => {
 describe("password attempts", () => {
   it("sets the hourly limit explicitly", () => {
     expect(authConfig?.signIn).toStrictEqual({ maxFailedAttempsPerHour: 10 });
+  });
+
+  it.each([
+    ["signIn", signIn],
+    ["signUp", signUp],
+  ])("counts one attempt per wrong password via %s", async (_flow, attempt) => {
+    const t = await withVerifiedUser();
+    await repeat(9, () => attempt(t, WRONG_PASSWORD));
+    expect(await attempt(t, PASSWORD)).toEqual(signedIn);
   });
 
   it.each([
@@ -773,10 +784,14 @@ describe("code e-mail limit", () => {
     expect(sentCodes).toHaveLength(3);
   });
 
-  it("counts a resend for a confirmed account too", async () => {
+  it("a resend for a confirmed account sends and counts nothing", async () => {
     const t = await confirmedWithFullLimit();
+    for (let i = 0; i < 4; i++) {
+      await expect(resend(t)).rejects.toThrow("Email is already verified");
+    }
+    expect(sentCodes).toStrictEqual([]);
+
     await exhaust(() => reset(t));
-    await expectLimited(resend(t));
     expect(sentCodes).toHaveLength(3);
   });
 

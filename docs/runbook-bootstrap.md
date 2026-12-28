@@ -109,7 +109,7 @@ npx convex run auth:signIn '{"provider":"password","params":{"flow":"signIn","em
 
 Potem wróć do kroku 5. Rejestrację włącz ponownie (kroki 1–3) tylko wtedy, gdy krok 2 w ogóle nie utworzył konta (komenda wyżej kończy się błędem `InvalidAccountId`; inny błąd oznacza na przykład złe hasło albo kłopot z pocztą).
 
-Na jeden adres idą najwyżej 3 maile z kodem od razu, potem jeden na godzinę. Liczą się razem: założenie konta, logowanie na niepotwierdzone konto, ponowne wysłanie kodu i reset hasła, także gdy wysyłka się nie udała. Po przekroczeniu dostaniesz `rate_limited`: nic nie zostaje wysłane, a ostatni kod nadal działa, jeśli nie minęło 15 minut. Logowanie na potwierdzone konto nie jest liczone.
+Na jeden adres idą najwyżej 3 maile z kodem od razu, potem jeden na godzinę. Liczą się razem: założenie konta, logowanie na niepotwierdzone konto, ponowne wysłanie kodu na niepotwierdzone konto i reset hasła, także gdy wysyłka się nie udała. Po przekroczeniu dostaniesz `rate_limited`: nic nie zostaje wysłane, a ostatni kod nadal działa, jeśli nie minęło 15 minut. Logowanie na potwierdzone konto nie jest liczone, a ponowne wysłanie kodu dla niego jest odrzucane i też się nie liczy.
 
 ## 4. Przełączniki
 
