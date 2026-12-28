@@ -35,6 +35,22 @@ export const withdrawReasonValidator = v.union(
 );
 export type WithdrawReason = Infer<typeof withdrawReasonValidator>;
 
+export const moderationActionValidator = v.union(
+  v.literal("create"),
+  v.literal("edit"),
+  v.literal("publish"),
+  v.literal("restore"),
+  v.literal("reject"),
+  v.literal("archive"),
+  v.literal("withdraw"),
+  v.literal("merge"),
+  v.literal("feature"),
+  v.literal("unfeature"),
+  v.literal("dismiss"),
+  v.literal("reopen"),
+);
+export type ModerationAction = Infer<typeof moderationActionValidator>;
+
 export const stageValidator = v.union(
   v.literal("idea"),
   v.literal("mvp"),
