@@ -96,6 +96,7 @@ OpenSSF Scorecard via deps.dev where available: react-router 5.3, zod 5.1, playw
 | react-router                       | 8.5.1     | MIT        | Two routes (home, notes) so the smoke test can check navigation. Peer `react >=19.2.7` OK.                      |
 | convex                             | 1.50.0    | Apache-2.0 | Backend, React client. Engines `node >=22`.                                                                     |
 | zod                                | 4.6.7     | MIT        | Boundary validation; Zod 4 has native `z.toJSONSchema()` used for structured output.                            |
+| @convex-dev/rate-limiter           | 0.5.0     | Apache-2.0 | Transactional rate limits (Convex component): the limit on code e-mails. Added 2026-12-28. Pre-1.0.             |
 | vite                               | 8.3.8     | MIT        | Dev server/build.                                                                                               |
 | @vitejs/plugin-react               | 6.3.0     | MIT        | React for Vite 8.                                                                                               |
 | typescript                         | **6.0.3** | Apache-2.0 | Not 7.0.2: `typescript-eslint@8.72.2` declares `typescript >=4.8.4 <6.1.0` [S3]. Revisit when it supports 7.    |

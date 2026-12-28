@@ -129,6 +129,6 @@ small fixes.
 
 - No secrets in the repo, logs or frontend bundle; only `VITE_*` reaches the browser, so no secret gets that prefix.
 - Never read or print `.env.local` or other `.env.*` files except `.env.example` and `.env.e2e`.
-- Login and roles exist (`specs/foundation.md` §9). Keep registration closed to the public until e-mail
-  sending is rate limited.
+- Login and roles exist (`specs/foundation.md` §9). Keep registration closed to the public: code e-mails are
+  limited per address only, and the rest of the §9 list is not built.
 - CI runs gitleaks; do not commit anything that resembles a key.

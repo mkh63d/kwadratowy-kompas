@@ -716,8 +716,8 @@ callbacks: { afterUserCreatedOrUpdated } })` (the spelling is the library's), ex
   `auth.addHttpRoutes(http)`.
 - `convex/accounts/auth.ts`: `passwordProvider` wraps the library's `Password` provider
   (id `password`, `verify` and `reset` through `EmailCode`) and filters what reaches it:
-  - Each flow gets **only its own fields**; anything else is dropped. The library would otherwise store
-    a `phone`, or accept a `code` in the `reset` flow and sign in without changing the password.
+  - Each flow gets **only its own fields**; anything else is dropped, so the library never acts on a
+    field that was not checked here.
   - The e-mail is trimmed, lower-cased and validated, in every flow and in `grantRole`.
   - `reset-verification` requires `code` and `newPassword`.
   - `email-verification` **with a `code` also requires the account's password**. Without it the owner
@@ -728,6 +728,21 @@ callbacks: { afterUserCreatedOrUpdated } })` (the spelling is the library's), ex
   - A malformed call → `invalid`.
 - `EmailCode`: 8-digit codes from `crypto.getRandomValues`, valid 15 min, single use, sent with
   `sendEmail`. The failed-attempt limit is a token bucket: 10 at once, then one per 6 min.
+- **Limit on code e-mails** (`internal.accounts.mutations.reserveCodeEmail`, component
+  `@convex-dev/rate-limiter` installed in `convex/convex.config.ts`): one token bucket per normalised
+  address, 3 at once, then one per hour. It is shared by every flow that ends in an e-mail: `reset`,
+  `email-verification` without a `code` for an unconfirmed account, and `signUp` or `signIn` of a new
+  or unconfirmed account, after the password check.
+  - It is checked **before** the library makes the new code, so a refused request (`rate_limited`)
+    sends nothing and the last code keeps working.
+  - An address without an account and a sign-up refused by `registration` count nothing. A confirmed
+    account signs in without using it, and a resend for it is refused without counting. A send that
+    fails still counts.
+  - Accepted: a stranger can use up the limit of someone else's address. The codes go to the owner's
+    inbox and only the newest one is valid, for 15 min, but while the stranger keeps asking the owner
+    may be unable to request one at a chosen time.
+  - The limiter keeps the plain address in a component table, so deleting an account must also call
+    `rateLimiter.reset` for it.
 - `afterUserCreatedOrUpdated`: for a new user it checks `registration` and creates the profile
   (`role: user`). It runs in the transaction that inserts the user, so a refused sign-up leaves no row.
 - Role changes: `changeRole(ctx, { userId, to, by? })` in `convex/lib/roles.ts` writes `profiles` +
@@ -748,16 +763,15 @@ callbacks: { afterUserCreatedOrUpdated } })` (the spelling is the library's), ex
 - Banner and source link (R6): the banner appears when `ping` has not answered within 10 s; "Kod
   źródłowy" points to the repository, or to `/tree/<VITE_COMMIT_SHA>` when that looks like a commit.
 
-**Before the first production deploy** (not built yet): a limit on password-reset e-mails. Closed
-registration does not stop them: today 50 anonymous reset requests send 50 e-mails to the victim,
-each replacing the previous code.
-
-**Before registration opens to the public** (none of this is built yet): a limit on every sent
-e-mail, protection against locking an owner out with wrong codes, no account enumeration through
-error messages, error names the UI can rely on, and a stop to anonymous writes to `authRateLimits`:
-`auth:signIn` without a `provider`, with any `email` and a `code`, skips `passwordProvider` and
-stores a row even while registration is off, so the table grows without bound and a real address's
-code attempts can be used up. On production set `EMAIL_PROVIDER=resend` before auth is first deployed, and never set
+**Before registration opens to the public** (none of this is built yet): an app-wide cap on code
+e-mails (the limit above is per address only, so many addresses still mean many e-mails; plus-sign
+addresses such as `jan+1@` have separate limits but one inbox, and the cap must cover them),
+protection against locking an owner out with wrong codes, no account enumeration through error
+messages (`rate_limited` included: it answers only for an address that would get a code), error
+names the UI can rely on, and a stop to anonymous writes to `authRateLimits`: `auth:signIn` without
+a `provider`, with any `email` and a `code`, skips `passwordProvider` and stores a row even while
+registration is off, so the table grows without bound and a real address's code attempts can be used
+up. On production set `EMAIL_PROVIDER=resend` before auth is first deployed, and never set
 `AUTH_LOG_LEVEL=DEBUG` or `AUTH_LOG_SECRETS=true`.
 
 ---
@@ -1119,6 +1133,7 @@ Shared names that feature work relies on (D31).
 | `internal.switches.backlog.processBatch({ key, mode, cursor? })` (`mode`: `BacklogMode \| "pause"`)               | internalMutation | real            |
 | `api.accounts.mutations.setRole({ userId, role })`                                                                | adminMutation    | real            |
 | `internal.accounts.cli.grantRole({ email, role })`                                                                | internalMutation | real            |
+| `internal.accounts.mutations.reserveCodeEmail({ email, newAccount })`                                             | internalMutation | real            |
 | `internal.sources.seed.run({})`                                                                                   | internalMutation | real            |
 | `internal.sources.cli.rotateIngestToken({ sourceKey })` → `{ token }`                                             | internalAction   | real            |
 | `internal.sources.cli.setIngestTokenHash({ sourceKey, tokenHash })` (called by `rotateIngestToken` only)          | internalMutation | real            |
