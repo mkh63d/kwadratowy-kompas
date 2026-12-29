@@ -1380,6 +1380,30 @@ describe("setFeatured", () => {
     expect(await addedRows(s.t, before)).toStrictEqual([]);
   });
 
+  it.each([Infinity, 1e300, 8.64e15 + 1])(
+    "answers invalid for %s, which is not a date, and writes nothing",
+    async (until) => {
+      const s = await setup();
+      const entry = await entryIn(s, "published");
+      const before = await fullLog(s.t);
+
+      expect(await appErrorCode(feature(s.moderator, entry._id, until))).toBe(
+        "invalid",
+      );
+      expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+      expect(await addedRows(s.t, before)).toStrictEqual([]);
+    },
+  );
+
+  it("accepts the last moment that is a date", async () => {
+    const s = await setup();
+    const { _id } = await entryIn(s, "published");
+
+    await feature(s.moderator, _id, 8.64e15);
+
+    expect(await getEntry(s.t, _id)).toMatchObject({ featuredUntil: 8.64e15 });
+  });
+
   it.each(["pending", "rejected", "archived", "withdrawn"] as const)(
     "answers conflict for a %s entry, to feature and to unfeature",
     async (status) => {

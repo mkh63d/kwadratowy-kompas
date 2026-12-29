@@ -210,6 +210,10 @@ export const setFeatured = moderatorMutation({
   handler: async (ctx, { entryId, until }) => {
     const { _id } = await requireEntry(ctx, entryId);
     await lifecycle.setFeatured(ctx, _id, until, { by: ctx.viewer.userId });
+    // After the helper, so that a wrong status is `conflict` also for such a time. `Infinity` and
+    // numbers past the date range pass the helper, and no screen could show them.
+    if (until !== null && Number.isNaN(new Date(until).getTime()))
+      appError("invalid", "featuredUntil must be a date");
     return null;
   },
 });
