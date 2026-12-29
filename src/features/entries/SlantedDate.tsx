@@ -4,9 +4,10 @@ import { FullDate } from "./EntryParts";
 
 // The slanted shape is a pseudo element reaching past the right edge, which the
 // list clips. It turns about its middle, so that in a tall row the edge stays
-// clear of the date. On `narrow` the date is a plain line under the text.
+// clear of the date. The box is painted behind the row's text, which a tall row lets
+// the slant reach. On `narrow` the date is a plain line under the text.
 const BOX = [
-  "text-muted absolute inset-y-0 right-0 isolate flex w-[6.625rem] flex-col justify-center pl-[2.125rem] text-[0.9375rem] leading-[1.1]",
+  "text-muted absolute inset-y-0 right-0 -z-10 flex w-[6.625rem] flex-col justify-center pl-[2.125rem] text-[0.9375rem] leading-[1.1]",
   "before:bg-raised before:absolute before:inset-y-0 before:-right-40 before:left-[1.0625rem] before:-z-10 before:origin-left before:-skew-x-(--slant)",
   "md:w-[9.5rem] md:pl-10 md:text-base md:before:left-5",
   "narrow:static narrow:mt-3 narrow:w-auto narrow:pl-0 narrow:before:hidden",
@@ -18,7 +19,7 @@ function Picture({ caption, parts }: DateBadge) {
   const large = parts.length === 1 && parts.every(({ day }) => day.length <= 2);
   const size = large ? "text-[1.875rem] md:text-[2.125rem]" : "text-[1.375rem]";
   return (
-    <span aria-hidden="true" className="block">
+    <span aria-hidden="true" className="block select-none">
       <span className="block">{caption}</span>
       {parts.map(({ day, month }, index) => (
         <span key={index} className="text-fg block font-bold">
@@ -46,8 +47,8 @@ export function SlantedDate({
       {badge ? (
         <>
           <Picture {...badge} />
-          {/* Not selectable, or copying a row would give the date twice. */}
-          <span className="sr-only select-none">
+          {/* A copied row takes this one: the drawn date is not selectable. */}
+          <span className="sr-only">
             <FullDate entry={entry} />
           </span>
         </>

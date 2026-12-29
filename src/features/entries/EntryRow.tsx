@@ -14,7 +14,7 @@ export function EntryRow({ entry, now }: { entry: PublicEntry; now: number }) {
     amountOf(entry),
   ].filter(Boolean);
   return (
-    <li className="hover:bg-card-hover narrow:px-card narrow:py-4 md:pl-card relative min-h-24 overflow-hidden py-4 pr-[7.625rem] pl-4 wrap-break-word md:pr-44">
+    <li className="hover:bg-card-hover narrow:px-card narrow:py-4 md:pl-card relative isolate min-h-24 overflow-hidden py-4 pr-[7.625rem] pl-4 wrap-break-word md:pr-44">
       <h3 className="text-lg leading-[1.15] font-extrabold md:text-xl">
         {/* The whole row is the target of the title link. */}
         <Link

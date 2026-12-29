@@ -45,13 +45,66 @@ describe("EntryRow", () => {
     ).toHaveTextContent("Sponsorowane");
   });
 
+  it("is all one link target, with the date behind the text", () => {
+    const row = show({ deadline: Date.UTC(2027, 0, 18, 11) });
+    expect(row).toHaveClass("relative", "isolate");
+    expect(within(row).getByRole("link")).toHaveClass(
+      "after:absolute",
+      "after:inset-0",
+      "after:z-10",
+    );
+    // Above the text, the slant of a tall row would hide letters.
+    expect(row.lastElementChild).toHaveClass("absolute", "-z-10");
+  });
+
+  it("unslants the date on a narrow screen and in forced colours", () => {
+    const row = show({ deadline: Date.UTC(2027, 0, 18, 11) });
+    expect(row.lastElementChild).toHaveClass(
+      "narrow:static",
+      "narrow:before:hidden",
+      "forced-colors:before:hidden",
+    );
+  });
+
+  it.each([
+    ["one short day", Date.UTC(2027, 0, 18, 11), undefined, "text-[1.875rem]"],
+    [
+      "a range in one month",
+      Date.UTC(2027, 0, 23, 11),
+      Date.UTC(2027, 0, 25, 11),
+      "text-[1.375rem]",
+    ],
+    [
+      "a range across months",
+      Date.UTC(2027, 0, 28, 11),
+      Date.UTC(2027, 1, 3, 11),
+      "text-[1.375rem]",
+    ],
+  ])("sizes the day of %s to fit", (_, startsAt, endsAt, size) => {
+    const row = show({ type: "event", startsAt, endsAt });
+    const day = row.querySelector('[aria-hidden="true"] span span');
+    expect(day).toHaveClass(size);
+  });
+
+  it("has no list of labels without any", () => {
+    const row = show({});
+    expect(
+      within(row).queryByRole("list", { name: "Oznaczenia" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("says the date once, in full, and hides the drawn one", () => {
     const row = show({ deadline: Date.UTC(2027, 0, 18, 11) });
     expect(picture(row)).toBe("Do18 sty");
     const spoken = within(row).getByText("Do 18 stycznia 2027, 12:00");
     expect(spoken.tagName).toBe("TIME");
     expect(spoken).toHaveAttribute("datetime", "2027-01-18T11:00:00.000Z");
-    expect(spoken.parentElement).toHaveClass("sr-only", "select-none");
+    expect(spoken.parentElement).toHaveClass("sr-only");
+    // A copied row gets the full date, once.
+    expect(spoken.parentElement).not.toHaveClass("select-none");
+    expect(row.querySelector('[aria-hidden="true"]')).toHaveClass(
+      "select-none",
+    );
     expect(row.querySelectorAll("time")).toHaveLength(1);
   });
 
