@@ -147,6 +147,11 @@ test("the page is dark, and paper keeps ink text and focus", async ({
   await expect(root).toHaveCSS("color-scheme", "dark");
   await expect(root).toHaveCSS("background-color", INK);
   await expect(root).toHaveCSS("color", "rgb(255, 255, 255)");
+  // A background on `body` would cover the dark one.
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
 
   await page.locator("main").evaluate((main) => {
     main.insertAdjacentHTML(
