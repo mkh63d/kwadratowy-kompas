@@ -234,3 +234,22 @@ export function labelsOf(entry: PublicEntry, now: number): string[] {
     entry.sponsored && "Sponsorowane",
   ].filter((label): label is string => Boolean(label));
 }
+
+export type Fact = EntryDate & { label: string };
+
+/** The labelled rows of the entry page. */
+export function factsOf(entry: PublicEntry): Fact[] {
+  const amount = amountOf(entry)?.trim();
+  const place = placeOf(entry);
+  const news = entry.type === "news";
+  const dates = datesOf(entry);
+  return [
+    ...(amount ? [{ label: "Kwota", text: amount }] : []),
+    ...(place ? [{ label: "Miejsce", text: place }] : []),
+    // News has no closing date to miss, and its publication day is the big text.
+    ...(!news && !mainDate(entry).dateTime
+      ? [{ label: "Termin", text: mainDate(entry).text }]
+      : []),
+    ...(news ? dates.filter((row) => row.label !== "Opublikowano") : dates),
+  ];
+}

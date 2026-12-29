@@ -60,7 +60,8 @@ const live = (change: () => void) => {
 const status = () =>
   screen
     .getByRole("heading", { level: 1 })
-    .parentElement!.querySelector('[role="status"]');
+    .closest("section")!
+    .querySelector('[role="status"]');
 const h1 = () => screen.getByRole("heading", { level: 1 });
 const UNAVAILABLE = "Ten wpis jest niedostępny.";
 const ORGANIZER_LINK = /Przejdź do strony organizatora/;
@@ -113,15 +114,15 @@ describe("entry page", () => {
       "Hackathon",
       "Short text",
       "Example organiser",
-      "Example prize",
+      "1 mar",
       "Wyróżnione",
       "Sponsorowane",
-      "1 marca 2027, 10:00–16:00",
       "Example promo",
     ]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
     expect(terms()).toEqual([
+      "Kwota: Example prize",
       "Miejsce: Example hall",
       "Początek: 1 marca 2027, 10:00",
       "Koniec: 1 marca 2027, 16:00",
@@ -181,13 +182,13 @@ describe("entry page", () => {
     serve({ type: "news" });
     open();
     expect(screen.queryByText("Bez terminu")).not.toBeInTheDocument();
-    expect(terms()).toEqual([expect.stringMatching(/^Opublikowano: /)]);
+    expect(terms()).toEqual([]);
   });
 
   it("says that an undated call has no closing date", () => {
-    serve({ type: "konkurs" });
+    serve({ type: "konkurs", amountText: "Example prize" });
     open();
-    expect(screen.getByText("Bez terminu")).toBeInTheDocument();
+    expect(terms()).toContain("Termin: Bez terminu");
   });
 
   it("puts each promo line right below its own source", () => {
@@ -199,7 +200,9 @@ describe("entry page", () => {
       ],
     });
     open();
-    const lines = [...document.querySelectorAll("article > div:last-child p")];
+    const lines = [
+      ...document.querySelectorAll("article section > div:last-child p"),
+    ];
     expect(lines.map((line) => line.textContent)).toEqual([
       "Źródło: First",
       "Promo one",
@@ -407,6 +410,144 @@ describe("entry page", () => {
     await act(() => router.navigate("/w/other"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(h1()).toHaveTextContent("Next one");
+  });
+
+  it.each([
+    ["loading", () => (server.loading = true)],
+    ["an entry", () => serve({})],
+    ["an unknown entry", () => {}],
+    ["a failed query", () => (server.failing = true)],
+  ])("links back to the list above the cards with %s", (_, arrange) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    arrange();
+    open();
+    const back = screen.getByRole("link", { name: "Okazje" });
+    expect(back).toHaveAttribute("href", "/");
+    expect(
+      back.compareDocumentPosition(h1()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("links back to the list when offline", () => {
+    open("/w/example", { offline: true });
+    expect(screen.getByRole("link", { name: "Okazje" })).toHaveAttribute(
+      "href",
+      "/",
+    );
+  });
+
+  it("keeps one heading element through every state", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.loading = true;
+    const router = open();
+    const heading = h1();
+    const still = () => expect(h1()).toBe(heading);
+
+    live(() => {
+      server.loading = false;
+      serve({ url: "https://example.org/" });
+    });
+    expect(heading).toHaveTextContent("Example title");
+    still();
+    live(() => {
+      server.failing = true;
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    still();
+    server.failing = false;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Wczytaj ponownie" }),
+    );
+    expect(heading).toHaveTextContent("Example title");
+    still();
+    live(() => {
+      server.entries = new Map();
+    });
+    expect(heading).toHaveTextContent("Wpis niedostępny");
+    still();
+    server.entries.set("other", entry({ slug: "other", title: "Next one" }));
+    await act(() => router.navigate("/w/other"));
+    expect(heading).toHaveTextContent("Next one");
+    still();
+  });
+
+  it("shows still shapes only while loading", () => {
+    server.loading = true;
+    open();
+    const shapes = () => document.querySelector("article ~ [aria-hidden]");
+    expect(shapes()).not.toBeNull();
+    live(() => {
+      server.loading = false;
+      serve({});
+    });
+    expect(shapes()).toBeNull();
+  });
+
+  it.each([
+    [false, "bg-accent"],
+    [true, "bg-raised"],
+  ])(
+    "gives the organizer link the look of a button (archived: %s)",
+    (archived, look) => {
+      serve({ url: "https://example.org/", archived });
+      open();
+      expect(screen.getByRole("link", { name: ORGANIZER_LINK })).toHaveClass(
+        look,
+        "min-h-12",
+      );
+    },
+  );
+
+  it.each([
+    [{ type: "konkurs", amountText: "do 5000 zł" }, "do 5000 zł"],
+    [{ type: "event", amountText: "Free" }, "Bez terminu"],
+    [{ type: "news", amountText: "Free", publishedAt: 0 }, "1 sty 1970"],
+  ] as const)("puts the right text big for %o", (fields, big) => {
+    serve(fields);
+    open();
+    expect(document.querySelector("article header")).toHaveTextContent(big);
+    expect(terms()).toContain(`Kwota: ${fields.amountText}`);
+  });
+
+  it("names the publication day of news once", () => {
+    serve({ type: "news", publishedAt: 0, amountText: "Free" });
+    open();
+    expect(screen.getAllByText(/1970/)).toHaveLength(1);
+    expect(terms()).toEqual(["Kwota: Free"]);
+  });
+
+  it("has no facts card when there is nothing to put in it", () => {
+    serve({ type: "news" });
+    open();
+    expect(document.querySelector("dl")).toBeNull();
+    expect(document.querySelector("article")?.className).not.toContain(
+      "grid-cols",
+    );
+  });
+
+  it("heads the body text, and has no heading without one", () => {
+    serve({ body: "Text" });
+    open();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Szczegóły" }),
+    ).toBeInTheDocument();
+    live(() => serve({ attributions: [{ name: "Example source" }] }));
+    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+    expect(screen.getByText("Źródło: Example source")).toBeInTheDocument();
+  });
+
+  it("orders the header, the facts and the body", () => {
+    serve({ body: "Body text", location: "Hall", summary: "Short text" });
+    open();
+    const parts = ["Short text", "Hall", "Body text"].map((text) =>
+      screen.getByText(text),
+    );
+    for (const [index, part] of parts.slice(1).entries()) {
+      expect(
+        parts[index]!.compareDocumentPosition(part) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
   });
 
   it("says it needs the server when offline, without a Convex hook", () => {
