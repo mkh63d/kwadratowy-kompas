@@ -171,8 +171,9 @@ describe("home page", () => {
     open("/", { offline: true });
     expect(h1()).toBeInTheDocument();
     expect(
-      screen.getByText("Ta strona potrzebuje połączenia z serwerem."),
-    ).toBeInTheDocument();
+      screen.getByText("Ta strona potrzebuje połączenia z serwerem.")
+        .parentElement,
+    ).toHaveClass("bg-card");
     expect(server.hook).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("navigation", { name: "Typ okazji" }),
@@ -545,6 +546,7 @@ describe("home page", () => {
       "Coś poszło nie tak. Spróbuj ponownie.",
     );
     expect(screen.queryByText("internal detail")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert").firstElementChild).toHaveClass("bg-card");
     expect(screen.getByRole("link", { name: "Start" })).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Kod źródłowy" }),

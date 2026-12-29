@@ -334,6 +334,12 @@ describe("headlineOf", () => {
     },
   );
 
+  it("keeps the amount of news below the date", () => {
+    expect(
+      headlineOf(entry({ type: "news", amountText: "do 500 zł" }), now).other,
+    ).toEqual({ text: "do 500 zł" });
+  });
+
   it("takes the publication day of news", () => {
     const publishedAt = at("2026-12-28", "10:00");
     expect(headlineOf(entry({ type: "news", publishedAt }), now).big).toEqual({

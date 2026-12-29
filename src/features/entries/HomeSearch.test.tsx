@@ -172,6 +172,20 @@ describe("search on the home page", () => {
     expect(status()).toHaveTextContent("Znalezione wyniki: 1.");
   });
 
+  it("draws still rows while searching, then the empty text on a card", async () => {
+    await open();
+    await type("żółć");
+    const still = () =>
+      document.querySelector('main [aria-hidden="true"] > div');
+    expect(still()).not.toBeNull();
+    server.answers.set("żółć", []);
+    act(() => server.refresh());
+    expect(still()).toBeNull();
+    expect(screen.getByText(/Nic nie znaleźliśmy/).parentElement).toHaveClass(
+      "bg-card",
+    );
+  });
+
   it("says so when nothing matches, only once the answer is there", async () => {
     await open();
     await type("żółć");
