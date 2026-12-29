@@ -52,19 +52,20 @@ export function useNewEntry(item: RawItemDetails | undefined) {
   const [done, setDone] = useState<Done | null>(null);
   const { busy, submit } = useSubmit();
 
-  function change(patch: Partial<FormValues>) {
-    setValues((previous) => updateValues(previous, patch));
+  function change(patch: Partial<FormValues>, incomplete: FieldErrors) {
+    setValues((previous) => updateValues(previous, patch, incomplete));
   }
 
   function save(publish: boolean, incomplete: FieldErrors) {
     if (busy) return;
-    const ready = applyDateOnlyRule(values);
+    const ready = applyDateOnlyRule(values, incomplete);
     setValues(ready);
-    const checked = toEntryFields(ready, { sponsoring, noCrosspostLocked });
-    if (!checked.ok || Object.keys(incomplete).length > 0) {
-      const errors = checked.ok ? {} : checked.errors;
-      return setProblem({ errors: { ...errors, ...incomplete } });
-    }
+    const checked = toEntryFields(ready, {
+      sponsoring,
+      noCrosspostLocked,
+      incomplete,
+    });
+    if (!checked.ok) return setProblem({ errors: checked.errors });
     const { fields } = checked;
     const ended = () => publish && hasEnded(fields, Date.now());
     const endedProblem = { errors: { [endingField(ready)]: ENDED_MESSAGE } };

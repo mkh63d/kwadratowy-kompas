@@ -107,6 +107,16 @@ async function fill(user = userEvent.setup()) {
 }
 
 const appError = (code: string) => new ConvexError({ code, message: "hidden" });
+const statusOf = (text: string | RegExp) =>
+  screen.getByText(text).closest('[role="status"]');
+const sentFields = () =>
+  (mocks.create.mock.lastCall as [{ fields: EntryFields }])[0].fields;
+const change = (label: string, value: string) =>
+  fireEvent.change(field(label), { target: { value } });
+const halfType = (label: string) =>
+  Object.defineProperty(field(label), "validity", {
+    value: { badInput: true },
+  });
 
 beforeEach(() => {
   vi.stubEnv("VITE_CONVEX_URL", "https://example.convex.cloud");
@@ -148,7 +158,7 @@ describe("/panel/wpisy/nowy", () => {
     ).toHaveAttribute("href", "/w/nabor");
     expect(screen.getByText(/Opublikowano\./)).toBeInTheDocument();
     expect(screen.queryByLabelText("Tytuł")).not.toBeInTheDocument();
-    expect(document.activeElement).toHaveTextContent("Opublikowano.");
+    expect(statusOf(/Opublikowano\./)).toHaveFocus();
     expect(
       screen.queryByRole("button", { name: "Odrzuć pozycję" }),
     ).not.toBeInTheDocument();
@@ -192,9 +202,7 @@ describe("/panel/wpisy/nowy", () => {
   it("does not save a half-typed date as no date", async () => {
     open();
     const user = await fill();
-    Object.defineProperty(field("Termin zapisów lub zgłoszeń"), "validity", {
-      value: { badInput: true },
-    });
+    halfType("Termin zapisów lub zgłoszeń");
     await user.click(button("Opublikuj"));
     expect(field("Termin zapisów lub zgłoszeń")).toHaveFocus();
     expect(screen.getByText("Uzupełnij datę do końca.")).toBeInTheDocument();
@@ -251,7 +259,7 @@ describe("/panel/wpisy/nowy", () => {
     expect(screen.queryByText("hidden")).not.toBeInTheDocument();
     expect(field("Tytuł")).toHaveValue("Nabór");
     expect(field("Tytuł")).toBeEnabled();
-    expect(document.activeElement).toHaveTextContent(message);
+    expect(statusOf(message)).toHaveFocus();
   });
 
   it("creates one entry on a double click and locks the form meanwhile", async () => {
@@ -279,6 +287,142 @@ describe("/panel/wpisy/nowy", () => {
     expect(
       screen.getByText(/nie dodawaj tego wpisu drugi raz/),
     ).toBeInTheDocument();
+  });
+
+  it("sends each checkbox as its own field", async () => {
+    mocks.sponsoring = true;
+    open();
+    const user = await fill();
+    await user.click(field("Online"));
+    await user.click(field("Pomysł"));
+    await user.click(field("MVP"));
+    await user.click(field("Skalowanie"));
+    await user.click(field("MVP"));
+    await user.click(field("Nie przekazuj dalej na inne serwery Discord"));
+    await user.click(button("Opublikuj"));
+    expect(sentFields()).toMatchObject({
+      isOnline: true,
+      stages: ["idea", "scale"],
+      noCrosspost: true,
+    });
+    expect(sentFields().sponsored).toBeUndefined();
+  });
+
+  it("shows the error of the type, the summary and the amount", async () => {
+    open();
+    await title();
+    change("Maksymalna kwota w złotych", "dużo");
+    await userEvent.setup().click(button("Opublikuj"));
+    expect(field("Rodzaj")).toHaveAccessibleDescription(
+      "Wybierz rodzaj wpisu.",
+    );
+    expect(field("Streszczenie")).toHaveAccessibleDescription(
+      "Podaj streszczenie.",
+    );
+    expect(field("Maksymalna kwota w złotych")).toHaveAccessibleDescription(
+      /pełnych złotych/,
+    );
+  });
+
+  it.each([
+    ["Data rozpoczęcia", "Godzina rozpoczęcia"],
+    ["Data zakończenia", "Godzina zakończenia"],
+    ["Termin zapisów lub zgłoszeń", "Godzina terminu"],
+  ])("shows on its time field that %s has no such hour", async (date, time) => {
+    open();
+    const user = await fill();
+    change(date, "2027-03-28");
+    change(time, "02:30");
+    await user.click(button("Opublikuj"));
+    expect(field(time)).toHaveAccessibleDescription(/nie istnieje/);
+    expect(field(time)).toHaveFocus();
+  });
+
+  it("fills the emptied end again on save and shows it", async () => {
+    open();
+    await title();
+    const user = userEvent.setup();
+    await user.selectOptions(field("Rodzaj"), "Wydarzenie");
+    change("Data rozpoczęcia", "2027-05-10");
+    change("Data zakończenia", "");
+    await user.click(button("Opublikuj"));
+    expect(field("Data zakończenia")).toHaveValue("2027-05-10");
+    await user.type(field("Tytuł"), "Spotkanie");
+    await user.type(field("Streszczenie"), "Krótko");
+    change("Data zakończenia", "");
+    await user.click(button("Opublikuj"));
+    expect(sentFields().endsAt).toBeDefined();
+  });
+
+  it.each(["Data zakończenia", "Godzina zakończenia"])(
+    "does not fill in the end over a half-typed %s",
+    async (label) => {
+      open();
+      const user = await fill();
+      await user.selectOptions(field("Rodzaj"), "Wydarzenie");
+      halfType(label);
+      change("Data rozpoczęcia", "2027-05-10");
+      expect(field("Data zakończenia")).toHaveValue("");
+      await user.click(button("Opublikuj"));
+      expect(field("Data zakończenia")).toHaveValue("");
+      expect(field(label)).toHaveFocus();
+      expect(mocks.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("prefers the half-typed message over the one for an empty date", async () => {
+    open();
+    const user = await fill();
+    change("Godzina rozpoczęcia", "10:00");
+    halfType("Data rozpoczęcia");
+    await user.click(button("Opublikuj"));
+    expect(field("Data rozpoczęcia")).toHaveAccessibleDescription(
+      "Uzupełnij datę do końca.",
+    );
+  });
+
+  it("explains an entry that ended while the request was on its way", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2027, 4, 1));
+    mocks.create.mockImplementation(() => {
+      now.mockReturnValue(Date.UTC(2027, 5, 1));
+      return Promise.reject(appError("invalid"));
+    });
+    open();
+    const user = await fill();
+    change("Termin zapisów lub zgłoszeń", "2027-05-10");
+    await user.click(button("Opublikuj"));
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(field("Termin zapisów lub zgłoszeń")).toHaveFocus();
+    expect(screen.getByText(ENDED)).toBeInTheDocument();
+    now.mockRestore();
+  });
+
+  it("does not warn about the connection while nothing is being saved", async () => {
+    mocks.connected = false;
+    open();
+    await title();
+    expect(screen.queryByText(/Brak połączenia/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a ticked sponsored box and stops saving once sponsoring is off", async () => {
+    mocks.sponsoring = true;
+    const view = open();
+    const user = await fill();
+    await user.click(field("Sponsorowane"));
+    mocks.sponsoring = false;
+    await view.refresh();
+    await user.click(button("Zapisz jako szkic"));
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(field("Sponsorowane")).toBeChecked();
+    expect(field("Sponsorowane")).toHaveFocus();
+    expect(field("Sponsorowane")).toHaveAccessibleDescription(
+      /jest teraz wyłączone/,
+    );
+    await user.click(field("Sponsorowane"));
+    expect(screen.queryByLabelText("Sponsorowane")).not.toBeInTheDocument();
+    await user.click(button("Zapisz jako szkic"));
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(sentFields().sponsored).toBeUndefined();
   });
 
   it("offers the sponsored checkbox only while sponsoring is on", async () => {
@@ -348,8 +492,7 @@ describe("/panel/wpisy/nowy?surowa=", () => {
     expect(box).toBeChecked();
     expect(box).toBeDisabled();
     await user.click(button("Opublikuj"));
-    const [sent] = mocks.create.mock.lastCall as [{ fields: EntryFields }];
-    expect(sent.fields.noCrosspost).toBeUndefined();
+    expect(sentFields().noCrosspost).toBeUndefined();
   });
 
   it("keeps the typed text when someone else uses the item", async () => {
@@ -365,6 +508,40 @@ describe("/panel/wpisy/nowy?surowa=", () => {
     await user.click(button("Opublikuj"));
     expect(screen.getByText(CONFLICT)).toBeInTheDocument();
     expect(field("Tytuł")).toHaveValue("Nabór");
+  });
+
+  it("does not call one's own save someone else's", async () => {
+    mocks.item = rawItem();
+    mocks.create.mockReturnValue(new Promise(() => {}));
+    const { refresh } = openRaw();
+    const user = await fill();
+    await user.click(button("Opublikuj"));
+    mocks.item = rawItem({ state: "processed" });
+    await refresh();
+    expect(screen.queryByText(/już obsłużona/)).not.toBeInTheDocument();
+  });
+
+  it("offers the form when a closed item is reopened", async () => {
+    mocks.item = rawItem({ state: "discarded" });
+    const { refresh } = openRaw();
+    expect(await screen.findByText(/jest odrzucona/)).toBeInTheDocument();
+    mocks.item = rawItem();
+    await refresh();
+    expect(await title()).toBeInTheDocument();
+    expect(screen.queryByText(/już obsłużona/)).not.toBeInTheDocument();
+  });
+
+  it("starts an empty form for another item", async () => {
+    mocks.item = rawItem();
+    const { router } = openRaw();
+    await fill();
+    mocks.item = rawItem({
+      _id: "raw2" as RawItemDetails["_id"],
+      url: undefined,
+    });
+    await act(() => router.navigate("/panel/wpisy/nowy?surowa=raw2"));
+    expect(field("Tytuł")).toHaveValue("");
+    expect(field("Link do strony organizatora")).toHaveValue("");
   });
 
   it("dismisses the item once", async () => {

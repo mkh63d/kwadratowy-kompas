@@ -76,7 +76,13 @@ export function isAllowedUrl(url: string | undefined): url is string {
   return url !== undefined && EntryFields.shape.url.safeParse(url).success;
 }
 
-export function applyDateOnlyRule(values: FormValues): FormValues {
+/** `incomplete` holds the date inputs that are half-typed; their value reads as empty. */
+export function applyDateOnlyRule(
+  values: FormValues,
+  incomplete: FieldErrors = {},
+): FormValues {
+  // Filling in the end would replace what is being typed there.
+  if (incomplete.endDate || incomplete.endTime) return values;
   const own: FormValues = values.endImplied
     ? { ...values, endDate: "", endTime: "", endImplied: false }
     : values;
@@ -99,6 +105,7 @@ export function applyDateOnlyRule(values: FormValues): FormValues {
 export function updateValues(
   previous: FormValues,
   patch: Partial<FormValues>,
+  incomplete: FieldErrors = {},
 ): FormValues {
   const next = { ...previous, ...patch };
   if ("endDate" in patch || "endTime" in patch) {
@@ -106,7 +113,7 @@ export function updateValues(
   }
   const movesStart =
     "type" in patch || "startDate" in patch || "startTime" in patch;
-  return movesStart ? applyDateOnlyRule(next) : next;
+  return movesStart ? applyDateOnlyRule(next, incomplete) : next;
 }
 
 export function changedFields(
@@ -122,15 +129,26 @@ export function changedFields(
 export function showsMissingStartHint({
   type,
   startDate,
+  endDate,
+  endTime,
   deadlineDate,
 }: FormValues) {
-  return type !== "" && isEventType(type) && !startDate && !!deadlineDate;
+  if (type === "" || !isEventType(type)) return false;
+  return !startDate && !endDate && !endTime && !!deadlineDate;
 }
 
 /** The date that decides when the entry ends, for a message about it. */
-export function endingField(values: FormValues): FieldName {
-  if (values.endDate) return "endDate";
-  return values.startDate ? "startDate" : "deadlineDate";
+export function endingField({
+  type,
+  startDate,
+  endDate,
+  deadlineDate,
+}: FormValues): FieldName {
+  if (type !== "" && !isEventType(type)) {
+    return deadlineDate ? "deadlineDate" : "endDate";
+  }
+  if (endDate) return "endDate";
+  return startDate ? "startDate" : "deadlineDate";
 }
 
 function readDate(
@@ -187,7 +205,7 @@ function messageFor(
     ];
   }
   if (field === "type") return ["type", "Wybierz rodzaj wpisu."];
-  if (field === "url") {
+  if (field === "url" && code !== "too_big") {
     return [
       "url",
       "Podaj adres zaczynający się od https://, bez spacji i bez hasła.",
@@ -216,16 +234,28 @@ function messageFor(
 
 const optional = (value: string) => (value === "" ? undefined : value);
 
-export type FormOptions = { sponsoring: boolean; noCrosspostLocked: boolean };
+export type FormOptions = {
+  sponsoring: boolean;
+  noCrosspostLocked: boolean;
+  incomplete?: FieldErrors;
+};
 
 export function toEntryFields(
   values: FormValues,
-  { sponsoring, noCrosspostLocked }: FormOptions,
+  { sponsoring, noCrosspostLocked, incomplete = {} }: FormOptions,
 ): { ok: true; fields: EntryFields } | { ok: false; errors: FieldErrors } {
   const errors: FieldErrors = {};
   const startsAt = readDate(values, "start", "start", errors);
   const endsAt = readDate(values, "end", "end", errors);
   const deadline = readDate(values, "deadline", "end", errors);
+  // A half-typed input says more than what its empty value leads to.
+  Object.assign(errors, incomplete);
+  const endIsBroken = !!(errors.endDate || errors.endTime);
+  // Dropping the tick instead would publish a paid entry without its label.
+  if (values.sponsored && !sponsoring) {
+    errors.sponsored =
+      "Oznaczanie treści sponsorowanych jest teraz wyłączone. Odznacz to pole albo wróć do wpisu później.";
+  }
   const tags = values.tags
     .split(",")
     .map((tag) => tag.trim())
@@ -254,12 +284,16 @@ export function toEntryFields(
     startsAt,
     endsAt,
     deadline,
-    sponsored: (sponsoring && values.sponsored) || undefined,
+    sponsored: values.sponsored || undefined,
     noCrosspost: (!noCrosspostLocked && values.noCrosspost) || undefined,
   });
 
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
+      // Sign-up cannot be checked against an end that could not be read.
+      const unchecked =
+        issue.code === "custom" && issue.path[0] === "deadline" && endIsBroken;
+      if (unchecked && endsAt === undefined) continue;
       const [field, message] = messageFor(issue, { startsAt, endsAt });
       errors[field] ??= message;
     }

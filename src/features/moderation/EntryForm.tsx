@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 import {
   costValidator,
   entryTypeValidator,
@@ -29,17 +29,28 @@ type TextName = {
 
 function Checkbox({
   label,
+  error,
   ...props
-}: ComponentProps<"input"> & { label: string }) {
+}: ComponentProps<"input"> & { label: string; error?: string }) {
+  const errorId = useId();
   return (
-    <label className="flex items-start gap-2 text-sm">
-      <input
-        type="checkbox"
-        className="mt-0.5 size-4 accent-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-        {...props}
-      />
-      {label}
-    </label>
+    <div className="space-y-2">
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 accent-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          {...props}
+        />
+        {label}
+      </label>
+      {error && (
+        <p id={errorId} className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -178,9 +189,10 @@ export function EntryForm({
         <Input inputMode="numeric" {...bind("amountMaxPln")} />
       </Field>
 
-      {sponsoring && (
+      {(sponsoring || values.sponsored) && (
         <Checkbox
           label="Sponsorowane"
+          error={errors.sponsored}
           name="sponsored"
           checked={values.sponsored}
           onChange={(event) => onChange({ sponsored: event.target.checked })}

@@ -215,12 +215,50 @@ describe("rules of the contract", () => {
     expect(
       fieldsOf(ticked, { sponsoring: true, noCrosspostLocked: false }),
     ).toMatchObject(ticked);
-    const locked = fieldsOf(ticked, {
-      sponsoring: false,
-      noCrosspostLocked: true,
-    });
-    expect(locked).not.toHaveProperty("sponsored", true);
+    const locked = fieldsOf(
+      { noCrosspost: true },
+      { sponsoring: false, noCrosspostLocked: true },
+    );
     expect(locked.noCrosspost).toBeUndefined();
+  });
+
+  it("stops a sponsored entry while sponsoring is off", () => {
+    expect(errorsOf({ sponsored: true }).sponsored).toBe(
+      "Oznaczanie treści sponsorowanych jest teraz wyłączone. Odznacz to pole albo wróć do wpisu później.",
+    );
+  });
+
+  it.each([
+    ["does not exist", { endDate: "2027-03-28", endTime: "02:30" }, {}],
+    ["has no date", { endTime: "20:00" }, {}],
+    ["is half-typed", {}, { endDate: "Uzupełnij datę do końca." }],
+  ])("does not call an end that %s a missing one", (_, patch, incomplete) => {
+    const result = toEntryFields(
+      values({
+        startDate: "2027-03-27",
+        startTime: "18:00",
+        deadlineDate: "2027-03-27",
+        ...patch,
+      }),
+      { ...OPEN, incomplete },
+    );
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.errors.deadlineDate).toBeFalsy();
+  });
+
+  it("names the length of an address that is too long", () => {
+    const url = `https://example.org/${"a".repeat(2000)}`;
+    expect(errorsOf({ url }).url).toBe("Najwyżej 2000 znaków.");
+  });
+
+  it("puts a half-typed input before what its empty value leads to", () => {
+    const result = toEntryFields(values({ startTime: "10:00" }), {
+      ...OPEN,
+      incomplete: { startDate: "Uzupełnij datę do końca." },
+    });
+    expect(!result.ok && result.errors.startDate).toBe(
+      "Uzupełnij datę do końca.",
+    );
   });
 });
 
@@ -247,9 +285,30 @@ describe("helpers", () => {
     );
   });
 
-  it("points at the date that decides the end", () => {
-    expect(endingField(values({ endDate: "2027-01-01" }))).toBe("endDate");
-    expect(endingField(values({ startDate: "2027-01-01" }))).toBe("startDate");
-    expect(endingField(filled)).toBe("deadlineDate");
+  it("hints at no missing start once an end is typed", () => {
+    const deadlineOnly = values({ deadlineDate: "2027-05-10" });
+    for (const end of [{ endDate: "2027-05-12" }, { endTime: "20:00" }]) {
+      expect(showsMissingStartHint({ ...deadlineOnly, ...end })).toBe(false);
+    }
   });
+
+  const all = {
+    startDate: "2026-10-01",
+    endDate: "2027-01-01",
+    deadlineDate: "2026-12-01",
+  };
+
+  it.each([
+    ["event", all, "endDate"],
+    ["event", { ...all, endDate: "" }, "startDate"],
+    ["event", { deadlineDate: "2026-12-01" }, "deadlineDate"],
+    ["dofinansowanie", all, "deadlineDate"],
+    ["konkurs", { ...all, deadlineDate: "" }, "endDate"],
+    ["ogloszenie", { ...all, endDate: "" }, "deadlineDate"],
+  ] as const)(
+    "points at the date that decides the end of a %s %#",
+    (type, dates, field) => {
+      expect(endingField(values({ type, ...dates }))).toBe(field);
+    },
+  );
 });

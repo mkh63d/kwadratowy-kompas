@@ -93,7 +93,9 @@ function Editor({ item }: { item?: RawItemDetails }) {
           <EntryForm
             values={entry.values}
             errors={problem.errors}
-            onChange={entry.change}
+            onChange={(patch) =>
+              entry.change(patch, incompleteDates(form.current!))
+            }
             sponsoring={entry.sponsoring}
             noCrosspostLocked={entry.noCrosspostLocked}
             disabled={busy}
@@ -145,16 +147,16 @@ function Editor({ item }: { item?: RawItemDetails }) {
 
 function FromRawItem({ rawItemId }: { rawItemId: string }) {
   const item = useQuery(api.moderation.queries.getRawItem, { rawItemId });
-  // Fixed by the first answer: someone else using the item must not remove the typed text.
-  const [openedOpen, setOpenedOpen] = useState<boolean>();
-  if (item && openedOpen === undefined) setOpenedOpen(isOpen(item.state));
+  // Stays true: someone else using the item must not remove the typed text.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (item && isOpen(item.state) && !wasOpen) setWasOpen(true);
 
   return (
     <>
       <div role="status">
         {item === undefined && <p>Wczytuję…</p>}
         {item === null && <p>Nie ma takiej pozycji.</p>}
-        {item && openedOpen === false && (
+        {item && !wasOpen && (
           <p>
             {item.state === "discarded"
               ? "Ta pozycja jest odrzucona."
@@ -163,7 +165,7 @@ function FromRawItem({ rawItemId }: { rawItemId: string }) {
         )}
       </div>
       {item && <RawItem item={item} />}
-      {item && openedOpen && <Editor item={item} />}
+      {item && wasOpen && <Editor item={item} />}
     </>
   );
 }
