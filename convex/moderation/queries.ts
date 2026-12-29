@@ -1,0 +1,303 @@
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+  type PaginationOptions,
+} from "convex/server";
+import { v } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
+import {
+  archiveReasonValidator,
+  costValidator,
+  discardReasonValidator,
+  entryStatusValidator,
+  entryTypeValidator,
+  moderationActionValidator,
+  rawItemStateValidator,
+  stageValidator,
+  withdrawReasonValidator,
+} from "../lib/enums";
+import { moderatorQuery } from "../lib/functions";
+import { getSourceByKey } from "../lib/sources";
+import { isErased } from "./erased";
+
+const MAX_RAW_PAGE_SIZE = 20;
+const MAX_ENTRY_PAGE_SIZE = 50;
+const MAX_ROWS_READ = 200;
+const HISTORY_LENGTH = 50;
+const EXCERPT_LENGTH = 300;
+
+const graphemes = new Intl.Segmenter("pl", { granularity: "grapheme" });
+
+function excerptOf(text: string): string {
+  if (text.length <= EXCERPT_LENGTH) return text;
+  const cut = graphemes.segment(text).containing(EXCERPT_LENGTH)!.index;
+  return text.slice(0, cut);
+}
+
+function pageOptions(options: PaginationOptions, maxItems: number) {
+  const numItems = Math.floor(options.numItems) || 1;
+  return {
+    ...options,
+    numItems: Math.min(Math.max(numItems, 1), maxItems),
+    maximumRowsRead: MAX_ROWS_READ,
+  };
+}
+
+const rawItemRowFields = {
+  _id: v.id("rawItems"),
+  state: rawItemStateValidator,
+  sourceName: v.string(),
+  excerpt: v.string(),
+  url: v.optional(v.string()),
+  postedAt: v.optional(v.number()),
+  receivedAt: v.number(),
+  discardReason: v.optional(discardReasonValidator),
+  erased: v.boolean(),
+};
+const rawItemRow = v.object(rawItemRowFields);
+
+const historyRow = v.object({
+  action: moderationActionValidator,
+  at: v.number(),
+  byEmail: v.optional(v.string()),
+  reason: v.optional(v.string()),
+  fields: v.optional(v.array(v.string())),
+});
+
+const entryRowFields = {
+  _id: v.id("entries"),
+  slug: v.string(),
+  type: entryTypeValidator,
+  title: v.string(),
+  status: entryStatusValidator,
+  startsAt: v.optional(v.number()),
+  endsAt: v.optional(v.number()),
+  deadline: v.optional(v.number()),
+  publishedAt: v.optional(v.number()),
+  featuredUntil: v.optional(v.number()),
+  sponsored: v.boolean(),
+  sourceName: v.string(),
+  updatedAt: v.number(),
+};
+const entryRow = v.object(entryRowFields);
+
+async function sourceNameOf(ctx: QueryCtx, sourceKey: string) {
+  const source = await getSourceByKey(ctx, sourceKey);
+  return source?.name ?? sourceKey;
+}
+
+// Erasing replaces the text only, so the address has to be withheld here.
+async function toRawItemRow(ctx: QueryCtx, item: Doc<"rawItems">) {
+  const erased = isErased(item);
+  return {
+    _id: item._id,
+    state: item.state,
+    sourceName: await sourceNameOf(ctx, item.sourceKey),
+    excerpt: erased ? "" : excerptOf(item.text),
+    url: erased ? undefined : item.url,
+    postedAt: item.postedAt,
+    receivedAt: item.receivedAt,
+    discardReason: item.discardReason,
+    erased,
+  };
+}
+
+async function toEntryRow(ctx: QueryCtx, entry: Doc<"entries">) {
+  return {
+    _id: entry._id,
+    slug: entry.slug,
+    type: entry.type,
+    title: entry.title,
+    status: entry.status,
+    startsAt: entry.startsAt,
+    endsAt: entry.endsAt,
+    deadline: entry.deadline,
+    publishedAt: entry.publishedAt,
+    featuredUntil: entry.featuredUntil,
+    sponsored: entry.sponsored,
+    sourceName: await sourceNameOf(ctx, entry.sourceKey),
+    updatedAt: entry.updatedAt,
+  };
+}
+
+async function toHistory(ctx: QueryCtx, rows: Doc<"moderationLog">[]) {
+  return Promise.all(
+    rows.map(async ({ action, at, by, reason, fields }) => {
+      const user = by === undefined ? null : await ctx.db.get(by);
+      return { action, at, byEmail: user?.email, reason, fields };
+    }),
+  );
+}
+
+async function entryHistory(ctx: QueryCtx, entryId: Id<"entries">) {
+  const rows = await ctx.db
+    .query("moderationLog")
+    .withIndex("by_entry_at", (q) => q.eq("entryId", entryId))
+    .order("desc")
+    .take(HISTORY_LENGTH);
+  return toHistory(ctx, rows);
+}
+
+async function rawItemHistory(ctx: QueryCtx, rawItemId: Id<"rawItems">) {
+  const rows = await ctx.db
+    .query("moderationLog")
+    .withIndex("by_rawItem_at", (q) => q.eq("rawItemId", rawItemId))
+    .order("desc")
+    .take(HISTORY_LENGTH);
+  return toHistory(ctx, rows);
+}
+
+// Merges can chain (A→B, then B→C), and only the last entry is still in use.
+async function mergeTargetOf(ctx: QueryCtx, entry: Doc<"entries">) {
+  let target: Doc<"entries"> | null = null;
+  let next = entry.mergedInto;
+  while (next !== undefined) {
+    target = await ctx.db.get(next);
+    next = target?.mergedInto;
+  }
+  return target;
+}
+
+// The sources `patchEntry` looks at: a merge adds a restricting duplicate's source to the list.
+async function isNoCrosspostLocked(ctx: QueryCtx, entry: Doc<"entries">) {
+  for (const key of new Set([
+    entry.sourceKey,
+    ...entry.attributionSourceKeys,
+  ])) {
+    const source = await getSourceByKey(ctx, key);
+    if (source?.noCrosspost) return true;
+  }
+  return false;
+}
+
+export const listRawItems = moderatorQuery({
+  args: {
+    state: rawItemStateValidator,
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(rawItemRow),
+  handler: async (ctx, { state, paginationOpts }) => {
+    const result = await ctx.db
+      .query("rawItems")
+      .withIndex("by_state", (q) => q.eq("state", state))
+      .order("desc")
+      .paginate(pageOptions(paginationOpts, MAX_RAW_PAGE_SIZE));
+    const page = await Promise.all(
+      result.page.map((item) => toRawItemRow(ctx, item)),
+    );
+    return { ...result, page };
+  },
+});
+
+export const getRawItem = moderatorQuery({
+  args: { rawItemId: v.string() },
+  returns: v.union(
+    v.object({
+      ...rawItemRowFields,
+      text: v.string(),
+      entryId: v.optional(v.id("entries")),
+      attribution: v.optional(
+        v.object({ name: v.string(), url: v.optional(v.string()) }),
+      ),
+      noCrosspostLocked: v.boolean(),
+      history: v.array(historyRow),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { rawItemId }) => {
+    const id = ctx.db.normalizeId("rawItems", rawItemId);
+    const item = id === null ? null : await ctx.db.get(id);
+    if (item === null) return null;
+    const source = await getSourceByKey(ctx, item.sourceKey);
+    const row = await toRawItemRow(ctx, item);
+    return {
+      ...row,
+      text: row.erased ? "" : item.text,
+      entryId: item.entryId,
+      attribution: row.erased ? undefined : source?.attribution,
+      noCrosspostLocked: source?.noCrosspost ?? false,
+      history: await rawItemHistory(ctx, item._id),
+    };
+  },
+});
+
+// Index order: publication date, then creation; never published rows have none and come last.
+export const listEntries = moderatorQuery({
+  args: {
+    status: entryStatusValidator,
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(entryRow),
+  handler: async (ctx, { status, paginationOpts }) => {
+    const result = await ctx.db
+      .query("entries")
+      .withIndex("by_status_publishedAt", (q) => q.eq("status", status))
+      .order("desc")
+      .paginate(pageOptions(paginationOpts, MAX_ENTRY_PAGE_SIZE));
+    const page = await Promise.all(
+      result.page.map((entry) => toEntryRow(ctx, entry)),
+    );
+    return { ...result, page };
+  },
+});
+
+export const getEntry = moderatorQuery({
+  args: { entryId: v.string() },
+  returns: v.union(
+    v.object({
+      ...entryRowFields,
+      summary: v.string(),
+      body: v.optional(v.string()),
+      organizer: v.optional(v.string()),
+      location: v.optional(v.string()),
+      isOnline: v.optional(v.boolean()),
+      url: v.optional(v.string()),
+      tags: v.array(v.string()),
+      stages: v.optional(v.array(stageValidator)),
+      amountText: v.optional(v.string()),
+      amountMaxPln: v.optional(v.number()),
+      cost: v.optional(costValidator),
+      noCrosspost: v.boolean(),
+      archiveReason: v.optional(archiveReasonValidator),
+      withdrawReason: v.optional(withdrawReasonValidator),
+      noCrosspostLocked: v.boolean(),
+      mergedInto: v.optional(
+        v.object({ _id: v.id("entries"), title: v.string() }),
+      ),
+      rawItem: v.optional(rawItemRow),
+      history: v.array(historyRow),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { entryId }) => {
+    const id = ctx.db.normalizeId("entries", entryId);
+    const entry = id === null ? null : await ctx.db.get(id);
+    if (entry === null) return null;
+    const target = await mergeTargetOf(ctx, entry);
+    const item =
+      entry.rawItemId === undefined ? null : await ctx.db.get(entry.rawItemId);
+    return {
+      ...(await toEntryRow(ctx, entry)),
+      summary: entry.summary,
+      body: entry.body,
+      organizer: entry.organizer,
+      location: entry.location,
+      isOnline: entry.isOnline,
+      url: entry.url,
+      tags: entry.tags,
+      stages: entry.stages,
+      amountText: entry.amountText,
+      amountMaxPln: entry.amountMaxPln,
+      cost: entry.cost,
+      noCrosspost: entry.noCrosspost,
+      archiveReason: entry.archiveReason,
+      withdrawReason: entry.withdrawReason,
+      noCrosspostLocked: await isNoCrosspostLocked(ctx, entry),
+      mergedInto:
+        target === null ? undefined : { _id: target._id, title: target.title },
+      rawItem: item === null ? undefined : await toRawItemRow(ctx, item),
+      history: await entryHistory(ctx, entry._id),
+    };
+  },
+});
