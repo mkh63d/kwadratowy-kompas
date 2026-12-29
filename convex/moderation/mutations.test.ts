@@ -1411,7 +1411,7 @@ describe("setFeatured", () => {
       const s = await setup();
       const entry = await entryIn(s, status);
 
-      for (const until of [Date.now() + DAY, null]) {
+      for (const until of [Date.now() + DAY, null, Infinity]) {
         expect(await appErrorCode(feature(s.moderator, entry._id, until))).toBe(
           "conflict",
         );

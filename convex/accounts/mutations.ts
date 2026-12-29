@@ -8,6 +8,8 @@ import { adminMutation } from "../lib/functions";
 import { changeRole } from "../lib/roles";
 import { assertEnabled } from "../lib/switches";
 
+const MAX_SESSIONS_PER_CALL = 1000;
+
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   codeEmail: { kind: "token bucket", rate: 1, period: HOUR, capacity: 3 },
 });
@@ -18,6 +20,24 @@ export const setRole = adminMutation({
   handler: async (ctx, { userId, role }) => {
     await changeRole(ctx, { userId, to: role, by: ctx.viewer.userId });
     return null;
+  },
+});
+
+export const endSessions = adminMutation({
+  args: { userId: v.string() },
+  returns: v.object({ ended: v.number() }),
+  handler: async (ctx, { userId }) => {
+    const id = ctx.db.normalizeId("users", userId);
+    if (id === null || (await ctx.db.get(id)) === null) {
+      appError("not_found", "user not found");
+    }
+    const sessions = await ctx.db
+      .query("authSessions")
+      .withIndex("userId", (q) => q.eq("userId", id))
+      .take(MAX_SESSIONS_PER_CALL);
+    for (const session of sessions) await ctx.db.delete(session._id);
+    // `ended` equal to the cap means there may be more: call again.
+    return { ended: sessions.length };
   },
 });
 

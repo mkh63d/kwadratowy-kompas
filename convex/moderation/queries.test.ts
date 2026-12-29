@@ -37,8 +37,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function setup() {
-  const t = convexTest(schema, modules);
+async function setup({ documentsRead }: { documentsRead?: number } = {}) {
+  const t = convexTest({
+    schema,
+    modules,
+    transactionLimits: documentsRead === undefined ? false : { documentsRead },
+  });
   await t.mutation(internal.sources.seed.run, {});
   await t.run(async (ctx) => {
     await ctx.db.insert("sources", {
@@ -858,6 +862,20 @@ describe("searchEntries", () => {
     await addEntry(s.t, { title: "Grant żywy" });
 
     expect(await titles(s, "grant", 1)).toStrictEqual(["Grant żywy"]);
+  });
+
+  it("reads no more than the clamped limit of entries per status", async () => {
+    const size = 20;
+    const perStatus = size + 5;
+    // Three searches, one source per returned row, and the caller's profile.
+    const s = await setup({ documentsRead: 3 * size + size + 1 });
+    for (const status of ["published", "pending", "archived"] as const) {
+      for (let n = 0; n < perStatus; n++) {
+        await entryWith(s.t, `Grant ${status} ${n}`, { status });
+      }
+    }
+
+    expect(await find(s, "grant", 1000)).toHaveLength(size);
   });
 
   it.each([
