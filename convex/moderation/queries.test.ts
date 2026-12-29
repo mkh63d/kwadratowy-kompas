@@ -908,6 +908,53 @@ describe("searchEntries", () => {
     }
   });
 
+  // `search` shows published entries only, so both queries are asked about one.
+  async function found(s: Setup, query: string) {
+    const listed = await s.t.query(api.entries.queries.search, {
+      query,
+      limit: 20,
+    });
+    return {
+      search: listed.map((entry) => entry.title),
+      searchEntries: await titles(s, query),
+    };
+  }
+
+  const SPELLINGS = ["Łodz", "lodz", "Łódź", "ŁÓDŹ", "Łódź".normalize("NFD")];
+
+  it.each([
+    ["built from the title", {}],
+    ["with one folded copy", { searchText: "startup łódź lodz" }],
+    ["with a repeated word", { searchText: "startup łódź startup lodz" }],
+  ])("finds Łódź by any spelling in a row %s", async (_, stored) => {
+    const s = await setup();
+    await entryWith(s.t, "Startup Łódź", {
+      status: "published",
+      publishedAt: NOW,
+      ...stored,
+    });
+
+    for (const query of SPELLINGS) {
+      expect(await found(s, query), query).toStrictEqual({
+        search: ["Startup Łódź"],
+        searchEntries: ["Startup Łódź"],
+      });
+    }
+  });
+
+  it.each(["\u0301", " \u0301 \u0328 ", "\u0301\n\u0301"])(
+    "takes %j, only marks and spaces, for no search",
+    async (query) => {
+      const s = await setup();
+      await entryWith(s.t, "Grant", { status: "published", publishedAt: NOW });
+
+      expect(await found(s, query)).toStrictEqual({
+        search: [],
+        searchEntries: [],
+      });
+    },
+  );
+
   it("cuts the trimmed query to 200 code points", async () => {
     const s = await setup();
     await addEntry(s.t, { title: "grant" });
@@ -918,6 +965,15 @@ describe("searchEntries", () => {
     ).toStrictEqual(["grant"]);
     expect(await titles(s, `${filler(200)}grant`)).toStrictEqual([]);
     expect(await titles(s, `${"\u{1F600}".repeat(194)} grant`)).toStrictEqual([
+      "grant",
+    ]);
+  });
+
+  it("counts the 200 code points before folding makes the query longer", async () => {
+    const s = await setup();
+    await addEntry(s.t, { title: "grant" });
+
+    expect(await titles(s, `${"ß".repeat(194)} grant`)).toStrictEqual([
       "grant",
     ]);
   });

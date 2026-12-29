@@ -169,7 +169,7 @@ const UNDECOMPOSABLE: Record<string, string> = {
   ø: "o",
 };
 
-function foldDiacritics(lowerCased: string): string {
+export function foldDiacritics(lowerCased: string): string {
   return lowerCased
     .replace(/[łßæœø]/g, (letter) => UNDECOMPOSABLE[letter] ?? letter)
     .normalize("NFD")
