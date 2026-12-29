@@ -1,19 +1,29 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { EntryType } from "../../../convex/lib/enums";
 import { Button } from "../../components/ui/Button";
 import { EntryCard } from "./EntryCard";
-import type { OpportunityType } from "./labels";
 import { useNow } from "./useNow";
-import { useOpportunities } from "./useOpportunities";
+import { useEntryList } from "./useEntryList";
 
-export function OpportunityList({
+export type ListCopy = {
+  label: string;
+  empty: string;
+  added: (count: number) => string;
+  noMore: string;
+};
+
+export function EntryList({
   type,
-  onShowAll,
+  copy,
+  emptyAction,
+  headingLevel,
 }: {
-  type: OpportunityType | undefined;
-  onShowAll: () => void;
+  type: EntryType | undefined;
+  copy: ListCopy;
+  emptyAction?: ReactNode;
+  headingLevel?: 2 | 3;
 }) {
-  const { entries, busy, hasMore, lastRequest, showMore } =
-    useOpportunities(type);
+  const { entries, busy, hasMore, lastRequest, showMore } = useEntryList(type);
   const now = useNow();
   const list = useRef<HTMLUListElement>(null);
   const empty = !busy && !hasMore && entries.length === 0;
@@ -27,25 +37,23 @@ export function OpportunityList({
     if (from === undefined || hasMore) return;
     // The button is gone. Focus is on an ancestor of the list unless the reader moved on.
     if (!document.activeElement?.contains(list.current)) return;
-    const links = list.current?.querySelectorAll<HTMLElement>("h2 a");
+    const links = list.current?.querySelectorAll<HTMLElement>(":is(h2, h3) a");
     links?.[Math.min(from, links.length - 1)]?.focus();
   }, [from, hasMore]);
 
   let announcement = "";
   if (lastRequest) {
     announcement =
-      lastRequest.added > 0
-        ? `Wczytano kolejne okazje: ${lastRequest.added}.`
-        : "Nie ma więcej okazji.";
+      lastRequest.added > 0 ? copy.added(lastRequest.added) : copy.noMore;
   }
 
   return (
     <div className="space-y-4">
       {entries.length > 0 && (
-        <ul ref={list} aria-label="Okazje" className="space-y-4">
+        <ul ref={list} aria-label={copy.label} className="space-y-4">
           {entries.map((entry) => (
             <li key={entry.slug}>
-              <EntryCard entry={entry} now={now} />
+              <EntryCard entry={entry} now={now} headingLevel={headingLevel} />
             </li>
           ))}
         </ul>
@@ -53,20 +61,10 @@ export function OpportunityList({
       {/* Stays mounted: screen readers often skip a region that appears with its text. */}
       <div role="status">
         {busy && <p>Wczytuję…</p>}
-        {empty && (
-          <p>
-            {type
-              ? "Brak okazji tego typu."
-              : "Nie ma teraz otwartych okazji. Zajrzyj wkrótce."}
-          </p>
-        )}
+        {empty && <p>{copy.empty}</p>}
         {!busy && !empty && <p className="sr-only">{announcement}</p>}
       </div>
-      {empty && type && (
-        <Button variant="secondary" onClick={onShowAll}>
-          Pokaż wszystkie
-        </Button>
-      )}
+      {empty && emptyAction}
       {entries.length > 0 && hasMore && (
         <Button
           variant="secondary"

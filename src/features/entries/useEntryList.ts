@@ -1,29 +1,41 @@
 import { usePaginatedQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { api } from "../../../convex/_generated/api";
-import type { OpportunityType } from "./labels";
+import type { EntryType } from "../../../convex/lib/enums";
 
 const PAGE_SIZE = 20;
 
 /** A load the reader is waiting for: the first one, or a press of the button. */
 type Request = {
-  type: OpportunityType | undefined;
+  type: EntryType | undefined;
   from: number;
   pressed: boolean;
   /** Set once the load is served. */
   added?: number;
 };
 
-const firstLoad = (type: OpportunityType | undefined): Request => ({
+const firstLoad = (type: EntryType | undefined): Request => ({
   type,
   from: 0,
   pressed: false,
 });
 
-export function useOpportunities(type: OpportunityType | undefined) {
+function listArgs(type: EntryType | undefined) {
+  return type === "news"
+    ? ({
+        type,
+        sort: "published",
+        order: "desc",
+        includeSiteOnly: true,
+      } as const)
+    : { type, excludeNews: true, includeSiteOnly: true };
+}
+
+/** The news, or else the opportunities: every type, or the given one. */
+export function useEntryList(type: EntryType | undefined) {
   const { results, status, loadMore } = usePaginatedQuery(
     api.entries.queries.list,
-    { type, excludeNews: true, includeSiteOnly: true },
+    listArgs(type),
     { initialNumItems: PAGE_SIZE },
   );
   const [stored, setRequest] = useState(() => firstLoad(type));

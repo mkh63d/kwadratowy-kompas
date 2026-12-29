@@ -10,6 +10,7 @@ import { entry } from "./testEntry";
 
 type Args = {
   type?: string;
+  featured?: boolean;
   excludeNews?: boolean;
   includeSiteOnly?: boolean;
 };
@@ -23,7 +24,30 @@ const server = vi.hoisted(() => ({
   hook: vi.fn(),
   args: vi.fn(),
   loadMore: vi.fn(),
+  featured: [] as unknown[][],
+  featuredArgs: vi.fn(),
+  featuredLoadMore: vi.fn(),
+  featuredFailing: false,
 }));
+
+// The featured query has its own pages, so it leaves the list's controls alone.
+function useFeatured(args: Args, options: { initialNumItems: number }) {
+  server.featuredArgs(args, options);
+  const [loaded, setLoaded] = useState(1);
+  if (server.featuredFailing) throw new Error("internal detail");
+  const pages = server.featured as PublicEntry[][];
+  return {
+    results: pages
+      .slice(0, loaded)
+      .flat()
+      .filter((item) => !args.type || item.type === args.type),
+    status: loaded >= pages.length ? "Exhausted" : "CanLoadMore",
+    loadMore: (numItems: number) => {
+      server.featuredLoadMore(numItems);
+      queueMicrotask(() => setLoaded((n) => n + 1));
+    },
+  };
+}
 
 // Stands in for the paginated hook: every `loadMore` delivers the next server page.
 vi.mock("convex/react", () => ({
@@ -34,9 +58,13 @@ vi.mock("convex/react", () => ({
     args: Args,
     options: { initialNumItems: number },
   ) => {
+    // A call site never changes kind, so the hooks below keep their order.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    if (args.featured) return useFeatured(args, options);
     server.hook();
     server.args(getFunctionName(query), args, options);
     if (server.failing) throw new Error("internal detail");
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     const [state, setState] = useState({
       type: args.type,
       loaded: 1,
@@ -98,7 +126,9 @@ function open(path = "/", { offline = false } = {}) {
 }
 
 const titles = () =>
-  screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  within(screen.queryByRole("list", { name: "Okazje" }) ?? document.body)
+    .queryAllByRole("heading", { level: 3 })
+    .map((h) => h.textContent);
 const moreButton = () => screen.queryByRole("button", { name: "Pokaż więcej" });
 const filter = () => screen.getByRole("navigation", { name: "Typ okazji" });
 const current = () =>
@@ -126,6 +156,8 @@ describe("home page", () => {
     server.failing = false;
     server.hold = false;
     server.release = undefined;
+    server.featured = [[]];
+    server.featuredFailing = false;
     vi.clearAllMocks();
   });
 
@@ -577,5 +609,104 @@ describe("home page", () => {
     expect(screen.getByText("A".repeat(200)).closest("li > div")).toHaveClass(
       "wrap-break-word",
     );
+  });
+
+  describe("featured section", () => {
+    const section = () => screen.queryByRole("region", { name: "Wyróżnione" });
+    const featured = () =>
+      within(screen.getByRole("list", { name: "Wyróżnione okazje" }))
+        .getAllByRole("heading", { level: 3 })
+        .map((h) => h.textContent);
+    const sectionHeadings = () =>
+      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+
+    it("asks for featured opportunities, without news", async () => {
+      open();
+      await settle();
+      expect(server.featuredArgs).toHaveBeenLastCalledWith(
+        {
+          featured: true,
+          type: undefined,
+          excludeNews: true,
+          includeSiteOnly: true,
+        },
+        { initialNumItems: 20 },
+      );
+    });
+
+    it("is not there, heading included, when nothing is featured", async () => {
+      server.pages = [entries(1)];
+      server.featured = [[], []];
+      open();
+      await settle();
+      expect(section()).not.toBeInTheDocument();
+      expect(sectionHeadings()).toEqual(["Okazje"]);
+    });
+
+    it("reads on over short pages and shows at most 3", async () => {
+      server.featured = [[], entries(2), [], entries(2, 3), entries(1, 5)];
+      open();
+      await settle();
+      expect(featured()).toEqual(["Entry 1", "Entry 2", "Entry 3"]);
+      expect(sectionHeadings()).toEqual(["Wyróżnione", "Okazje"]);
+    });
+
+    it("stops at the end with fewer than 3", async () => {
+      server.featured = [entries(1), []];
+      open();
+      await settle();
+      expect(featured()).toEqual(["Entry 1"]);
+    });
+
+    it("does not read on once it has 3", async () => {
+      server.featured = [entries(3), entries(1, 4)];
+      open();
+      await settle();
+      expect(server.featuredLoadMore).not.toHaveBeenCalled();
+    });
+
+    it("keeps the entry in the list too", async () => {
+      server.pages = [entries(2)];
+      server.featured = [entries(1)];
+      open();
+      await settle();
+      expect(featured()).toEqual(["Entry 1"]);
+      expect(titles()).toEqual(["Entry 1", "Entry 2"]);
+    });
+
+    it("leaves the list when only its query fails, and tries again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      server.pages = [entries(1)];
+      server.featured = [entries(1)];
+      server.featuredFailing = true;
+      open();
+      await settle();
+      expect(titles()).toEqual(["Entry 1"]);
+      expect(section()).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+      server.featuredFailing = false;
+      await userEvent.click(
+        within(filter()).getByRole("link", { name: "Wydarzenie" }),
+      );
+      await settle();
+      expect(featured()).toEqual(["Entry 1"]);
+    });
+
+    it("follows the chosen type", async () => {
+      server.featured = [entries(1, 1, "konkurs")];
+      open("/?typ=event");
+      await settle();
+      expect(server.featuredArgs).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: "event" }),
+        expect.anything(),
+      );
+      expect(section()).not.toBeInTheDocument();
+      await userEvent.click(
+        within(filter()).getByRole("link", { name: "Konkurs" }),
+      );
+      await settle();
+      expect(featured()).toEqual(["Entry 1"]);
+    });
   });
 });

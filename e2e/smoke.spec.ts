@@ -37,10 +37,24 @@ test("account page says it needs the server in offline mode", async ({
 });
 
 test("home page says it needs the server in offline mode", async ({ page }) => {
-  await page.goto("/?typ=konkurs");
+  await page.goto("/?typ=konkurs&q=abc");
   await expect(
     page.getByRole("heading", { level: 1, name: "Kwadratowy Kompas" }),
   ).toBeVisible();
+  await expect(
+    page.getByText("Ta strona potrzebuje połączenia z serwerem."),
+  ).toBeVisible();
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Wyróżnione" })).toHaveCount(0);
+});
+
+test("the menu opens the news page, offline", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Newsy" }).click();
+  await expect(page).toHaveURL("/newsy");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Newsy" }),
+  ).toBeFocused();
   await expect(
     page.getByText("Ta strona potrzebuje połączenia z serwerem."),
   ).toBeVisible();
