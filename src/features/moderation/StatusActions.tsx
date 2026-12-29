@@ -129,7 +129,7 @@ export function StatusActions({
   unsaved: boolean;
   onRun: (action: StatusAction) => void;
 }) {
-  const { busy, feedback } = actions;
+  const { busy, feedback, reportMoved } = actions;
   const { buttons, final } = ACTIONS[entry.status];
   const { isWebSocketConnected } = useConvexConnectionState();
   const noteId = useId();
@@ -141,11 +141,14 @@ export function StatusActions({
   useLayoutEffect(() => {
     if (shownStatus.current === entry.status) return;
     shownStatus.current = entry.status;
+    // One's own action changes the status while busy, or together with its result.
+    if (!final || busy || feedback?.tone === "done") return;
     const focused = document.activeElement;
-    if (final && (!focused || focused === document.body)) {
+    if (!focused || focused === document.body) {
       region.current?.focus({ preventScroll: true });
+      reportMoved();
     }
-  }, [entry.status, final]);
+  }, [entry.status, final, busy, feedback, reportMoved]);
 
   useEffect(() => {
     if (feedback) region.current?.focus();
@@ -154,13 +157,11 @@ export function StatusActions({
   let message: ReactNode = null;
   if (busy && !isWebSocketConnected) {
     message = <p className="text-red-700">{WAITING_MESSAGE}.</p>;
-  } else if (feedback && !feedback.ok) {
-    message = <p className="text-red-700">{feedback.text}</p>;
-  } else if (feedback && feedback.status === entry.status) {
+  } else if (feedback) {
     message = (
-      <p>
+      <p className={feedback.tone === "error" ? "text-red-700" : undefined}>
         {feedback.text}
-        {entry.status === "published" && (
+        {feedback.tone === "done" && entry.status === "published" && (
           <>
             {" "}
             <NewTabLink to={`/w/${entry.slug}`}>Zobacz na stronie</NewTabLink>

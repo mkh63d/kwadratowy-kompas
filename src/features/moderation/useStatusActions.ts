@@ -32,9 +32,12 @@ const RESULTS: Record<
   withdraw: { status: "withdrawn", text: "Wycofano wpis." },
 };
 
+const MOVED_MESSAGE = "Ktoś zmienił stan tego wpisu.";
+
 /** A new object after every answer, so that focus moves again. */
 export type Feedback =
-  { ok: true; status: EntryStatus; text: string } | { ok: false; text: string };
+  | { tone: "done"; status: EntryStatus; text: string }
+  | { tone: "error" | "info"; text: string };
 
 export function useStatusActions(
   entry: StoredEntry,
@@ -46,6 +49,10 @@ export function useStatusActions(
   const withdraw = useMutation(api.moderation.mutations.withdrawEntry);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const { busy, submit } = useSubmit();
+  // For good: the status may come back later, by someone else's doing.
+  if (feedback?.tone === "done" && feedback.status !== entry.status) {
+    setFeedback(null);
+  }
 
   function call(action: StatusAction): Promise<unknown> {
     const entryId = entry._id;
@@ -65,25 +72,29 @@ export function useStatusActions(
     if (busy) return;
     setFeedback(null);
     form.clearMessages();
-    const ended = () =>
-      (action.kind === "publish" || action.kind === "restore") &&
-      hasEnded(entry, Date.now());
-    if (ended()) return form.showEnded();
+    const publishes = action.kind === "publish" || action.kind === "restore";
+    if (publishes && hasEnded(entry, Date.now())) return form.showEnded();
     void submit(
       () => call(action),
-      () => setFeedback({ ok: true, ...RESULTS[action.kind] }),
+      () => setFeedback({ tone: "done", ...RESULTS[action.kind] }),
       (error) => {
         const code = errorCodeOf(error);
-        // It can have ended while the request was on its way.
-        if (code === "invalid" && ended()) return form.showEnded();
+        // The server refuses these only for an ended entry, whatever the clock here says.
+        if (code === "invalid" && publishes) return form.showEnded();
         const text =
           code === "conflict" ? CONFLICT_MESSAGE : serverMessage(error);
-        setFeedback({ ok: false, text });
+        setFeedback({ tone: "error", text });
       },
     );
   }
 
-  return { run, busy, feedback, dismiss: () => setFeedback(null) };
+  return {
+    run,
+    busy,
+    feedback,
+    dismiss: () => setFeedback(null),
+    reportMoved: () => setFeedback({ tone: "info", text: MOVED_MESSAGE }),
+  };
 }
 
 export type StatusActionsState = ReturnType<typeof useStatusActions>;

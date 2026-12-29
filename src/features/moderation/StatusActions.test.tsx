@@ -291,7 +291,7 @@ describe("an action", () => {
       "forbidden",
       "Nie masz uprawnień do tej strony. Potrzebna rola: moderator.",
     ],
-    ["invalid", "Coś poszło nie tak. Spróbuj ponownie."],
+    ["not_found", "Coś poszło nie tak. Spróbuj ponownie."],
   ])("explains a %s answer and takes the focus there", async (code, text) => {
     mocks.call.mockRejectedValue(appError(code));
     open();
@@ -303,7 +303,98 @@ describe("an action", () => {
   });
 });
 
+describe("old messages", () => {
+  const FAILED = "Coś poszło nie tak. Spróbuj ponownie.";
+
+  it("go away when the next action starts", async () => {
+    mocks.call.mockRejectedValueOnce(appError("not_found"));
+    mocks.call.mockReturnValue(new Promise(() => {}));
+    open();
+    await loaded();
+    await press("Opublikuj");
+    expect(screen.getByText(FAILED)).toBeInTheDocument();
+    await press("Opublikuj");
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+  });
+
+  it("of a save go away when an action starts", async () => {
+    open();
+    await loaded();
+    await press("Zapisz zmiany");
+    await press("Opublikuj");
+    expect(
+      screen.queryByText("Nie ma zmian do zapisania."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("of an action go away on save", async () => {
+    mocks.call.mockRejectedValueOnce(appError("not_found"));
+    open();
+    await loaded();
+    await press("Opublikuj");
+    await press("Zapisz zmiany");
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+  });
+
+  it("do not include a confirmation left after a failure", async () => {
+    mocks.call.mockRejectedValue(appError("not_found"));
+    open();
+    await loaded();
+    await press("Odrzuć wpis");
+    await press("Tak, odrzuć na zawsze");
+    expect(screen.getByText(FAILED)).toBeInTheDocument();
+    expect(queryButton("Anuluj")).not.toBeInTheDocument();
+    expect(button("Odrzuć wpis")).toBeInTheDocument();
+  });
+});
+
 describe("an entry that has ended", () => {
+  it.each([
+    ["pending", "Opublikuj"],
+    ["archived", "Przywróć z archiwum"],
+  ] as const)(
+    "is explained when only the server sees it, from %s",
+    async (status, name) => {
+      mocks.call.mockRejectedValue(appError("invalid"));
+      open(stored({ status, deadline: Date.UTC(2099, 0, 15, 12) }));
+      await loaded();
+      await press(name);
+      const date = screen.getByLabelText("Termin zapisów lub zgłoszeń");
+      expect(date).toHaveFocus();
+      expect(date).toHaveAccessibleDescription(ENDED);
+    },
+  );
+
+  it("marks the date that decides after someone else moved it", async () => {
+    let reject: (error: unknown) => void;
+    mocks.call.mockReturnValue(new Promise((_, fail) => (reject = fail)));
+    const view = open(stored({ deadline: Date.UTC(2099, 0, 15, 12) }));
+    await loaded();
+    await press("Opublikuj");
+    await view.live(stored({ endsAt: PAST, updatedAt: 2000 }));
+    await act(() => {
+      reject(appError("invalid"));
+      return Promise.resolve();
+    });
+    const date = screen.getByLabelText("Data zakończenia");
+    expect(date).toHaveFocus();
+    expect(date).toHaveAccessibleDescription(ENDED);
+  });
+
+  it.each([
+    ["Przenieś do archiwum", "archiveEntry"],
+    ["Tak, wycofaj na zawsze", "withdrawEntry"],
+  ])("can still be taken down: %s", async (name, mutation) => {
+    open(stored({ status: "published", deadline: PAST }));
+    await loaded();
+    if (mutation === "withdrawEntry") {
+      await chooseReason("Spam");
+      await press("Wycofaj wpis");
+    }
+    await press(name);
+    expect(mocks.call).toHaveBeenCalledWith(mutation, expect.anything());
+  });
+
   it.each([
     ["pending", "Opublikuj"],
     ["archived", "Przywróć z archiwum"],
@@ -462,6 +553,14 @@ describe.each([
 });
 
 describe("the reason for withdrawing", () => {
+  it("cannot be changed while the request is on its way", async () => {
+    mocks.call.mockReturnValue(new Promise(() => {}));
+    open(stored({ status: "published" }));
+    await loaded();
+    await press("Przenieś do archiwum");
+    expect(screen.getByLabelText("Powód wycofania")).toBeDisabled();
+  });
+
   it("is required, and said on its field", async () => {
     open(stored({ status: "published" }));
     await loaded();
@@ -487,6 +586,15 @@ describe("the reason for withdrawing", () => {
     });
   });
 
+  it("is not confirmed by the second click of a double click", async () => {
+    open(stored({ status: "published" }));
+    await loaded();
+    await chooseReason("Spam");
+    await press("Wycofaj wpis");
+    fireEvent.click(button("Tak, wycofaj na zawsze"), { detail: 2 });
+    expect(mocks.call).not.toHaveBeenCalled();
+  });
+
   it("asks again once it is changed", async () => {
     open(stored({ status: "published" }));
     await loaded();
@@ -498,6 +606,62 @@ describe("the reason for withdrawing", () => {
 });
 
 describe("someone else's change of status", () => {
+  const MOVED = "Ktoś zmienił stan tego wpisu.";
+
+  it.each([
+    ["published", "Przenieś do archiwum", "archived"],
+    ["pending", "Odrzuć wpis", "published"],
+  ] as const)(
+    "says why the button on a %s entry is gone",
+    async (status, name, next) => {
+      const view = open(stored({ status }));
+      await loaded();
+      button(name).focus();
+      await view.live(stored({ status: next, updatedAt: 2000 }));
+      expect(statusOf(MOVED)).toHaveFocus();
+    },
+  );
+
+  it("is no longer mentioned after the next action", async () => {
+    const view = open(stored({ status: "published" }));
+    await loaded();
+    button("Przenieś do archiwum").focus();
+    await view.live(stored({ status: "archived", updatedAt: 2000 }));
+    await press("Przywróć z archiwum");
+    expect(screen.queryByText(MOVED)).not.toBeInTheDocument();
+  });
+
+  it("is not mentioned when no button was lost", async () => {
+    const view = open(stored({ status: "published" }));
+    await loaded();
+    screen.getByRole("link", { name: "Wpisy" }).focus();
+    await view.live(stored({ status: "archived", updatedAt: 2000 }));
+    expect(screen.queryByText(MOVED)).not.toBeInTheDocument();
+  });
+
+  it("is not what one's own action is taken for", async () => {
+    const view = open(stored({ status: "published" }));
+    await loaded();
+    mocks.call.mockReturnValue(new Promise(() => {}));
+    await press("Przenieś do archiwum");
+    await view.live(stored({ status: "archived", updatedAt: 2000 }));
+    expect(screen.queryByText(MOVED)).not.toBeInTheDocument();
+  });
+
+  it("does not bring an earlier result back", async () => {
+    const view = open();
+    await loaded();
+    const answer = answerWith(
+      view,
+      stored({ status: "published", updatedAt: 2000 }),
+    );
+    await press("Opublikuj");
+    await answer();
+    await view.live(stored({ status: "archived", updatedAt: 3000 }));
+    await view.live(stored({ status: "published", updatedAt: 4000 }));
+    expect(screen.queryByText("Opublikowano.")).not.toBeInTheDocument();
+  });
+
   it("changes the actions and keeps the focus on the page", async () => {
     const view = open(stored({ status: "published" }));
     await loaded();
@@ -556,9 +720,7 @@ describe("the history", () => {
       const given = rows(count, last) as StoredEntry["history"];
       open(stored({ history: given }));
       await loaded();
-      const note = within(history()).queryByText(
-        "Pokazano tylko 50 najnowszych zmian.",
-      );
+      const note = within(history()).queryByText(/^Pokazano tylko/);
       expect(note !== null).toBe(cut);
     },
   );

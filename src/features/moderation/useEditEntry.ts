@@ -34,7 +34,9 @@ export function useEditEntry(entry: StoredEntry) {
     useQuery(api.switches.queries.publicState, {})?.sponsoring === true;
   // `null` while nothing is unsaved: the form then follows the live entry.
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [problem, setProblem] = useState<Problem>({ errors: {} });
+  const [problem, setProblem] = useState<Problem & { ended?: boolean }>({
+    errors: {},
+  });
   const [notice, setNotice] = useState<string | null>(null);
   const { busy, submit } = useSubmit();
 
@@ -43,6 +45,12 @@ export function useEditEntry(entry: StoredEntry) {
   // An entry that is already sponsored keeps its box, so that it can be unticked.
   const offersSponsored = sponsoring || from.sponsored;
   const { noCrosspostLocked } = entry;
+
+  // Resolved here and not by the caller: after a request, the dates that decide are
+  // those of the entry as it is now.
+  if (problem.ended) {
+    setProblem({ errors: { [endingField(values)]: ENDED_MESSAGE } });
+  }
 
   function change(patch: Partial<FormValues>, incomplete: FieldErrors) {
     const next = updateValues(values, patch, incomplete);
@@ -93,7 +101,7 @@ export function useEditEntry(entry: StoredEntry) {
   }
 
   function showEnded() {
-    setProblem({ errors: { [endingField(values)]: ENDED_MESSAGE } });
+    setProblem({ errors: {}, ended: true });
   }
 
   function clearMessages() {
