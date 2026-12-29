@@ -94,7 +94,6 @@ export function Layout({
       <main
         ref={main}
         id={MAIN_ID}
-        tabIndex={-1}
         className="max-w-page px-gutter mx-auto py-6 focus-visible:-outline-offset-3 md:py-8"
       >
         <PanelLinksProvider

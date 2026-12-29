@@ -77,6 +77,25 @@ describe("skip link", () => {
     );
   });
 
+  it("makes main focusable only until the focus or the pointer moves on", () => {
+    open();
+    const main = screen.getByRole("main");
+    expect(main).not.toHaveAttribute("tabindex");
+
+    fireEvent.click(skipLink());
+    expect(main).toHaveAttribute("tabindex", "-1");
+    // Another window in front: the blur event comes, the element stays active.
+    fireEvent.blur(main);
+    expect(main).toHaveAttribute("tabindex");
+    act(() => item("Newsy").focus());
+    expect(main).not.toHaveAttribute("tabindex");
+
+    for (let i = 0; i < 2; i++) fireEvent.click(skipLink());
+    expect(main).toHaveFocus();
+    fireEvent.pointerDown(screen.getByRole("heading", { level: 1 }));
+    expect(main).not.toHaveAttribute("tabindex");
+  });
+
   it("scrolls the start of main into view", () => {
     open();
     const main = screen.getByRole("main");
@@ -94,6 +113,7 @@ describe("--header-height", () => {
   function stubHeader(position: string, height: number) {
     const rendered = { position, height };
     let notify = () => {};
+    const observe = vi.fn();
     const disconnect = vi.fn();
     vi.stubGlobal(
       "ResizeObserver",
@@ -101,7 +121,7 @@ describe("--header-height", () => {
         constructor(callback: () => void) {
           notify = callback;
         }
-        observe() {}
+        observe = observe;
         disconnect = disconnect;
       },
     );
@@ -111,7 +131,8 @@ describe("--header-height", () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       () => ({ height: rendered.height }) as DOMRect,
     );
-    return { rendered, resize: () => act(() => notify()), disconnect };
+    const resize = () => act(() => notify());
+    return { rendered, resize, observe, disconnect };
   }
 
   afterEach(() => {
@@ -120,9 +141,10 @@ describe("--header-height", () => {
   });
 
   it("follows the sticky header, and is left to CSS once it is static", () => {
-    const { rendered, resize, disconnect } = stubHeader("sticky", 56);
+    const { rendered, resize, observe, disconnect } = stubHeader("sticky", 56);
     const { unmount } = open();
     expect(headerHeight()).toBe("56px");
+    expect(observe).toHaveBeenCalledWith(screen.getByRole("banner"));
 
     rendered.height = 104;
     resize();
@@ -137,5 +159,7 @@ describe("--header-height", () => {
     unmount();
     expect(headerHeight()).toBe("");
     expect(disconnect).toHaveBeenCalled();
+    fireEvent(window, new Event("resize"));
+    expect(headerHeight()).toBe("");
   });
 });
