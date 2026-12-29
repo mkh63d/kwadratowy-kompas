@@ -588,3 +588,24 @@ describe("/panel/wpisy/nowy?surowa=", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("the way back to the queue", () => {
+  it("is offered after saving", async () => {
+    open();
+    const user = await fill();
+    await user.click(button("Zapisz jako szkic"));
+    expect(
+      screen.getByRole("link", { name: "Wróć do kolejki" }),
+    ).toHaveAttribute("href", "/panel");
+  });
+
+  it("is offered after dismissing", async () => {
+    mocks.item = rawItem();
+    openRaw();
+    await title();
+    await userEvent.setup().click(button("Odrzuć pozycję"));
+    expect(
+      screen.getByRole("link", { name: "Wróć do kolejki" }),
+    ).toHaveAttribute("href", "/panel");
+  });
+});

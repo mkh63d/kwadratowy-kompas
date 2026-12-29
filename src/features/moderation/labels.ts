@@ -1,7 +1,10 @@
 import type {
   Cost,
+  DiscardReason,
+  EntryStatus,
   EntryType,
   ModerationAction,
+  RawItemState,
   Stage,
 } from "../../../convex/lib/enums";
 
@@ -41,4 +44,27 @@ export const ACTION_LABELS: Record<ModerationAction, string> = {
   unfeature: "Zdjęto wyróżnienie",
   dismiss: "Odrzucono pozycję",
   reopen: "Przywrócono pozycję do kolejki",
+};
+
+export const STATUS_LABELS: Record<EntryStatus, string> = {
+  pending: "Szkice",
+  published: "Opublikowane",
+  archived: "Archiwum",
+  rejected: "Odrzucone",
+  withdrawn: "Wycofane",
+};
+
+/** A processed item has become an entry, so the queue has no section for it. */
+export type QueueState = Exclude<RawItemState, "processed">;
+
+export const QUEUE_LABELS: Record<QueueState, string> = {
+  manual: "Do opisania ręcznie",
+  waiting_ai: "Czeka na AI",
+  discarded: "Odrzucone",
+};
+
+export const DISCARD_LABELS: Record<DiscardReason, string> = {
+  prefilter: "Odsiana automatycznie",
+  irrelevant: "Uznana za nieistotną",
+  dismissed: "Odrzucona ręcznie",
 };

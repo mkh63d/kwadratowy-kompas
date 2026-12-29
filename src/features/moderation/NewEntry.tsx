@@ -6,14 +6,12 @@ import type { RawItemState } from "../../../convex/lib/enums";
 import { SubmitButton } from "../account/SubmitButton";
 import { EntryForm } from "./EntryForm";
 import type { FieldErrors } from "./entryFormModel";
+import { LINK_CLASS } from "./linkClass";
 import { RawItem, type RawItemDetails } from "./RawItem";
 import { useNewEntry, type Done } from "./useNewEntry";
 
 const WAITING_MESSAGE =
   "Brak połączenia. Zapis wciąż czeka i dokończy się po powrocie sieci. Nie zamykaj ani nie odświeżaj tej strony i nie dodawaj tego wpisu drugi raz.";
-
-const LINK_CLASS =
-  "rounded text-indigo-600 underline focus-visible:outline-2 focus-visible:outline-indigo-600";
 
 const isOpen = (state: RawItemState) =>
   state === "manual" || state === "waiting_ai";
@@ -35,16 +33,31 @@ function incompleteDates(form: HTMLFormElement): FieldErrors {
   );
 }
 
+function resultText({ kind }: Done) {
+  if (kind === "draft") return "Zapisano jako szkic.";
+  return kind === "dismissed" ? "Pozycja odrzucona." : "Opublikowano.";
+}
+
 function Result({ done }: { done: Done }) {
-  if (done.kind === "draft") return <p>Zapisano jako szkic.</p>;
-  if (done.kind === "dismissed") return <p>Pozycja odrzucona.</p>;
   return (
-    <p>
-      Opublikowano.{" "}
-      <Link to={`/w/${done.slug}`} className={LINK_CLASS}>
-        Zobacz na stronie
-      </Link>
-    </p>
+    <>
+      <p>
+        {resultText(done)}
+        {done.kind === "published" && (
+          <>
+            {" "}
+            <Link to={`/w/${done.slug}`} className={LINK_CLASS}>
+              Zobacz na stronie
+            </Link>
+          </>
+        )}
+      </p>
+      <p>
+        <Link to="/panel" className={LINK_CLASS}>
+          Wróć do kolejki
+        </Link>
+      </p>
+    </>
   );
 }
 
