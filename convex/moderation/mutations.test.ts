@@ -28,6 +28,7 @@ const {
   dismissRawItem,
   reopenRawItem,
   setFeatured,
+  mergeEntries,
 } = api.moderation.mutations;
 
 const NOW = Date.UTC(2027, 0, 10, 12);
@@ -1462,5 +1463,329 @@ describe("setFeatured", () => {
     expect(await getEntry(s.t, _id)).toMatchObject({
       featuredUntil: NOW + DAY,
     });
+  });
+});
+
+describe("mergeEntries", () => {
+  const STATUSES = ["pending", "published", "archived"] as const;
+  const PAIRS = STATUSES.flatMap((dup) =>
+    STATUSES.map((target) => [dup, target] as const),
+  );
+  const SITE_ONLY = "example-site-only";
+  const CLOSED = "example-closed";
+  const EVENT = {
+    type: "event",
+    startsAt: NOW + 5 * DAY,
+    endsAt: NOW + 6 * DAY,
+  };
+
+  function merge(caller: Caller, duplicateId: string, targetId: string) {
+    return caller.mutation(mergeEntries, { duplicateId, targetId });
+  }
+
+  function snapshot(t: T) {
+    return t.run(async (ctx) => ({
+      entries: await ctx.db.query("entries").collect(),
+      log: await ctx.db.query("moderationLog").collect(),
+      outbox: await ctx.db.query("discordOutbox").collect(),
+    }));
+  }
+
+  async function expectRefused(
+    s: Setup,
+    call: () => Promise<unknown>,
+    code: AppErrorCode,
+  ) {
+    tick();
+    const before = await snapshot(s.t);
+    expect(await appErrorCode(call())).toBe(code);
+    expect(await snapshot(s.t)).toStrictEqual(before);
+  }
+
+  async function publicView(t: T, slug: string) {
+    const { page } = await t.query(api.entries.queries.list, {
+      paginationOpts: { numItems: 50, cursor: null },
+    });
+    const found = await t.query(api.entries.queries.search, {
+      query: "grant",
+      limit: 20,
+    });
+    const soon = await t.query(api.entries.queries.upcoming, { limit: 20 });
+    const has = (entries: { slug: string }[]) =>
+      entries.some((entry) => entry.slug === slug);
+    return {
+      list: has(page),
+      search: has(found),
+      upcoming: has(soon),
+      getBySlug:
+        (await t.query(api.entries.queries.getBySlug, { slug })) !== null,
+    };
+  }
+
+  const SHOWN = { list: true, search: true, upcoming: true, getBySlug: true };
+  const GONE = {
+    list: false,
+    search: false,
+    upcoming: false,
+    getBySlug: false,
+  };
+
+  function addSources(t: T) {
+    return t.run(async (ctx) => {
+      await ctx.db.insert("sources", {
+        key: SITE_ONLY,
+        name: "Example site only",
+        kind: "scraper",
+        noCrosspost: false,
+        newsSiteOnly: true,
+      });
+      await ctx.db.insert("sources", {
+        key: CLOSED,
+        name: "Example closed",
+        kind: "scraper",
+        noCrosspost: true,
+        newsSiteOnly: false,
+        attribution: { name: "Closed site", url: "https://example.org" },
+      });
+    });
+  }
+
+  async function publishedFrom(
+    s: Setup,
+    sourceKey: string,
+    entry: Partial<NewEntry> = {},
+  ) {
+    const stored = await storedEntry(s.t, { ...entry, sourceKey });
+    await s.moderator.mutation(publish, { entryId: stored._id });
+    tick();
+    return getEntry(s.t, stored._id);
+  }
+
+  it.each(["moderator", "admin"] as const)(
+    "lets a %s merge, and logs both entries with who did it",
+    async (role) => {
+      const s = await setup();
+      const dup = await entryIn(s, "published");
+      const target = await entryIn(s, "published");
+      const { asUser, userId } = await createUser(s.t, { role });
+      const before = await fullLog(s.t);
+
+      expect(await merge(asUser, dup._id, target._id)).toBeNull();
+
+      expect(await addedRows(s.t, before)).toStrictEqual([
+        {
+          action: "withdraw",
+          by: userId,
+          entryId: dup._id,
+          reason: "duplicate",
+        },
+        {
+          action: "merge",
+          by: userId,
+          entryId: dup._id,
+          relatedEntryId: target._id,
+        },
+        {
+          action: "merge",
+          by: userId,
+          entryId: target._id,
+          relatedEntryId: dup._id,
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["signed out", "unauthenticated"],
+    ["user", "forbidden"],
+  ] as const)("refuses %s with %s", async (who, code) => {
+    const s = await setup();
+    const dup = await entryIn(s, "published");
+    const target = await entryIn(s, "published");
+    const caller =
+      who === "user" ? (await createUser(s.t, { role: "user" })).asUser : s.t;
+
+    await expectRefused(s, () => merge(caller, dup._id, target._id), code);
+  });
+
+  it.each(PAIRS)(
+    "merges a %s duplicate into a %s target",
+    async (dupStatus, targetStatus) => {
+      const s = await setup();
+      const dup = await entryIn(s, dupStatus, EVENT);
+      const target = await entryIn(s, targetStatus, EVENT);
+
+      await merge(s.moderator, dup._id, target._id);
+
+      const merged = await getEntry(s.t, dup._id);
+      expect(merged.mergedInto).toBe(target._id);
+      expect(merged.status).toBe(
+        dupStatus === "pending" ? "rejected" : "withdrawn",
+      );
+      expect((await getEntry(s.t, target._id)).status).toBe(targetStatus);
+      await expect(publicView(s.t, dup.slug)).resolves.toStrictEqual(GONE);
+      await expect(publicView(s.t, target.slug)).resolves.toStrictEqual({
+        ...(targetStatus === "published" ? SHOWN : GONE),
+        getBySlug: targetStatus !== "pending",
+      });
+    },
+  );
+
+  it("takes the event off the site until a pending target is published", async () => {
+    const s = await setup();
+    const dup = await entryIn(s, "published", EVENT);
+    const target = await entryIn(s, "pending", EVENT);
+    await expect(publicView(s.t, dup.slug)).resolves.toStrictEqual(SHOWN);
+
+    await merge(s.moderator, dup._id, target._id);
+    await expect(publicView(s.t, target.slug)).resolves.toStrictEqual(GONE);
+
+    tick();
+    await s.moderator.mutation(publish, { entryId: target._id });
+    await expect(publicView(s.t, target.slug)).resolves.toStrictEqual(SHOWN);
+  });
+
+  it("shows the duplicate's attribution on the target and passes noCrosspost on", async () => {
+    const s = await setup();
+    await addSources(s.t);
+    const dup = await publishedFrom(s, CLOSED);
+    const target = await publishedFrom(s, OPEN);
+
+    await merge(s.moderator, dup._id, target._id);
+
+    const shown = await s.t.query(api.entries.queries.getBySlug, {
+      slug: target.slug,
+    });
+    expect(shown!.attributions).toStrictEqual([
+      { name: "Closed site", url: "https://example.org" },
+    ]);
+    expect(await getEntry(s.t, target._id)).toMatchObject({
+      attributionSourceKeys: [CLOSED],
+      noCrosspost: true,
+    });
+  });
+
+  it("makes a news target site-only when the duplicate's source is", async () => {
+    const s = await setup();
+    await addSources(s.t);
+    const dup = await publishedFrom(s, SITE_ONLY, { type: "news" });
+    const target = await publishedFrom(s, OPEN, { type: "news" });
+
+    await merge(s.moderator, dup._id, target._id);
+
+    const get = (includeSiteOnly: boolean) =>
+      s.t.query(api.entries.queries.getBySlug, {
+        slug: target.slug,
+        includeSiteOnly,
+      });
+    expect(await get(false)).toBeNull();
+    expect(await get(true)).toMatchObject({ siteOnly: true });
+  });
+
+  it.each(["rejected", "withdrawn"] as const)(
+    "answers conflict for a %s duplicate or target",
+    async (status) => {
+      const s = await setup();
+      const terminal = await entryIn(s, status);
+      const other = await entryIn(s, "published");
+
+      await expectRefused(
+        s,
+        () => merge(s.moderator, terminal._id, other._id),
+        "conflict",
+      );
+      await expectRefused(
+        s,
+        () => merge(s.moderator, other._id, terminal._id),
+        "conflict",
+      );
+    },
+  );
+
+  it.each(STATUSES)(
+    "answers conflict for a %s entry merged into itself",
+    async (status) => {
+      const s = await setup();
+      const { _id } = await entryIn(s, status);
+
+      await expectRefused(s, () => merge(s.moderator, _id, _id), "conflict");
+    },
+  );
+
+  it("answers conflict for an already merged entry, on either side", async () => {
+    const s = await setup();
+    const dup = await entryIn(s, "published");
+    const target = await entryIn(s, "published");
+    const other = await entryIn(s, "published");
+    await merge(s.moderator, dup._id, target._id);
+
+    for (const [from, into] of [
+      [dup, target],
+      [dup, other],
+      [other, dup],
+      [target, dup],
+    ] as const) {
+      await expectRefused(
+        s,
+        () => merge(s.moderator, from._id, into._id),
+        "conflict",
+      );
+    }
+  });
+
+  it("merges into an earlier target, and merges that target further", async () => {
+    const s = await setup();
+    const one = await entryIn(s, "published");
+    const two = await entryIn(s, "published");
+    const three = await entryIn(s, "published");
+    const four = await entryIn(s, "published");
+
+    await merge(s.moderator, one._id, two._id);
+    tick();
+    await merge(s.moderator, three._id, two._id);
+    tick();
+    await merge(s.moderator, two._id, four._id);
+
+    expect((await getEntry(s.t, three._id)).mergedInto).toBe(two._id);
+    expect((await getEntry(s.t, two._id)).mergedInto).toBe(four._id);
+  });
+
+  it("answers not_found for a mistyped, foreign or deleted id on either side", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t);
+    const { _id: deleted } = await storedEntry(s.t);
+    await s.t.run((ctx) => ctx.db.delete(deleted));
+    const { _id } = await storedEntry(s.t);
+
+    for (const id of ["", "nonsense", rawItemId, deleted]) {
+      await expectRefused(s, () => merge(s.moderator, id, _id), "not_found");
+      await expectRefused(s, () => merge(s.moderator, _id, id), "not_found");
+    }
+  });
+
+  it("leaves nothing written when its last step fails", async () => {
+    const s = await setup();
+    const dup = await entryIn(s, "published");
+    const target = await entryIn(s, "published");
+    // Two main posts make the Discord update of the target, the last step, throw.
+    await s.t.run(async (ctx) => {
+      for (const messageId of ["1", "2"]) {
+        await ctx.db.insert("discordPosts", {
+          entryId: target._id,
+          kind: "main",
+          channelId: "1",
+          messageId,
+          contentHash: "a",
+          pinned: false,
+        });
+      }
+    });
+    tick();
+    const before = await snapshot(s.t);
+
+    await expect(merge(s.moderator, dup._id, target._id)).rejects.toThrow(
+      /unique/i,
+    );
+    expect(await snapshot(s.t)).toStrictEqual(before);
   });
 });

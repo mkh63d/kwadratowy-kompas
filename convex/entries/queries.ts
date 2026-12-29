@@ -105,6 +105,17 @@ function clampSize(size: number, max: number): number {
   return Math.min(Math.max(Math.floor(size) || 1, 1), max);
 }
 
+export function clampLimit(limit: number): number {
+  return clampSize(limit, MAX_LIMIT);
+}
+
+export function searchTerm(query: string): string {
+  // NFC, because the tokenizer splits a word at a separate combining mark.
+  return Array.from(query.normalize("NFC").trim())
+    .slice(0, MAX_QUERY_LENGTH)
+    .join("");
+}
+
 async function isHiddenAsSiteOnly(
   ctx: QueryCtx,
   entry: Doc<"entries">,
@@ -130,7 +141,7 @@ async function firstShown(
   args: { type?: EntryType; limit: number; includeSiteOnly?: boolean },
 ): Promise<PublicEntry[]> {
   const { type, includeSiteOnly } = args;
-  const limit = clampSize(args.limit, MAX_LIMIT);
+  const limit = clampLimit(args.limit);
   const now = Date.now();
   const found: PublicEntry[] = [];
   let scanned = 0;
@@ -214,10 +225,7 @@ export const search = publicQuery({
     ctx,
     { query, type, limit, includeSiteOnly },
   ): Promise<PublicEntry[]> => {
-    // NFC, because the tokenizer splits a word at a separate combining mark.
-    const text = Array.from(query.normalize("NFC").trim())
-      .slice(0, MAX_QUERY_LENGTH)
-      .join("");
+    const text = searchTerm(query);
     if (text === "") return [];
     const entries = ctx.db
       .query("entries")

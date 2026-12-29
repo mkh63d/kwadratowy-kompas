@@ -218,6 +218,21 @@ export const setFeatured = moderatorMutation({
   },
 });
 
+// A target that is not public is allowed too: merging a published duplicate into it takes the event
+// off the site until the target is published, so the screen should warn before that.
+export const mergeEntries = moderatorMutation({
+  args: { duplicateId: v.string(), targetId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { duplicateId, targetId }) => {
+    const duplicate = await requireEntry(ctx, duplicateId);
+    const target = await requireEntry(ctx, targetId);
+    await lifecycle.mergeEntry(ctx, duplicate._id, target._id, {
+      by: ctx.viewer.userId,
+    });
+    return null;
+  },
+});
+
 export const dismissRawItem = moderatorMutation({
   args: { rawItemId: v.string() },
   returns: v.null(),
