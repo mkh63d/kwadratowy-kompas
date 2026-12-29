@@ -9,10 +9,9 @@ import { moderatorMutation } from "../lib/functions";
 import { logModeration } from "../lib/moderationLog";
 import { transitionRawItem } from "../lib/rawItems";
 import { EntryFields } from "./contract";
+import { isErased } from "./erased";
 
 const MANUAL_SOURCE_KEY = "manual";
-// What `ingest/cli.ts` leaves as the content hash of an erased item; no real hash can equal it.
-const ERASED_HASH = "erased";
 
 function parse<Output>(schema: z.ZodType<Output>, value: unknown): Output {
   const result = schema.safeParse(value);
@@ -229,8 +228,7 @@ export const reopenRawItem = moderatorMutation({
     // `waiting_ai → manual` is an allowed move too, but it is not a reopening.
     if (item.state !== "discarded")
       appError("conflict", `The raw item is ${item.state}, not discarded`);
-    if (item.contentHash === ERASED_HASH)
-      appError("conflict", "The raw item was erased");
+    if (isErased(item)) appError("conflict", "The raw item was erased");
     await transitionRawItem(ctx, item._id, "manual");
     await logModeration(ctx, {
       action: "reopen",

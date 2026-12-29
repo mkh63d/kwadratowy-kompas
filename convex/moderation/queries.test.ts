@@ -1,0 +1,715 @@
+import { convexTest } from "convex-test";
+import { ConvexError } from "convex/values";
+import type { PaginationOptions } from "convex/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import {
+  insertEntry,
+  mergeEntry,
+  type NewEntry,
+  publishEntry,
+} from "../lib/entries";
+import type { EntryStatus, RawItemState } from "../lib/enums";
+import type { AppErrorCode } from "../lib/errors";
+import { logModeration } from "../lib/moderationLog";
+import { transitionRawItem } from "../lib/rawItems";
+import { createUser } from "../lib/testing/fixtures";
+import schema from "../schema";
+
+const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
+
+const { listRawItems, getRawItem, listEntries, getEntry } =
+  api.moderation.queries;
+
+const NOW = Date.UTC(2027, 0, 10, 12);
+const DAY = 24 * 60 * 60 * 1000;
+const SOURCE = "example-scraper";
+const RESTRICTED = "example-restricted";
+const ADDRESS = "https://example.org/nabor";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function setup() {
+  const t = convexTest(schema, modules);
+  await t.mutation(internal.sources.seed.run, {});
+  await t.run(async (ctx) => {
+    await ctx.db.insert("sources", {
+      key: SOURCE,
+      name: "Example scraper",
+      kind: "scraper",
+      noCrosspost: false,
+      newsSiteOnly: false,
+      attribution: { name: "Example site", url: "https://example.org" },
+      ingestTokenHash: "made-up-hash",
+    });
+    await ctx.db.insert("sources", {
+      key: RESTRICTED,
+      name: "Restricted source",
+      kind: "scraper",
+      noCrosspost: true,
+      newsSiteOnly: false,
+    });
+  });
+  const { asUser: moderator, userId } = await createUser(t, {
+    role: "moderator",
+  });
+  await t.run((ctx) => ctx.db.patch(userId, { email: "mod@example.org" }));
+  return { t, moderator, userId };
+}
+
+type Setup = Awaited<ReturnType<typeof setup>>;
+type T = Setup["t"];
+type Caller = Setup["moderator"];
+
+function first(numItems = 20): PaginationOptions {
+  return { numItems, cursor: null };
+}
+
+async function appErrorCode(promise: Promise<unknown>): Promise<AppErrorCode> {
+  const error = await promise.then(
+    () => {
+      throw new Error("expected the call to be rejected");
+    },
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(ConvexError);
+  return (error as ConvexError<{ code: AppErrorCode }>).data.code;
+}
+
+let externalIds = 0;
+
+async function storedRow<Table extends "entries" | "rawItems">(
+  t: T,
+  id: Id<Table>,
+) {
+  return t.run(async (ctx) => (await ctx.db.get(id))!);
+}
+
+function logTimes(t: T) {
+  return t.run(async (ctx) =>
+    (await ctx.db.query("moderationLog").collect()).map((row) => row.at),
+  );
+}
+
+function addRawItem(
+  t: T,
+  {
+    state = "waiting_ai",
+    text = "Nabór do programu",
+    receivedAt = NOW,
+    sourceKey = SOURCE,
+  }: {
+    state?: RawItemState;
+    text?: string;
+    receivedAt?: number;
+    sourceKey?: string;
+  } = {},
+) {
+  const externalId = `ext-${++externalIds}`;
+  return t.run(async (ctx) => {
+    const id = await transitionRawItem(ctx, null, "waiting_ai", {
+      item: {
+        sourceKey,
+        externalId,
+        text,
+        url: ADDRESS,
+        postedAt: receivedAt - DAY,
+        receivedAt,
+        contentHash: "a".repeat(64),
+      },
+    });
+    if (state === "manual" || state === "discarded")
+      await transitionRawItem(ctx, id, "manual");
+    if (state === "discarded")
+      await transitionRawItem(ctx, id, "discarded", {
+        discardReason: "dismissed",
+      });
+    return id;
+  });
+}
+
+function addEntry(t: T, entry: Partial<NewEntry> = {}) {
+  return t.run((ctx) =>
+    insertEntry(ctx, {
+      type: "konkurs",
+      title: "Konkurs",
+      summary: "Opis",
+      sourceKey: "manual",
+      ...entry,
+    }),
+  );
+}
+
+async function entryWith(
+  t: T,
+  title: string,
+  stored: Partial<Doc<"entries">>,
+): Promise<Id<"entries">> {
+  const id = await addEntry(t, { title });
+  await t.run((ctx) => ctx.db.patch(id, stored));
+  return id;
+}
+
+const QUERIES: Record<string, (s: Setup, caller: Caller) => Promise<unknown>> =
+  {
+    listRawItems: (_, caller) =>
+      caller.query(listRawItems, { state: "manual", paginationOpts: first() }),
+    getRawItem: async ({ t }, caller) =>
+      caller.query(getRawItem, { rawItemId: await addRawItem(t) }),
+    listEntries: (_, caller) =>
+      caller.query(listEntries, { status: "pending", paginationOpts: first() }),
+    getEntry: async ({ t }, caller) =>
+      caller.query(getEntry, { entryId: await addEntry(t) }),
+  };
+
+describe.each(Object.keys(QUERIES))("roles of %s", (name) => {
+  const run = QUERIES[name]!;
+
+  it.each(["moderator", "admin"] as const)("answers a %s", async (role) => {
+    const s = await setup();
+    const { asUser } = await createUser(s.t, { role });
+
+    await expect(run(s, asUser)).resolves.not.toBeNull();
+  });
+
+  it.each([
+    ["signed out", "unauthenticated"],
+    ["user", "forbidden"],
+  ] as const)("refuses %s with %s", async (who, code) => {
+    const s = await setup();
+    const caller =
+      who === "user" ? (await createUser(s.t, { role: "user" })).asUser : s.t;
+
+    expect(await appErrorCode(run(s, caller))).toBe(code);
+  });
+});
+
+async function rawPage(
+  { moderator }: Setup,
+  paginationOpts = first(),
+  state: RawItemState = "waiting_ai",
+) {
+  return moderator.query(listRawItems, { state, paginationOpts });
+}
+
+describe("listRawItems", () => {
+  it("returns a row with nothing but what the queue shows", async () => {
+    const s = await setup();
+    const _id = await addRawItem(s.t);
+
+    const { page } = await rawPage(s);
+
+    expect(page).toStrictEqual([
+      {
+        _id,
+        state: "waiting_ai",
+        sourceName: "Example scraper",
+        excerpt: "Nabór do programu",
+        url: ADDRESS,
+        postedAt: NOW - DAY,
+        receivedAt: NOW,
+        erased: false,
+      },
+    ]);
+  });
+
+  it.each(["waiting_ai", "manual", "discarded"] as const)(
+    "returns only %s items",
+    async (state) => {
+      const s = await setup();
+      const ids: Partial<Record<RawItemState, Id<"rawItems">>> = {};
+      for (const each of ["waiting_ai", "manual", "discarded"] as const)
+        ids[each] = await addRawItem(s.t, { state: each });
+
+      const { page } = await rawPage(s, first(), state);
+
+      expect(page.map((row) => row._id)).toStrictEqual([ids[state]]);
+    },
+  );
+
+  it("says why an item was discarded", async () => {
+    const s = await setup();
+    await addRawItem(s.t, { state: "discarded" });
+
+    const { page } = await rawPage(s, first(), "discarded");
+
+    expect(page[0]).toMatchObject({ discardReason: "dismissed" });
+  });
+
+  it("orders by arrival, newest first, across pages and whatever the clock says", async () => {
+    const s = await setup();
+    const arrivals = [NOW, 1, NOW + 400 * DAY, NOW - DAY, NOW + DAY];
+    for (const receivedAt of arrivals) await addRawItem(s.t, { receivedAt });
+
+    const one = await rawPage(s, first(3));
+    const two = await rawPage(s, { numItems: 3, cursor: one.continueCursor });
+
+    expect(
+      [...one.page, ...two.page].map((row) => row.receivedAt),
+    ).toStrictEqual([NOW + 400 * DAY, NOW + DAY, NOW, NOW - DAY, 1]);
+    expect(one.isDone).toBe(false);
+    expect(two.isDone).toBe(true);
+  });
+
+  const family = "👨‍👩‍👧‍👦";
+
+  it.each([
+    ["a short text", "Zażółć", "Zażółć"],
+    ["exactly 300 characters", "a".repeat(300), "a".repeat(300)],
+    ["301 characters", "a".repeat(301), "a".repeat(300)],
+    ["a surrogate pair on the edge", `${"a".repeat(299)}🚀x`, "a".repeat(299)],
+    [
+      "a joined emoji on the edge",
+      `${"a".repeat(295)}${family}`,
+      "a".repeat(295),
+    ],
+    [
+      "an emoji that just fits",
+      `${"a".repeat(298)}🚀x`,
+      `${"a".repeat(298)}🚀`,
+    ],
+  ])("cuts %s", async (_, text, excerpt) => {
+    const s = await setup();
+    await addRawItem(s.t, { text });
+
+    const { page } = await rawPage(s);
+
+    expect(page[0]!.excerpt).toBe(excerpt);
+  });
+
+  it.each([
+    [1000, 20],
+    [20, 20],
+    [0, 1],
+    [-5, 1],
+    [2.7, 2],
+  ])("turns numItems %d into a page of %d", async (numItems, size) => {
+    const s = await setup();
+    for (let i = 0; i < 22; i++) await addRawItem(s.t);
+
+    const result = await rawPage(s, first(numItems));
+
+    expect(result.page).toHaveLength(size);
+    expect(result.isDone).toBe(false);
+  });
+
+  it("ignores the row limit of the client and keeps the split fields", async () => {
+    const s = await setup();
+    for (let i = 0; i < 12; i++) await addRawItem(s.t);
+
+    const whole = await rawPage(s, { ...first(10), maximumRowsRead: 1 });
+    const again = await rawPage(s, {
+      numItems: 1,
+      cursor: null,
+      endCursor: whole.continueCursor,
+    });
+
+    expect(whole.page).toHaveLength(10);
+    expect(again.pageStatus).toBe("SplitRecommended");
+    expect(again.splitCursor).toBeTypeOf("string");
+  });
+});
+
+describe("getRawItem", () => {
+  it("adds the full text, the source's attribution and the history", async () => {
+    const s = await setup();
+    const text = "Nabór. ".repeat(100);
+    const rawItemId = await addRawItem(s.t, { text });
+    await s.moderator.mutation(api.moderation.mutations.dismissRawItem, {
+      rawItemId,
+    });
+    vi.advanceTimersByTime(1000);
+    await s.moderator.mutation(api.moderation.mutations.reopenRawItem, {
+      rawItemId,
+    });
+
+    const item = await s.moderator.query(getRawItem, { rawItemId });
+    const [dismissedAt, reopenedAt] = await logTimes(s.t);
+
+    expect(reopenedAt).toBeGreaterThan(dismissedAt!);
+    expect(item).toStrictEqual({
+      _id: rawItemId,
+      state: "manual",
+      sourceName: "Example scraper",
+      excerpt: text.slice(0, 300),
+      text,
+      url: ADDRESS,
+      postedAt: NOW - DAY,
+      receivedAt: NOW,
+      erased: false,
+      attribution: { name: "Example site", url: "https://example.org" },
+      noCrosspostLocked: false,
+      history: [
+        { action: "reopen", at: reopenedAt, byEmail: "mod@example.org" },
+        { action: "dismiss", at: dismissedAt, byEmail: "mod@example.org" },
+      ],
+    });
+  });
+
+  it("names the entry of a processed item", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t);
+    const { entryId } = await s.moderator.mutation(
+      api.moderation.mutations.createEntry,
+      {
+        fields: { type: "konkurs", title: "Konkurs", summary: "Opis" },
+        publish: false,
+        rawItemId,
+      },
+    );
+
+    const item = await s.moderator.query(getRawItem, { rawItemId });
+
+    expect(item).toMatchObject({ state: "processed", entryId });
+    expect(item!.history.map((row) => row.action)).toStrictEqual(["create"]);
+  });
+
+  it("locks noCrosspost when the source forbids crossposting", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t, { sourceKey: RESTRICTED });
+
+    const item = await s.moderator.query(getRawItem, { rawItemId });
+
+    expect(item).toMatchObject({ noCrosspostLocked: true });
+    expect(item).not.toHaveProperty("attribution");
+  });
+
+  it("keeps no text, address or attribution of an erased item anywhere", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t, { text: "Jan Kowalski pisze" });
+    const { entryId } = await s.moderator.mutation(
+      api.moderation.mutations.createEntry,
+      {
+        fields: { type: "konkurs", title: "Konkurs", summary: "Opis" },
+        publish: false,
+        rawItemId,
+      },
+    );
+    const { externalId } = await s.t.run(
+      async (ctx) => (await ctx.db.get(rawItemId))!,
+    );
+    await s.t.mutation(internal.ingest.cli.eraseRawItem, {
+      sourceKey: SOURCE,
+      externalId,
+    });
+
+    const answers = [
+      (await rawPage(s, first(), "processed")).page[0],
+      await s.moderator.query(getRawItem, { rawItemId }),
+      (await s.moderator.query(getEntry, { entryId }))!.rawItem,
+    ];
+
+    for (const answer of answers) {
+      expect(answer).toMatchObject({ erased: true, excerpt: "" });
+      expect(answer).not.toHaveProperty("url");
+      expect(answer).not.toHaveProperty("attribution");
+      expect(JSON.stringify(answer)).not.toMatch(/Kowalski|usunięto|https:/);
+    }
+    expect(answers[1]).toMatchObject({ text: "" });
+  });
+
+  it("answers null for a mistyped, foreign or deleted id", async () => {
+    const s = await setup();
+    const entryId = await addEntry(s.t);
+    const deleted = await addRawItem(s.t);
+    await s.t.run((ctx) => ctx.db.delete(deleted));
+
+    for (const rawItemId of ["", "nonsense", entryId, deleted])
+      expect(await s.moderator.query(getRawItem, { rawItemId })).toBeNull();
+  });
+});
+
+async function entryPage(
+  { moderator }: Setup,
+  status: EntryStatus,
+  paginationOpts = first(),
+) {
+  return moderator.query(listEntries, { status, paginationOpts });
+}
+
+describe("listEntries", () => {
+  it("returns a row with nothing but what the list shows", async () => {
+    const s = await setup();
+    const _id = await addEntry(s.t, {
+      sourceKey: SOURCE,
+      body: "Treść",
+      startsAt: NOW + DAY,
+      endsAt: NOW + 2 * DAY,
+      deadline: NOW + DAY,
+    });
+
+    const { page } = await entryPage(s, "pending");
+    const { updatedAt } = await storedRow(s.t, _id);
+
+    expect(page).toStrictEqual([
+      {
+        _id,
+        slug: "konkurs",
+        type: "konkurs",
+        title: "Konkurs",
+        status: "pending",
+        startsAt: NOW + DAY,
+        endsAt: NOW + 2 * DAY,
+        deadline: NOW + DAY,
+        sponsored: false,
+        sourceName: "Example scraper",
+        updatedAt,
+      },
+    ]);
+  });
+
+  it("returns only the asked status", async () => {
+    const s = await setup();
+    await entryWith(s.t, "Czeka", {});
+    await entryWith(s.t, "Odrzucony", { status: "rejected" });
+
+    const { page } = await entryPage(s, "rejected");
+
+    expect(page.map((row) => row.title)).toStrictEqual(["Odrzucony"]);
+  });
+
+  it.each(["published", "archived", "withdrawn", "pending"] as const)(
+    "orders %s by publication, then never published ones by creation, newest first",
+    async (status) => {
+      const s = await setup();
+      const rows: [string, number | undefined][] = [
+        ["old draft", undefined],
+        ["published long ago", 1],
+        ["published in the future", NOW + 400 * DAY],
+        ["new draft", undefined],
+        ["published today", NOW],
+      ];
+      for (const [title, publishedAt] of rows)
+        await entryWith(s.t, title, { status, publishedAt });
+
+      const pages = [];
+      let cursor: string | null = null;
+      for (let i = 0; i < 3; i++) {
+        const result: Awaited<ReturnType<typeof entryPage>> = await entryPage(
+          s,
+          status,
+          { numItems: 2, cursor },
+        );
+        pages.push(result.page.map((row) => row.title));
+        cursor = result.continueCursor;
+      }
+
+      expect(pages).toStrictEqual([
+        ["published in the future", "published today"],
+        ["published long ago", "new draft"],
+        ["old draft"],
+      ]);
+    },
+  );
+
+  it.each([
+    [1000, 50],
+    [50, 50],
+    [0, 1],
+    [2.7, 2],
+  ])("turns numItems %d into a page of %d", async (numItems, size) => {
+    const s = await setup();
+    for (let i = 0; i < 52; i++) await addEntry(s.t);
+
+    const result = await entryPage(s, "pending", first(numItems));
+
+    expect(result.page).toHaveLength(size);
+  });
+
+  it("ignores the row limit of the client and keeps the split fields", async () => {
+    const s = await setup();
+    for (let i = 0; i < 12; i++) await addEntry(s.t);
+
+    const whole = await entryPage(s, "pending", {
+      ...first(10),
+      maximumRowsRead: 1,
+    });
+    const again = await entryPage(s, "pending", {
+      numItems: 1,
+      cursor: null,
+      endCursor: whole.continueCursor,
+    });
+
+    expect(whole.page).toHaveLength(10);
+    expect(again.pageStatus).toBe("SplitRecommended");
+    expect(again.splitCursor).toBeTypeOf("string");
+  });
+});
+
+describe("getEntry", () => {
+  it("returns every editable field and no internal one", async () => {
+    const s = await setup();
+    const fields = {
+      type: "event",
+      title: "Spotkanie",
+      summary: "Opis",
+      body: "Treść",
+      organizer: "Organizator",
+      location: "Łódź",
+      isOnline: false,
+      url: ADDRESS,
+      tags: ["ai"],
+      stages: ["mvp"],
+      amountText: "bez nagród",
+      amountMaxPln: 0,
+      cost: "free",
+      startsAt: NOW + DAY,
+      endsAt: NOW + 2 * DAY,
+      deadline: NOW + DAY,
+      sponsored: false,
+    } as const;
+    const { entryId, slug } = await s.moderator.mutation(
+      api.moderation.mutations.createEntry,
+      { fields: { ...fields, noCrosspost: false }, publish: false },
+    );
+
+    const { updatedAt } = await storedRow(s.t, entryId);
+    const [createdAt] = await logTimes(s.t);
+
+    expect(await s.moderator.query(getEntry, { entryId })).toStrictEqual({
+      ...fields,
+      tags: ["ai"],
+      stages: ["mvp"],
+      noCrosspost: false,
+      _id: entryId,
+      slug,
+      status: "pending",
+      sourceName: "Wpis ręczny",
+      updatedAt,
+      noCrosspostLocked: false,
+      history: [
+        { action: "create", at: createdAt, byEmail: "mod@example.org" },
+      ],
+    });
+  });
+
+  it.each([
+    ["archived", { archiveReason: "cancelled" }],
+    ["withdrawn", { withdrawReason: "legal" }],
+    ["published", { featuredUntil: NOW + DAY, publishedAt: NOW }],
+  ] as const)("shows what belongs to a %s entry", async (status, stored) => {
+    const s = await setup();
+    const entryId = await entryWith(s.t, "Wpis", { status, ...stored });
+
+    expect(await s.moderator.query(getEntry, { entryId })).toMatchObject({
+      status,
+      ...stored,
+    });
+  });
+
+  it("shows the raw item the entry was made from", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t);
+    const entryId = await addEntry(s.t, { sourceKey: SOURCE, rawItemId });
+
+    const entry = await s.moderator.query(getEntry, { entryId });
+
+    expect(entry!.rawItem).toStrictEqual(
+      (await rawPage(s)).page.find((row) => row._id === rawItemId),
+    );
+  });
+
+  it("leaves out a raw item that no longer exists", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t);
+    const entryId = await addEntry(s.t, { rawItemId });
+    await s.t.run((ctx) => ctx.db.delete(rawItemId));
+
+    const entry = await s.moderator.query(getEntry, { entryId });
+
+    expect(entry).not.toHaveProperty("rawItem");
+  });
+
+  it("names the entry it was merged into and locks what the merge brought", async () => {
+    const s = await setup();
+    const duplicate = await addEntry(s.t, { sourceKey: RESTRICTED });
+    const target = await addEntry(s.t, { title: "Cel" });
+    await s.t.run((ctx) =>
+      mergeEntry(ctx, duplicate, target, { by: s.userId }),
+    );
+
+    const merged = await s.moderator.query(getEntry, { entryId: duplicate });
+    const kept = await s.moderator.query(getEntry, { entryId: target });
+
+    expect(merged!.mergedInto).toStrictEqual({ _id: target, title: "Cel" });
+    expect(kept).toMatchObject({ noCrosspost: true, noCrosspostLocked: true });
+    expect(kept).not.toHaveProperty("mergedInto");
+  });
+
+  it("locks by the own source, not by a choice of the moderator", async () => {
+    const s = await setup();
+    const restricted = await addEntry(s.t, { sourceKey: RESTRICTED });
+    const chosen = await entryWith(s.t, "Wpis", { noCrosspost: true });
+
+    expect(
+      await s.moderator.query(getEntry, { entryId: restricted }),
+    ).toMatchObject({ noCrosspostLocked: true });
+    expect(
+      await s.moderator.query(getEntry, { entryId: chosen }),
+    ).toMatchObject({ noCrosspost: true, noCrosspostLocked: false });
+  });
+
+  it("returns the last 50 history rows, newest first", async () => {
+    const s = await setup();
+    const entryId = await addEntry(s.t);
+    await s.t.run(async (ctx) => {
+      for (let i = 1; i <= 55; i++) {
+        vi.setSystemTime(NOW + i);
+        await logModeration(ctx, {
+          action: "edit",
+          entryId,
+          fields: [`${i}`],
+        });
+      }
+    });
+
+    const entry = await s.moderator.query(getEntry, { entryId });
+
+    expect(entry!.history.map((row) => row.fields![0])).toStrictEqual(
+      Array.from({ length: 50 }, (_, i) => `${55 - i}`),
+    );
+  });
+
+  it("gives no e-mail for a cron row or a deleted account", async () => {
+    const s = await setup();
+    const { userId: gone } = await createUser(s.t, { role: "moderator" });
+    const entryId = await addEntry(s.t, { createdBy: gone });
+    await s.t.run(async (ctx) => {
+      await ctx.db.delete(gone);
+      await publishEntry(ctx, entryId, { by: s.userId });
+      await logModeration(ctx, {
+        action: "archive",
+        entryId,
+        reason: "expired",
+      });
+    });
+
+    const entry = await s.moderator.query(getEntry, { entryId });
+
+    const [createdAt, publishedAt, archivedAt] = await logTimes(s.t);
+
+    expect(entry!.history).toStrictEqual([
+      { action: "archive", at: archivedAt, reason: "expired" },
+      { action: "publish", at: publishedAt, byEmail: "mod@example.org" },
+      { action: "create", at: createdAt },
+    ]);
+  });
+
+  it("answers null for a mistyped, foreign or deleted id", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t);
+    const deleted = await addEntry(s.t);
+    await s.t.run((ctx) => ctx.db.delete(deleted));
+
+    for (const entryId of ["", "nonsense", rawItemId, deleted])
+      expect(await s.moderator.query(getEntry, { entryId })).toBeNull();
+  });
+});
