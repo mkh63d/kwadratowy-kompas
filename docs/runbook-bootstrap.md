@@ -219,7 +219,7 @@ Ekranu do tego jeszcze nie ma (zadanie dla 3.2).
 
 ### Jeden użytkownik
 
-1. Otwórz panel: `npx convex dashboard` (chmura: dashboard.convex.dev), zakładka Data.
+1. Otwórz dashboard Convex: `npx convex dashboard` (chmura: dashboard.convex.dev), zakładka Data.
 2. W tabeli `users` znajdź konto po e-mailu i skopiuj jego `_id`.
 3. W tabeli `authSessions` usuń wszystkie wiersze z tym `userId`.
 
@@ -256,7 +256,7 @@ Gdy źródło prosi o usunięcie treści, zachowaj kolejność: **najpierw wycof
 Potrzebne jest konto z rolą `moderator` albo `admin` ([sekcja 3](#3-pierwszy-administrator)). `<adres strony>` to wartość `SITE_URL` z sekcji 2.
 
 1. Wejdź na `<adres strony>/konto` i zaloguj się. Kliknij **Panel** w stopce, a w menu panelu **Wpisy**.
-2. Wybierz **Opublikowane** i kliknij tytuł wpisu. Nie ma go tam? Sprawdź **Archiwum**: zarchiwizowany wpis nadal ma publiczną stronę.
+2. Wybierz **Opublikowane** i kliknij tytuł wpisu. Lista pokazuje po 20 wpisów, więc zanim uznasz, że wpisu nie ma, klikaj **Pokaż więcej**, aż przycisk zniknie. Potem tak samo sprawdź **Archiwum** (zarchiwizowany wpis nadal ma publiczną stronę) i **Szkice**.
 3. W sekcji **Wycofanie** wybierz w polu **Powód wycofania** pozycję **Prośba prawna**, kliknij **Wycofaj wpis**, a potem **Tak, wycofaj na zawsze**.
 4. Po komunikacie „Wycofano wpis.” wpis znika ze strony od razu. Wycofania nie da się cofnąć.
 
@@ -292,7 +292,7 @@ npx convex run ingest/cli:eraseRawItem '{"sourceKey":"example-scraper","external
 - **Wpisu.** Jego tytuł, opis i pozostałe pola zostają w bazie, także po wycofaniu.
 - **`url` i `externalId`.** Zostają w wierszu i mogą zawierać słowa z tytułu.
 - **Tekstu już wysłanego do dostawcy AI.** Tego nie da się stąd odwołać.
-- **Kopii zrobionych wcześniej** (`npx convex export`, kopie zapasowe z panelu). Zawierają stary tekst, a ich przywrócenie go odtworzy.
+- **Kopii zrobionych wcześniej** (`npx convex export`, kopie zapasowe z dashboardu Convex). Zawierają stary tekst, a ich przywrócenie go odtworzy.
 - **Kolejnych wersji.** Zmieniona wiadomość przysłana pod nowym `externalId` zapisze się od nowa. Jeśli źródło nie chce tego wcale, wyłącz jego przyjmowanie:
 
   ```bash
