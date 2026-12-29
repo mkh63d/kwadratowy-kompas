@@ -1033,6 +1033,20 @@ describe("status changes", () => {
     },
   );
 
+  it("refuses to publish an event without an end once its start is long past", async () => {
+    const s = await setup();
+    const entry = await entryIn(s, "pending", {
+      type: "event",
+      startsAt: NOW + DAY,
+    });
+    vi.setSystemTime(NOW + 2 * DAY);
+
+    expect(
+      await appErrorCode(ENTRY_ACTIONS.publish(s.moderator, entry._id)),
+    ).toBe("invalid");
+    expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+  });
+
   it("still publishes at the very moment of the deadline", async () => {
     const s = await setup();
     const entry = await entryIn(s, "pending", { deadline: NOW + DAY });
@@ -1124,6 +1138,26 @@ describe("status changes", () => {
     expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
     expect(await addedRows(s.t, before)).toStrictEqual([]);
   });
+
+  it.each(["archive", "withdraw"] as const)(
+    "does not let %s go without a reason",
+    async (action) => {
+      const s = await setup();
+      const entry = await entryIn(s, "published");
+      const before = await fullLog(s.t);
+      const mutation = action === "archive" ? archiveEntry : withdrawEntry;
+      const args = { entryId: entry._id } as unknown as {
+        entryId: string;
+        reason: "error" & "manual";
+      };
+
+      await expect(s.moderator.mutation(mutation, args)).rejects.toThrow(
+        /Validator/,
+      );
+      expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+      expect(await addedRows(s.t, before)).toStrictEqual([]);
+    },
+  );
 
   it.each([
     ["withdraw", "published", { listed: false, bySlug: false }],
