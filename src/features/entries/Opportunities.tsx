@@ -5,7 +5,10 @@ import { EntryList, type ListCopy } from "./EntryList";
 import { Featured } from "./Featured";
 import { parseOpportunityType } from "./labels";
 import { QueryBoundary } from "./QueryBoundary";
+import { SearchField } from "./SearchField";
+import { SearchResults } from "./SearchResults";
 import { TypeFilter } from "./TypeFilter";
+import { useSearchText } from "./useSearchText";
 
 const COPY: ListCopy = {
   label: "Okazje",
@@ -20,37 +23,48 @@ export function Opportunities() {
   const navigate = useNavigate();
   const allLink = useRef<HTMLAnchorElement>(null);
   const heading = useId();
+  const { text, setText, typed, query } = useSearchText();
+  const searching = typed !== "";
 
   return (
     <>
+      <SearchField text={text} onChange={setText} />
       <TypeFilter selected={type} allRef={allLink} />
-      <QueryBoundary resetKey={type}>
-        <div className="space-y-4">
-          <Featured type={type} />
-          <section aria-labelledby={heading} className="space-y-4">
-            <h2 id={heading} className="text-xl font-bold">
-              Okazje
-            </h2>
-            <EntryList
-              headingLevel={3}
-              type={type}
-              copy={type ? { ...COPY, empty: "Brak okazji tego typu." } : COPY}
-              emptyAction={
-                type && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      allLink.current?.focus();
-                      void navigate({ search: "" });
-                    }}
-                  >
-                    Pokaż wszystkie
-                  </Button>
-                )
-              }
-            />
-          </section>
-        </div>
+      <QueryBoundary
+        resetKey={JSON.stringify([type, searching ? query : null])}
+      >
+        {searching ? (
+          <SearchResults query={query} type={type} pending={typed !== query} />
+        ) : (
+          <div className="space-y-4">
+            <Featured type={type} />
+            <section aria-labelledby={heading} className="space-y-4">
+              <h2 id={heading} className="text-xl font-bold">
+                Okazje
+              </h2>
+              <EntryList
+                headingLevel={3}
+                type={type}
+                copy={
+                  type ? { ...COPY, empty: "Brak okazji tego typu." } : COPY
+                }
+                emptyAction={
+                  type && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        allLink.current?.focus();
+                        void navigate({ search: "" });
+                      }}
+                    >
+                      Pokaż wszystkie
+                    </Button>
+                  )
+                }
+              />
+            </section>
+          </div>
+        )}
       </QueryBoundary>
     </>
   );

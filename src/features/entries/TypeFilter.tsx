@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { OPPORTUNITY_TYPES, TYPE_LABELS, type OpportunityType } from "./labels";
 
 const LINK_CLASS =
@@ -12,11 +12,20 @@ export function TypeFilter({
   selected: OpportunityType | undefined;
   allRef: Ref<HTMLAnchorElement>;
 }) {
+  const [params] = useSearchParams();
+  // The other parameters, such as the search text, stay.
+  const searchFor = (type: OpportunityType | undefined) => {
+    const next = new URLSearchParams(params);
+    if (type) next.set("typ", type);
+    else next.delete("typ");
+    return next.toString();
+  };
+
   return (
     <nav aria-label="Typ okazji" className="flex flex-wrap gap-2">
       <Link
         ref={allRef}
-        to={{ search: "" }}
+        to={{ search: searchFor(undefined) }}
         aria-current={selected === undefined ? "page" : undefined}
         className={LINK_CLASS}
       >
@@ -25,7 +34,7 @@ export function TypeFilter({
       {OPPORTUNITY_TYPES.map((type) => (
         <Link
           key={type}
-          to={{ search: `?typ=${type}` }}
+          to={{ search: searchFor(type) }}
           aria-current={selected === type ? "page" : undefined}
           className={LINK_CLASS}
         >
