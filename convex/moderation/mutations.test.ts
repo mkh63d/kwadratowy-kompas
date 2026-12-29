@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { insertEntry, type NewEntry, publishEntry } from "../lib/entries";
-import type { RawItemState } from "../lib/enums";
+import type { EntryStatus, RawItemState } from "../lib/enums";
 import type { AppErrorCode } from "../lib/errors";
 import { transitionRawItem } from "../lib/rawItems";
 import { setSwitch, type SwitchKey } from "../lib/switches";
@@ -18,7 +18,16 @@ vi.mock("../lib/rawItems", async (importOriginal) => {
 
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
 
-const { createEntry, updateEntry } = api.moderation.mutations;
+const {
+  createEntry,
+  updateEntry,
+  publishEntry: publish,
+  rejectEntry,
+  archiveEntry,
+  withdrawEntry,
+  dismissRawItem,
+  reopenRawItem,
+} = api.moderation.mutations;
 
 const NOW = Date.UTC(2027, 0, 10, 12);
 const DAY = 24 * 60 * 60 * 1000;
@@ -795,4 +804,483 @@ describe("updateEntry", () => {
       expect(await appErrorCode(call)).toBe("not_found");
     }
   });
+});
+
+type Caller = Setup["moderator"];
+
+const ENTRY_ACTIONS = {
+  publish: (caller: Caller, entryId: string) =>
+    caller.mutation(publish, { entryId }),
+  reject: (caller: Caller, entryId: string) =>
+    caller.mutation(rejectEntry, { entryId }),
+  archive: (caller: Caller, entryId: string) =>
+    caller.mutation(archiveEntry, { entryId, reason: "manual" }),
+  withdraw: (caller: Caller, entryId: string) =>
+    caller.mutation(withdrawEntry, { entryId, reason: "error" }),
+};
+
+const RAW_ACTIONS = {
+  dismiss: (caller: Caller, rawItemId: string) =>
+    caller.mutation(dismissRawItem, { rawItemId }),
+  reopen: (caller: Caller, rawItemId: string) =>
+    caller.mutation(reopenRawItem, { rawItemId }),
+};
+
+type EntryAction = keyof typeof ENTRY_ACTIONS;
+type RawAction = keyof typeof RAW_ACTIONS;
+
+// Reached through the lifecycle mutations, so that each start is a state that really occurs.
+async function entryIn(
+  s: Setup,
+  status: EntryStatus,
+  fields: Record<string, unknown> = {},
+) {
+  const { _id } = await createdEntry(s, fields);
+  const steps: Record<EntryStatus, EntryAction[]> = {
+    pending: [],
+    published: ["publish"],
+    rejected: ["reject"],
+    archived: ["publish", "archive"],
+    withdrawn: ["publish", "withdraw"],
+  };
+  for (const step of steps[status]) {
+    await ENTRY_ACTIONS[step](s.moderator, _id);
+    tick();
+  }
+  return getEntry(s.t, _id);
+}
+
+async function rawItemIn(s: Setup, state: RawItemState) {
+  if (state !== "processed") return addRawItem(s.t, { state });
+  const rawItemId = await addRawItem(s.t);
+  await s.moderator.mutation(createEntry, {
+    fields: FIELDS,
+    publish: false,
+    rawItemId,
+  });
+  return rawItemId;
+}
+
+function fullLog(t: T) {
+  return t.run((ctx) => ctx.db.query("moderationLog").collect());
+}
+
+async function addedRows(t: T, before: unknown[]) {
+  const rows = await fullLog(t);
+  expect(rows.slice(0, before.length)).toStrictEqual(before);
+  const stamps = ["_id", "_creationTime", "at"];
+  return rows
+    .slice(before.length)
+    .map((row) =>
+      Object.fromEntries(
+        Object.entries(row).filter(([key]) => !stamps.includes(key)),
+      ),
+    );
+}
+
+async function publicView(t: T, slug: string) {
+  const { page } = await t.query(api.entries.queries.list, {
+    paginationOpts: { numItems: 10, cursor: null },
+  });
+  return {
+    listed: page.some((entry) => entry.slug === slug),
+    bySlug: (await t.query(api.entries.queries.getBySlug, { slug })) !== null,
+  };
+}
+
+describe("roles of the status and raw item actions", () => {
+  const starts: Record<EntryAction, EntryStatus> = {
+    publish: "pending",
+    reject: "pending",
+    archive: "published",
+    withdraw: "published",
+  };
+  const rawStarts: Record<RawAction, RawItemState> = {
+    dismiss: "manual",
+    reopen: "discarded",
+  };
+  const actions = [...Object.keys(starts), ...Object.keys(rawStarts)] as (
+    EntryAction | RawAction
+  )[];
+
+  async function prepared(action: EntryAction | RawAction) {
+    const s = await setup();
+    if (action === "dismiss" || action === "reopen") {
+      const id = await rawItemIn(s, rawStarts[action]);
+      return { s, id, run: RAW_ACTIONS[action] };
+    }
+    const { _id } = await entryIn(s, starts[action]);
+    return { s, id: _id, run: ENTRY_ACTIONS[action] };
+  }
+
+  function stored(t: T) {
+    return t.run(async (ctx) => ({
+      entries: await ctx.db.query("entries").collect(),
+      rawItems: await ctx.db.query("rawItems").collect(),
+      log: await ctx.db.query("moderationLog").collect(),
+    }));
+  }
+
+  describe.each(actions)("%s", (action) => {
+    it.each(["moderator", "admin"] as const)(
+      "is open to a %s, who is logged",
+      async (role) => {
+        const { s, id, run } = await prepared(action);
+        const { asUser, userId } = await createUser(s.t, { role });
+        const before = await fullLog(s.t);
+
+        expect(await run(asUser, id)).toBeNull();
+
+        expect(await addedRows(s.t, before)).toMatchObject([{ by: userId }]);
+      },
+    );
+
+    it.each([
+      ["signed out", "unauthenticated"],
+      ["user", "forbidden"],
+    ] as const)("refuses %s with %s", async (who, code) => {
+      const { s, id, run } = await prepared(action);
+      const caller =
+        who === "user" ? (await createUser(s.t, { role: "user" })).asUser : s.t;
+      const before = await stored(s.t);
+
+      expect(await appErrorCode(run(caller, id))).toBe(code);
+      expect(await stored(s.t)).toStrictEqual(before);
+    });
+  });
+});
+
+describe("status changes", () => {
+  type Result = EntryStatus | "conflict";
+  const TABLE: Record<EntryStatus, Record<EntryAction, Result>> = {
+    pending: {
+      publish: "published",
+      reject: "rejected",
+      archive: "conflict",
+      withdraw: "conflict",
+    },
+    published: {
+      publish: "conflict",
+      reject: "conflict",
+      archive: "archived",
+      withdraw: "withdrawn",
+    },
+    archived: {
+      publish: "published",
+      reject: "conflict",
+      archive: "conflict",
+      withdraw: "withdrawn",
+    },
+    rejected: {
+      publish: "conflict",
+      reject: "conflict",
+      archive: "conflict",
+      withdraw: "conflict",
+    },
+    withdrawn: {
+      publish: "conflict",
+      reject: "conflict",
+      archive: "conflict",
+      withdraw: "conflict",
+    },
+  };
+  const cases = Object.entries(TABLE).flatMap(([from, results]) =>
+    Object.entries(results).map(
+      ([action, result]) =>
+        [from as EntryStatus, action as EntryAction, result] as const,
+    ),
+  );
+
+  it.each(cases)("from %s, %s gives %s", async (from, action, result) => {
+    const s = await setup();
+    const entry = await entryIn(s, from);
+    const before = await fullLog(s.t);
+    const call = ENTRY_ACTIONS[action](s.moderator, entry._id);
+
+    if (result === "conflict") {
+      expect(await appErrorCode(call)).toBe("conflict");
+      expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+      expect(await addedRows(s.t, before)).toStrictEqual([]);
+      return;
+    }
+    await call;
+    expect((await getEntry(s.t, entry._id)).status).toBe(result);
+    const restored = from === "archived" && action === "publish";
+    expect(await addedRows(s.t, before)).toStrictEqual([
+      {
+        action: restored ? "restore" : action,
+        by: s.userId,
+        entryId: entry._id,
+        ...(action === "archive" ? { reason: "manual" } : {}),
+        ...(action === "withdraw" ? { reason: "error" } : {}),
+      },
+    ]);
+  });
+
+  it.each(["pending", "archived"] as const)(
+    "refuses to publish an ended %s entry and changes nothing",
+    async (status) => {
+      const s = await setup();
+      const entry = await entryIn(s, status, { deadline: NOW + DAY });
+      vi.setSystemTime(NOW + DAY + 1);
+      const before = await fullLog(s.t);
+
+      expect(
+        await appErrorCode(ENTRY_ACTIONS.publish(s.moderator, entry._id)),
+      ).toBe("invalid");
+      expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+      expect(await addedRows(s.t, before)).toStrictEqual([]);
+    },
+  );
+
+  it("still publishes at the very moment of the deadline", async () => {
+    const s = await setup();
+    const entry = await entryIn(s, "pending", { deadline: NOW + DAY });
+    vi.setSystemTime(NOW + DAY);
+
+    await ENTRY_ACTIONS.publish(s.moderator, entry._id);
+
+    expect((await getEntry(s.t, entry._id)).status).toBe("published");
+  });
+
+  it.each(["rejected", "withdrawn"] as const)(
+    "answers conflict, not invalid, for an ended %s entry",
+    async (status) => {
+      const s = await setup();
+      const entry = await entryIn(s, status, { deadline: NOW + DAY });
+      vi.setSystemTime(NOW + 2 * DAY);
+
+      expect(
+        await appErrorCode(ENTRY_ACTIONS.publish(s.moderator, entry._id)),
+      ).toBe("conflict");
+    },
+  );
+
+  it("restores with the first publication date and without reason or feature", async () => {
+    const s = await setup();
+    const published = await entryIn(s, "published");
+    await s.t.run((ctx) =>
+      ctx.db.patch(published._id, { featuredUntil: NOW + DAY }),
+    );
+    await ENTRY_ACTIONS.archive(s.moderator, published._id);
+    tick();
+
+    await ENTRY_ACTIONS.publish(s.moderator, published._id);
+
+    const restored = await getEntry(s.t, published._id);
+    expect(restored).toMatchObject({
+      status: "published",
+      publishedAt: published.publishedAt,
+    });
+    expect(restored).not.toHaveProperty("archiveReason");
+    expect(restored).not.toHaveProperty("featuredUntil");
+  });
+
+  it.each(["cancelled", "manual"] as const)(
+    "archives as %s",
+    async (reason) => {
+      const s = await setup();
+      const { _id } = await entryIn(s, "published");
+
+      await s.moderator.mutation(archiveEntry, { entryId: _id, reason });
+
+      expect(await getEntry(s.t, _id)).toMatchObject({ archiveReason: reason });
+      expect((await fullLog(s.t)).at(-1)).toMatchObject({ reason });
+    },
+  );
+
+  it.each(["error", "spam", "legal"] as const)(
+    "withdraws as %s",
+    async (reason) => {
+      const s = await setup();
+      const { _id } = await entryIn(s, "published");
+
+      await s.moderator.mutation(withdrawEntry, { entryId: _id, reason });
+
+      expect(await getEntry(s.t, _id)).toMatchObject({
+        withdrawReason: reason,
+      });
+      expect((await fullLog(s.t)).at(-1)).toMatchObject({ reason });
+    },
+  );
+
+  it.each([
+    ["archive", "expired"],
+    ["archive", "duplicate"],
+    ["withdraw", "duplicate"],
+    ["withdraw", "expired"],
+  ])("does not let %s take the reason %s", async (action, reason) => {
+    const s = await setup();
+    const entry = await entryIn(s, "published");
+    const before = await fullLog(s.t);
+    const mutation = action === "archive" ? archiveEntry : withdrawEntry;
+
+    await expect(
+      s.moderator.mutation(mutation, {
+        entryId: entry._id,
+        reason: reason as "error" & "manual",
+      }),
+    ).rejects.toThrow(/Validator/);
+    expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+    expect(await addedRows(s.t, before)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["withdraw", "published", { listed: false, bySlug: false }],
+    ["withdraw", "archived", { listed: false, bySlug: false }],
+    ["reject", "pending", { listed: false, bySlug: false }],
+    ["archive", "published", { listed: false, bySlug: true }],
+  ] as const)(
+    "after %s of a %s entry shows a visitor %o",
+    async (action, from, view) => {
+      const s = await setup();
+      const { _id, slug } = await entryIn(s, from);
+
+      await ENTRY_ACTIONS[action](s.moderator, _id);
+
+      expect(await publicView(s.t, slug)).toStrictEqual(view);
+    },
+  );
+
+  it.each(Object.keys(ENTRY_ACTIONS) as EntryAction[])(
+    "%s answers not_found for a mistyped, foreign or deleted id",
+    async (action) => {
+      const s = await setup();
+      const rawItemId = await addRawItem(s.t);
+      const { _id: deleted } = await storedEntry(s.t);
+      await s.t.run((ctx) => ctx.db.delete(deleted));
+      const before = await fullLog(s.t);
+
+      for (const id of ["", "nonsense", rawItemId, deleted]) {
+        const call = ENTRY_ACTIONS[action](s.moderator, id);
+        expect(await appErrorCode(call)).toBe("not_found");
+      }
+      expect(await addedRows(s.t, before)).toStrictEqual([]);
+    },
+  );
+});
+
+describe("raw item actions", () => {
+  type Result = RawItemState | "conflict";
+  const TABLE: Record<RawItemState, Record<RawAction, Result>> = {
+    waiting_ai: { dismiss: "discarded", reopen: "conflict" },
+    manual: { dismiss: "discarded", reopen: "conflict" },
+    processed: { dismiss: "conflict", reopen: "conflict" },
+    discarded: { dismiss: "conflict", reopen: "manual" },
+  };
+  const cases = Object.entries(TABLE).flatMap(([from, results]) =>
+    Object.entries(results).map(
+      ([action, result]) =>
+        [from as RawItemState, action as RawAction, result] as const,
+    ),
+  );
+
+  it.each(cases)("from %s, %s gives %s", async (from, action, result) => {
+    const s = await setup();
+    const rawItemId = await rawItemIn(s, from);
+    const item = await getRawItem(s.t, rawItemId);
+    const before = await fullLog(s.t);
+    const call = RAW_ACTIONS[action](s.moderator, rawItemId);
+
+    if (result === "conflict") {
+      expect(await appErrorCode(call)).toBe("conflict");
+      expect(await getRawItem(s.t, rawItemId)).toStrictEqual(item);
+      expect(await addedRows(s.t, before)).toStrictEqual([]);
+      return;
+    }
+    await call;
+    expect((await getRawItem(s.t, rawItemId)).state).toBe(result);
+    expect(await addedRows(s.t, before)).toStrictEqual([
+      { action, by: s.userId, rawItemId },
+    ]);
+  });
+
+  it.each([false, true])(
+    "dismisses a waiting item while ai is %s",
+    async (aiEnabled) => {
+      const s = await setup();
+      await flip(s.t, "ai", aiEnabled);
+      const rawItemId = await addRawItem(s.t);
+
+      await RAW_ACTIONS.dismiss(s.moderator, rawItemId);
+
+      expect(await getRawItem(s.t, rawItemId)).toMatchObject({
+        state: "discarded",
+        discardReason: "dismissed",
+      });
+    },
+  );
+
+  it("gives the same item back after dismiss and reopen, with both steps logged", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t, { state: "manual" });
+    const item = await getRawItem(s.t, rawItemId);
+
+    await RAW_ACTIONS.dismiss(s.moderator, rawItemId);
+    tick();
+    await RAW_ACTIONS.reopen(s.moderator, rawItemId);
+
+    expect(await getRawItem(s.t, rawItemId)).toStrictEqual(item);
+    expect((await fullLog(s.t)).map((row) => row.action)).toStrictEqual([
+      "dismiss",
+      "reopen",
+    ]);
+  });
+
+  it.each(["waiting_ai", "processed"] as const)(
+    "does not reopen or dismiss an item erased while %s",
+    async (state) => {
+      const s = await setup();
+      const rawItemId = await rawItemIn(s, state);
+      await s.t.mutation(internal.ingest.cli.eraseRawItem, {
+        sourceKey: OPEN,
+        externalId: "ext-1",
+      });
+      const item = await getRawItem(s.t, rawItemId);
+      const before = await fullLog(s.t);
+
+      for (const action of ["reopen", "dismiss"] as const) {
+        const call = RAW_ACTIONS[action](s.moderator, rawItemId);
+        expect(await appErrorCode(call)).toBe("conflict");
+      }
+      expect(await getRawItem(s.t, rawItemId)).toStrictEqual(item);
+      expect(await addedRows(s.t, before)).toStrictEqual([]);
+    },
+  );
+
+  it("leaves a waiting item alone when the second step fails", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t);
+    const actual =
+      await vi.importActual<typeof import("../lib/rawItems")>(
+        "../lib/rawItems",
+      );
+    vi.mocked(transitionRawItem)
+      .mockImplementationOnce(actual.transitionRawItem)
+      .mockRejectedValueOnce(new Error("boom"));
+
+    await expect(RAW_ACTIONS.dismiss(s.moderator, rawItemId)).rejects.toThrow(
+      "boom",
+    );
+
+    expect((await getRawItem(s.t, rawItemId)).state).toBe("waiting_ai");
+    expect(await fullLog(s.t)).toStrictEqual([]);
+  });
+
+  it.each(Object.keys(RAW_ACTIONS) as RawAction[])(
+    "%s answers not_found for a mistyped, foreign or deleted id",
+    async (action) => {
+      const s = await setup();
+      const { _id: entryId } = await storedEntry(s.t);
+      const deleted = await addRawItem(s.t);
+      await s.t.run((ctx) => ctx.db.delete(deleted));
+      const before = await fullLog(s.t);
+
+      for (const id of ["", "nonsense", entryId, deleted]) {
+        const call = RAW_ACTIONS[action](s.moderator, id);
+        expect(await appErrorCode(call)).toBe("not_found");
+      }
+      expect(await addedRows(s.t, before)).toStrictEqual([]);
+    },
+  );
 });
