@@ -3,22 +3,11 @@ import type {
   Cost,
   DiscardReason,
   EntryStatus,
-  EntryType,
   ModerationAction,
   RawItemState,
   Stage,
   WithdrawReason,
 } from "../../../convex/lib/enums";
-
-export const TYPE_LABELS: Record<EntryType, string> = {
-  dofinansowanie: "Dofinansowanie",
-  konkurs: "Konkurs",
-  hackathon: "Hackathon",
-  szkolenie: "Szkolenie",
-  event: "Wydarzenie",
-  news: "News",
-  ogloszenie: "Ogłoszenie",
-};
 
 export const STAGE_LABELS: Record<Stage, string> = {
   idea: "Pomysł",

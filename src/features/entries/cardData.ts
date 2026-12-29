@@ -28,7 +28,9 @@ function machineDate(timestamp: number, boundary: DateBoundary): string {
   return time === "" ? date : new Date(timestamp).toISOString();
 }
 
-export function mainDate(entry: PublicEntry): EntryDate {
+export function mainDate(
+  entry: Pick<PublicEntry, "type" | "startsAt" | "endsAt" | "deadline">,
+): EntryDate {
   const event = isEventType(entry.type);
   if (event && entry.startsAt !== undefined) {
     return {

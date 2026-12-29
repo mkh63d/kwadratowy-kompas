@@ -610,6 +610,29 @@ describe("/panel/wpisy", () => {
     expect(rows()[0]).toHaveTextContent("Do 10 maja 2027");
   });
 
+  it("dates rows by the same rule as the public cards", async () => {
+    set(
+      "pending",
+      [
+        entry("a", {
+          type: "event",
+          endsAt: Date.UTC(2027, 4, 12, 21, 59),
+          deadline: Date.UTC(2027, 4, 1, 21, 59),
+        }),
+        entry("b", { type: "event", startsAt: Date.UTC(2027, 4, 9, 22) }),
+      ],
+      "Exhausted",
+    );
+    open("/panel/wpisy");
+    await screen.findByRole("navigation", { name: "Status wpisów" });
+    expect(rows()[0]).toHaveTextContent("Do 12 maja 2027");
+    // A start without a time must not name the previous day in UTC.
+    expect(rows()[1]!.querySelector("time")).toHaveAttribute(
+      "datetime",
+      "2027-05-10",
+    );
+  });
+
   const openList = async (path: string) => {
     const router = open(path);
     await screen.findByRole("navigation", { name: "Status wpisów" });

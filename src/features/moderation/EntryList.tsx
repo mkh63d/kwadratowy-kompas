@@ -2,11 +2,12 @@ import { usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Link, useSearchParams } from "react-router";
 import { api } from "../../../convex/_generated/api";
-import { isEventType } from "../../../convex/lib/entryDates";
 import type { EntryStatus } from "../../../convex/lib/enums";
-import { formatDateRange, formatDateTime } from "../../lib/dates";
+import { formatDateTime } from "../../lib/dates";
+import { mainDate } from "../entries/cardData";
+import { TYPE_LABELS } from "../entries/labels";
 import { EmptyState } from "./EmptyState";
-import { STATUS_LABELS, TYPE_LABELS } from "./labels";
+import { STATUS_LABELS } from "./labels";
 import { LINK_CLASS } from "./linkClass";
 import { PAGE_SIZE, PagedList } from "./PagedList";
 import { viewFrom } from "./viewFrom";
@@ -17,25 +18,8 @@ type Row = FunctionReturnType<
 >["page"][number];
 
 function MainDate({ entry }: { entry: Row }) {
-  const { type, startsAt, endsAt, deadline } = entry;
-  if (type === "news") return null;
-  if (isEventType(type) && startsAt !== undefined) {
-    return (
-      <time dateTime={new Date(startsAt).toISOString()}>
-        {formatDateRange(startsAt, endsAt)}
-      </time>
-    );
-  }
-  const until = deadline ?? endsAt;
-  if (until === undefined) return "Bez terminu";
-  return (
-    <>
-      Do{" "}
-      <time dateTime={new Date(until).toISOString()}>
-        {formatDateTime(until, "end")}
-      </time>
-    </>
-  );
+  const { text, dateTime } = mainDate(entry);
+  return dateTime ? <time dateTime={dateTime}>{text}</time> : text;
 }
 
 function EntryRow({ entry }: { entry: Row }) {
@@ -51,7 +35,7 @@ function EntryRow({ entry }: { entry: Row }) {
         </Link>
       </h2>
       <p className="text-sm">
-        <MainDate entry={entry} />
+        {entry.type !== "news" && <MainDate entry={entry} />}
       </p>
       <p className="text-sm text-slate-600">
         Ostatnia zmiana:{" "}

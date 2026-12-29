@@ -16,7 +16,8 @@ import {
   type FieldName,
   type FormValues,
 } from "./entryFormModel";
-import { COST_LABELS, STAGE_LABELS, TYPE_LABELS } from "./labels";
+import { TYPE_LABELS } from "../entries/labels";
+import { COST_LABELS, STAGE_LABELS } from "./labels";
 
 const PERSONAL_DATA_HINT =
   "Nie przepisuj prywatnych telefonów ani adresów. Kontakt do organizatora jest w porządku.";
