@@ -609,3 +609,45 @@ describe("the way back to the queue", () => {
     ).toHaveAttribute("href", "/panel");
   });
 });
+
+describe("the menu link to the open form", () => {
+  const newLink = () => screen.getByRole("link", { name: "Nowy wpis" });
+
+  it("keeps the typed text before saving", async () => {
+    open();
+    const user = await fill();
+    await user.click(newLink());
+    expect(field("Tytuł")).toHaveValue("Nabór");
+    expect(newLink()).toHaveFocus();
+  });
+
+  it.each([
+    ["/panel/wpisy/nowy", "Zapisz jako szkic"],
+    ["/panel/wpisy/nowy?surowa=raw1", "Odrzuć pozycję"],
+  ])("gives an empty form after %s was done with", async (path, action) => {
+    mocks.item = rawItem();
+    open(path);
+    const user = await fill();
+    await user.click(button(action));
+    await user.click(newLink());
+    expect(field("Tytuł")).toHaveValue("");
+    expect(field("Rodzaj")).toHaveFocus();
+  });
+
+  it("does so a second time", async () => {
+    open();
+    for (let round = 0; round < 2; round += 1) {
+      const user = await fill();
+      await user.click(button("Zapisz jako szkic"));
+      await user.click(newLink());
+      expect(field("Tytuł")).toHaveValue("");
+    }
+  });
+});
+
+it("shows a raw item whose dates are unusable", async () => {
+  mocks.item = rawItem({ postedAt: 9e15, receivedAt: 9e15 });
+  openRaw();
+  await title();
+  expect(screen.getByText("example-scraper")).toBeInTheDocument();
+});

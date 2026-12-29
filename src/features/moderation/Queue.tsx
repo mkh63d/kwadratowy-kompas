@@ -4,12 +4,13 @@ import {
   usePaginatedQuery,
 } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useEffect } from "react";
+import { Link, useSearchParams } from "react-router";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { Button } from "../../components/ui/Button";
-import { formatDateTime } from "../../lib/dates";
 import { SubmitButton } from "../account/SubmitButton";
+import { EmptyState } from "./EmptyState";
+import { ItemDate } from "./ItemDate";
 import { DISCARD_LABELS, QUEUE_LABELS, type QueueState } from "./labels";
 import { LINK_CLASS } from "./linkClass";
 import { PAGE_SIZE, PagedList } from "./PagedList";
@@ -30,9 +31,8 @@ type Actions = {
   reopen: (id: Id<"rawItems">) => void;
 };
 
-// Source name, excerpt and address come from outside: text only, never markup.
+// Source name and excerpt come from outside: text only, never markup.
 function RawRow({ item, actions }: { item: Row; actions: Actions }) {
-  const at = item.postedAt ?? item.receivedAt;
   const textId = `raw-${item._id}`;
   const busy = actions.busy.has(item._id);
   // The second click of a double click may land on the row that moved up.
@@ -42,11 +42,11 @@ function RawRow({ item, actions }: { item: Row; actions: Actions }) {
   return (
     <>
       <p className="text-sm text-slate-600">
-        {item.sourceName} · {item.postedAt ? "wysłano" : "otrzymano"}{" "}
-        <time dateTime={new Date(at).toISOString()}>{formatDateTime(at)}</time>
+        {item.sourceName}
+        <ItemDate item={item} />
         {item.discardReason && ` · ${DISCARD_LABELS[item.discardReason]}`}
       </p>
-      <p id={textId} className="text-sm whitespace-pre-wrap">
+      <p id={textId} className="line-clamp-10 text-sm whitespace-pre-wrap">
         {item.erased ? "Treść tej pozycji została usunięta." : item.excerpt}
       </p>
       {item.state === "discarded" ? (
@@ -85,18 +85,6 @@ function RawRow({ item, actions }: { item: Row; actions: Actions }) {
   );
 }
 
-function EmptyQueue() {
-  const navigate = useNavigate();
-  return (
-    <div className="space-y-2">
-      <p>Kolejka jest pusta.</p>
-      <Button onClick={() => void navigate("/panel/wpisy/nowy")}>
-        Dodaj wpis
-      </Button>
-    </div>
-  );
-}
-
 // "The queue" is both open sections, so an empty one has to ask about the other.
 function EmptySection({ state }: { state: QueueState }) {
   const other = state === "manual" ? "waiting_ai" : "manual";
@@ -105,19 +93,37 @@ function EmptySection({ state }: { state: QueueState }) {
     state === "discarded" ? "skip" : { state: other },
     { initialNumItems: 1 },
   );
+  const { results, status, loadMore } = rest;
+  // The one row asked for can be handled by someone else before the end.
+  useEffect(() => {
+    if (status === "CanLoadMore" && results.length === 0) loadMore(1);
+  }, [status, results.length, loadMore]);
   if (state === "discarded") return <p>Nie ma odrzuconych pozycji.</p>;
-  if (rest.results.length > 0) return <p>Nie ma tu żadnych pozycji.</p>;
-  return rest.status === "Exhausted" ? <EmptyQueue /> : <p>Wczytuję…</p>;
+  if (results.length > 0) return <p>Nie ma tu żadnych pozycji.</p>;
+  if (status !== "Exhausted") return <p>Wczytuję…</p>;
+  return <EmptyState text="Kolejka jest pusta." />;
 }
 
-function Section({ state, actions }: { state: QueueState; actions: Actions }) {
+function Section({
+  state,
+  actions,
+  isOwn,
+}: {
+  state: QueueState;
+  actions: Actions;
+  isOwn: (id: string) => boolean;
+}) {
   const paged = usePaginatedQuery(
     api.moderation.queries.listRawItems,
     { state },
     { initialNumItems: PAGE_SIZE },
   );
   return (
-    <PagedList paged={paged} empty={<EmptySection state={state} />}>
+    <PagedList
+      paged={paged}
+      empty={<EmptySection state={state} />}
+      isOwn={isOwn}
+    >
       {(item) => <RawRow item={item} actions={actions} />}
     </PagedList>
   );
@@ -128,7 +134,7 @@ export default function Queue() {
   const state = viewFrom(params.get("stan"), QUEUE_LABELS, "manual");
   const dismiss = useMutation(api.moderation.mutations.dismissRawItem);
   const reopen = useMutation(api.moderation.mutations.reopenRawItem);
-  const { busy, notice, run } = useRowActions();
+  const { busy, done, failures, run, isOwn } = useRowActions(state);
   const { isWebSocketConnected } = useConvexConnectionState();
   const waiting = busy.size > 0 && !isWebSocketConnected;
   const actions: Actions = {
@@ -160,17 +166,18 @@ export default function Queue() {
       )}
       {/* Sticky: the row that was acted on may be far down the page. */}
       <div role="status" className="sticky top-0 bg-white text-sm">
+        {failures.map(([id, text]) => (
+          <p key={id} className="py-2 text-red-700">
+            {text}
+          </p>
+        ))}
         {waiting ? (
           <p className="py-2 text-red-700">{WAITING_MESSAGE}</p>
         ) : (
-          notice && (
-            <p className={notice.failed ? "py-2 text-red-700" : "py-2"}>
-              {notice.text}
-            </p>
-          )
+          done && <p className="py-2">{done}</p>
         )}
       </div>
-      <Section key={state} state={state} actions={actions} />
+      <Section key={state} state={state} actions={actions} isOwn={isOwn} />
     </div>
   );
 }

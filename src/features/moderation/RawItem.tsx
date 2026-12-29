@@ -1,9 +1,9 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../convex/_generated/api";
 import { Card } from "../../components/ui/Card";
-import { formatDateTime } from "../../lib/dates";
 import { isAllowedUrl } from "./entryFormModel";
 import { History } from "./History";
+import { ItemDate } from "./ItemDate";
 
 export type RawItemDetails = NonNullable<
   FunctionReturnType<typeof api.moderation.queries.getRawItem>
@@ -11,16 +11,13 @@ export type RawItemDetails = NonNullable<
 
 // Everything here comes from outside: it is rendered as text, never as markup.
 export function RawItem({ item }: { item: RawItemDetails }) {
-  const at = item.postedAt ?? item.receivedAt;
   return (
     <>
       <Card className="space-y-2">
         <h2 className="text-base font-semibold">Treść źródłowa</h2>
         <p className="text-sm wrap-break-word text-slate-600">
-          {item.sourceName} · {item.postedAt ? "wysłano" : "otrzymano"}{" "}
-          <time dateTime={new Date(at).toISOString()}>
-            {formatDateTime(at)}
-          </time>
+          {item.sourceName}
+          <ItemDate item={item} />
         </p>
         {item.erased ? (
           <p className="text-sm">Treść tej pozycji została usunięta.</p>

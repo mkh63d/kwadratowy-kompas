@@ -1,11 +1,11 @@
 import { usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { api } from "../../../convex/_generated/api";
 import { isEventType } from "../../../convex/lib/entryDates";
 import type { EntryStatus } from "../../../convex/lib/enums";
-import { Button } from "../../components/ui/Button";
 import { formatDateRange, formatDateTime } from "../../lib/dates";
+import { EmptyState } from "./EmptyState";
 import { STATUS_LABELS, TYPE_LABELS } from "./labels";
 import { LINK_CLASS } from "./linkClass";
 import { PAGE_SIZE, PagedList } from "./PagedList";
@@ -63,18 +63,6 @@ function EntryRow({ entry }: { entry: Row }) {
   );
 }
 
-function Empty() {
-  const navigate = useNavigate();
-  return (
-    <div className="space-y-2">
-      <p>Nie ma tu żadnych wpisów.</p>
-      <Button onClick={() => void navigate("/panel/wpisy/nowy")}>
-        Dodaj wpis
-      </Button>
-    </div>
-  );
-}
-
 function Entries({ status }: { status: EntryStatus }) {
   const paged = usePaginatedQuery(
     api.moderation.queries.listEntries,
@@ -82,7 +70,10 @@ function Entries({ status }: { status: EntryStatus }) {
     { initialNumItems: PAGE_SIZE },
   );
   return (
-    <PagedList paged={paged} empty={<Empty />}>
+    <PagedList
+      paged={paged}
+      empty={<EmptyState text="Nie ma tu żadnych wpisów." />}
+    >
       {(entry) => <EntryRow entry={entry} />}
     </PagedList>
   );

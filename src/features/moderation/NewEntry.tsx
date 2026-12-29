@@ -1,6 +1,6 @@
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { api } from "../../../convex/_generated/api";
 import type { RawItemState } from "../../../convex/lib/enums";
 import { SubmitButton } from "../account/SubmitButton";
@@ -61,8 +61,17 @@ function Result({ done }: { done: Done }) {
   );
 }
 
-function Editor({ item }: { item?: RawItemDetails }) {
+function Editor({
+  item,
+  takeFocus = false,
+  onDone,
+}: {
+  item?: RawItemDetails;
+  takeFocus?: boolean;
+  onDone?: () => void;
+}) {
   const entry = useNewEntry(item);
+  const [focusOnMount] = useState(takeFocus);
   const { problem, done, busy } = entry;
   const { isWebSocketConnected } = useConvexConnectionState();
   const form = useRef<HTMLFormElement>(null);
@@ -78,6 +87,15 @@ function Editor({ item }: { item?: RawItemDetails }) {
   useEffect(() => {
     if (done) result.current?.focus();
   }, [done]);
+
+  useEffect(() => {
+    if (done) onDone?.();
+  }, [done, onDone]);
+
+  useEffect(() => {
+    if (!focusOnMount) return;
+    form.current?.querySelector<HTMLElement>("select, input")?.focus();
+  }, [focusOnMount]);
 
   const usedMeanwhile = !done && !busy && item && !isOpen(item.state);
   const save = (publish: boolean) =>
@@ -183,9 +201,25 @@ function FromRawItem({ rawItemId }: { rawItemId: string }) {
   );
 }
 
+// The menu link leads here again: a saved form makes way, typed text stays.
+function Blank({ takeFocus }: { takeFocus: boolean }) {
+  const { key } = useLocation();
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [form, setForm] = useState(0);
+  const saved = useCallback(() => setSavedAt(key), [key]);
+  if (savedAt !== null && savedAt !== key) {
+    setSavedAt(null);
+    setForm(form + 1);
+  }
+  return <Editor key={form} takeFocus={takeFocus} onDone={saved} />;
+}
+
 export default function NewEntry() {
   const [params] = useSearchParams();
+  const { key } = useLocation();
+  const [arrivedAt] = useState(key);
   const rawItemId = params.get("surowa");
-  if (rawItemId === null) return <Editor />;
+  // On arrival the heading has the focus; a later form takes it itself.
+  if (rawItemId === null) return <Blank takeFocus={key !== arrivedAt} />;
   return <FromRawItem key={rawItemId} rawItemId={rawItemId} />;
 }

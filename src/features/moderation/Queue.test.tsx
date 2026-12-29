@@ -107,12 +107,12 @@ function open(path: string) {
   const router = createMemoryRouter(buildRoutes(features, false), {
     initialEntries: [path],
   });
-  render(
+  const view = render(
     <StrictMode>
       <RouterProvider router={router} />
     </StrictMode>,
   );
-  return router;
+  return Object.assign(router, { unmount: view.unmount });
 }
 
 const openQueue = async (path = "/panel") => {
@@ -154,10 +154,16 @@ afterEach(() => {
 describe("panel links and roles", () => {
   it.each(["/panel", "/panel/wpisy"])(
     "asks nothing about %s for a reader or a signed-out person",
-    (path) => {
+    async (path) => {
+      // Loaded first: a screen still on its way would ask nothing either way.
+      const first = open(path);
+      await screen.findByRole("navigation", { name: /^(Sekcje|Status) / });
+      first.unmount();
+      mocks.asked.mockClear();
       for (const role of ["user", null]) {
         mocks.role = role;
         open(path);
+        await act(() => Promise.resolve());
       }
       expect(mocks.asked).not.toHaveBeenCalled();
       expect(
@@ -426,7 +432,184 @@ describe("/panel", () => {
   });
 });
 
+describe("a queue that others work on", () => {
+  const spyOnFocus = () => vi.spyOn(HTMLElement.prototype, "focus");
+
+  it("does not scroll to the row that replaces one taken by someone else", async () => {
+    set("manual", [raw("a"), raw("b")], "Exhausted");
+    await openQueue();
+    act(() => dismissIn(0).focus());
+    const focus = spyOnFocus();
+    set("manual", [raw("b")], "Exhausted");
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it("scrolls to the focused row after one's own action, only that once", async () => {
+    set("manual", [raw("a"), raw("b")], "Exhausted");
+    mocks.dismiss.mockImplementation(() => {
+      set("manual", [raw("b")], "Exhausted");
+      return Promise.resolve(null);
+    });
+    await openQueue();
+    const user = userEvent.setup();
+    const focus = spyOnFocus();
+    await user.click(dismissIn(0));
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+    set("manual", [raw("a"), raw("b")], "Exhausted");
+    act(() => dismissIn(0).focus());
+    set("manual", [raw("b")], "Exhausted");
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it("scrolls to the first new row only when more was asked for", async () => {
+    const batch = Array.from({ length: 20 }, (_, i) => raw(`r${i}`));
+    set("manual", batch, "CanLoadMore");
+    await openQueue();
+    act(() => screen.getByRole("button", { name: "Pokaż więcej" }).focus());
+    const focus = spyOnFocus();
+    set("manual", [...batch, raw("new")], "Exhausted");
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it("lets go of the focus after a click outside the rows", async () => {
+    set("manual", [raw("a"), raw("b")], "Exhausted");
+    await openQueue();
+    act(() => dismissIn(0).focus());
+    act(() => dismissIn(0).blur());
+    fireEvent.pointerDown(screen.getByRole("heading", { level: 1 }));
+    set("manual", [raw("b")], "Exhausted");
+    expect(document.body).toHaveFocus();
+  });
+
+  it("does not take the focus from elsewhere", async () => {
+    set("manual", [raw("a"), raw("b")], "Exhausted");
+    await openQueue();
+    act(() => dismissIn(0).focus());
+    // No blur with a new target: only the check of the focused element is left.
+    const link = screen.getByRole("link", { name: "Czeka na AI" });
+    act(() => {
+      dismissIn(0).blur();
+      link.focus();
+    });
+    set("manual", [raw("b")], "Exhausted");
+    expect(link).toHaveFocus();
+  });
+
+  it("loads on until the other section shows a row or ends", async () => {
+    set("waiting_ai", [], "CanLoadMore");
+    await openQueue();
+    expect(mocks.loadMore).toHaveBeenCalledWith(1);
+    set("waiting_ai", [], "Exhausted");
+    expect(screen.getByText("Kolejka jest pusta.")).toBeVisible();
+  });
+
+  it.each([
+    ["/panel", "manual", "Kolejka jest pusta."],
+    ["/panel/wpisy", "pending", "Nie ma tu żadnych wpisów."],
+  ])(
+    "keeps the focus when a row replaces the button of %s",
+    async (path, key, text) => {
+      open(path);
+      const add = await screen.findByRole("button", { name: "Dodaj wpis" });
+      act(() => add.focus());
+      const region = statusOf(text);
+      set(key, [key === "manual" ? raw("a") : entry("a")], "Exhausted");
+      expect(region).toHaveFocus();
+    },
+  );
+
+  it("keeps the focus when the other section gets a row", async () => {
+    await openQueue();
+    const add = screen.getByRole("button", { name: "Dodaj wpis" });
+    act(() => add.focus());
+    const region = statusOf("Kolejka jest pusta.");
+    set("waiting_ai", [raw("a")], "Exhausted");
+    expect(region).toHaveFocus();
+  });
+
+  it("locks each row on its own", async () => {
+    set("manual", [raw("a"), raw("b")], "Exhausted");
+    mocks.dismiss.mockReturnValue(new Promise(() => {}));
+    await openQueue();
+    const user = userEvent.setup();
+    await user.click(dismissIn(0));
+    await user.click(dismissIn(1));
+    expect(mocks.dismiss).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads on when the whole first batch is gone", async () => {
+    const batch = Array.from({ length: 20 }, (_, i) => raw(`r${i}`));
+    set("manual", batch, "CanLoadMore");
+    await openQueue();
+    expect(mocks.loadMore).not.toHaveBeenCalled();
+    set("manual", [], "CanLoadMore");
+    expect(mocks.loadMore).toHaveBeenCalledWith(20);
+  });
+
+  it("wants a full batch, not just one row", async () => {
+    set("manual", [raw("a")], "CanLoadMore");
+    await openQueue();
+    expect(mocks.loadMore).toHaveBeenCalledWith(20);
+  });
+
+  it("shows no waiting message while nothing is pending", async () => {
+    mocks.connected = false;
+    set("manual", [raw("a")], "Exhausted");
+    await openQueue();
+    expect(screen.queryByText(/Brak połączenia/)).not.toBeInTheDocument();
+  });
+
+  it("keeps an error until that row is tried again", async () => {
+    set("manual", [raw("a"), raw("b")], "Exhausted");
+    mocks.dismiss.mockRejectedValueOnce(appError("conflict"));
+    await openQueue();
+    const user = userEvent.setup();
+    const failure = "Ta pozycja została już obsłużona.";
+    await user.click(dismissIn(0));
+    await user.click(dismissIn(1));
+    expect(screen.getByText(failure)).toBeInTheDocument();
+    expect(screen.getByText("Pozycja odrzucona.")).toBeInTheDocument();
+    await user.click(dismissIn(0));
+    expect(screen.queryByText(failure)).not.toBeInTheDocument();
+  });
+
+  it("drops the messages with the section", async () => {
+    set("manual", [raw("a")], "Exhausted");
+    mocks.dismiss.mockRejectedValueOnce(appError("conflict"));
+    await openQueue();
+    const user = userEvent.setup();
+    await user.click(dismissIn(0));
+    await user.click(screen.getByRole("link", { name: "Czeka na AI" }));
+    expect(screen.queryByText(/już obsłużona/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ postedAt: Date.UTC(2026, 10, 5, 12) }, "wysłano 5 listopada 2026"],
+    [{ postedAt: 9e15 }, "otrzymano 1 grudnia 2026"],
+    [{ postedAt: 9e15, receivedAt: 9e15 }, "example-scraper<"],
+  ])("shows a usable date of %o", async (patch, expected) => {
+    set("manual", [raw("a", patch)], "Exhausted");
+    await openQueue();
+    const meta = rows()[0]!.querySelector("p")!;
+    expect(`${meta.textContent}<`).toContain(expected);
+  });
+});
+
 describe("/panel/wpisy", () => {
+  it("dates a call by its end when it has no deadline", async () => {
+    set(
+      "pending",
+      [entry("a", { endsAt: Date.UTC(2027, 4, 10, 21, 59) })],
+      "Exhausted",
+    );
+    open("/panel/wpisy");
+    await screen.findByRole("navigation", { name: "Status wpisów" });
+    expect(rows()[0]).toHaveTextContent("Do 10 maja 2027");
+  });
+
   const openList = async (path: string) => {
     const router = open(path);
     await screen.findByRole("navigation", { name: "Status wpisów" });

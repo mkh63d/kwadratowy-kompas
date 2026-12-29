@@ -36,24 +36,39 @@ function useWholeBatches({ results, status, loadMore }: Paged<unknown>) {
 
 /**
  * Rows leave the list whenever someone handles them, also while a person is on
- * one, so the focus is moved to the row that takes its place.
+ * one, so the focus is moved to the row that takes its place. The page scrolls
+ * to it only after the person's own action.
  */
 export function PagedList<Item extends { _id: string }>({
   paged,
   empty,
+  isOwn,
   children,
 }: {
   paged: Paged<Item>;
   empty: ReactNode;
+  isOwn?: (id: string) => boolean;
   children: (item: Item) => ReactNode;
 }) {
   const { results, status } = paged;
   const loadNextBatch = useWholeBatches(paged);
+  const container = useRef<HTMLDivElement>(null);
   const message = useRef<HTMLDivElement>(null);
+  const askedForMore = useRef(false);
   const list = useRef<HTMLUListElement>(null);
   const focused = useRef<string | typeof MORE | null>(null);
   const previousIds = useRef<string[]>([]);
   const countBeforeMore = useRef(0);
+
+  // A click on nothing focusable reports no new focus target.
+  useEffect(() => {
+    function release({ target }: PointerEvent) {
+      const hit = (target as Element).closest("li, button");
+      if (!hit || !container.current?.contains(hit)) focused.current = null;
+    }
+    document.addEventListener("pointerdown", release);
+    return () => document.removeEventListener("pointerdown", release);
+  }, []);
 
   useLayoutEffect(() => {
     const before = previousIds.current;
@@ -61,21 +76,26 @@ export function PagedList<Item extends { _id: string }>({
     const last = focused.current;
     if (last === null || document.activeElement !== document.body) return;
     let index: number;
+    let own: boolean;
     if (last === MORE) {
       if (status !== "Exhausted") return;
       index = countBeforeMore.current;
+      own = askedForMore.current;
     } else {
       if (previousIds.current.includes(last)) return;
       index = before.indexOf(last);
+      own = isOwn?.(last) ?? false;
     }
     const rows = list.current?.children;
     const row = rows?.[Math.min(index, rows.length - 1)];
-    ((row as HTMLElement | undefined) ?? message.current)?.focus();
+    const next = (row as HTMLElement | undefined) ?? message.current;
+    next?.focus({ preventScroll: !own });
   });
 
   const loading = results.length === 0 && status !== "Exhausted";
   return (
     <div
+      ref={container}
       className="space-y-4"
       onBlur={(event) => {
         const next = event.relatedTarget;
@@ -113,9 +133,11 @@ export function PagedList<Item extends { _id: string }>({
           onFocus={() => {
             focused.current = MORE;
             countBeforeMore.current = results.length;
+            askedForMore.current = false;
           }}
           onClick={() => {
             focused.current = MORE;
+            askedForMore.current = true;
             countBeforeMore.current = results.length;
             loadNextBatch();
           }}
