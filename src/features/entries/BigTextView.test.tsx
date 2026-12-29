@@ -21,20 +21,40 @@ describe("BigText", () => {
     expect(container.firstElementChild?.className).toBe(`@container ${CLASS}`);
   });
 
+  const paragraphClass =
+    "leading-[0] font-extrabold tracking-[-0.04em] wrap-anywhere";
+  const prefixClass =
+    "text-[length:max(1rem,0.3em)] leading-[1.2] tracking-[-0.04em] whitespace-pre after:content-['\\A']";
+
   it.each([
-    ["5000 zł", "min(var(--big-max),100cqi/var(--big-em))", "3.85"],
     [
-      "a text of seventeen",
-      "min(0.6*var(--big-max),100cqi/var(--big-em))",
-      "7.5",
+      "do 5000 zł",
+      "text-[length:max(1rem,min(var(--big-max),100cqi/var(--big-em)))]",
+      "leading-[1.04]",
+      "3.90",
     ],
-    ["x".repeat(41), "text-[length:1.125rem]", ""],
-  ])("sizes %s", (text, size, em) => {
+    [
+      "do 5000 zł na drużynę",
+      "text-[length:max(1rem,min(0.6*var(--big-max),100cqi/var(--big-em)))]",
+      "leading-[1.04]",
+      "7.50",
+    ],
+    [
+      `do 1${"x".repeat(40)}`,
+      "text-[length:1.125rem]",
+      "leading-[1.15]",
+      undefined,
+    ],
+  ])("sizes %s", (text, size, lineHeight, em) => {
     const { container } = render(<BigText text={text} className={CLASS} />);
     const paragraph = container.querySelector("p")!;
-    expect(paragraph.className).toContain(size);
-    expect(paragraph.className).toContain("wrap-anywhere");
-    expect(paragraph.style.getPropertyValue("--big-em").slice(0, 4)).toBe(em);
+    expect(
+      [paragraph, ...paragraph.querySelectorAll("span")].map(
+        (element) => element.className,
+      ),
+    ).toEqual([`${paragraphClass} ${size}`, prefixClass, lineHeight]);
+    const width = paragraph.style.getPropertyValue("--big-em");
+    expect(width ? Number(width).toFixed(2) : undefined).toBe(em);
   });
 
   it("marks up a date, prefix included", () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fromWarsawInput, type DateBoundary } from "../../lib/dates";
 import { amountOf, labelsOf, mainDate, shortDate } from "./cardData";
 import { entry } from "./testEntry";
@@ -138,6 +138,12 @@ describe("shortDate", () => {
     );
   });
 
+  it("adds the year when only the start is far", () => {
+    expect(shortDate(event("2026-01-01", "2027-03-01"), now).text).toBe(
+      "1 sty 2026 – 1 mar 2027",
+    );
+  });
+
   it.each([
     ["2027-01-18", "Do 18 stycznia"],
     ["2027-11-05", "Do 5 listopada"],
@@ -159,6 +165,31 @@ describe("shortDate", () => {
     expect(shortDate(entry({ type: "konkurs", deadline }), now).text).toBe(
       "Do 31 lipca",
     );
+    const nextDay = Date.parse("2027-07-31T22:30Z");
+    expect(
+      shortDate(entry({ type: "konkurs", deadline: nextDay }), now).text,
+    ).toBe("Do 1 sierpnia");
+  });
+
+  it("formats the days whatever the zone of the machine", async () => {
+    const Real = Intl.DateTimeFormat;
+    // A machine west of UTC: the zone a formatter gets when it names none.
+    const spy = vi
+      .spyOn(Intl, "DateTimeFormat")
+      .mockImplementation(function (locales, options) {
+        return new Real(locales, { timeZone: "Pacific/Pago_Pago", ...options });
+      });
+    try {
+      vi.resetModules();
+      const fresh = await import("./cardData");
+      const deadline = at("2027-01-18", "", "end");
+      expect([
+        fresh.shortDate(event("2027-01-14"), now).text,
+        fresh.shortDate(entry({ type: "konkurs", deadline }), now).text,
+      ]).toEqual(["14 sty", "Do 18 stycznia"]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("counts an event that ends at midnight into the next day, as mainDate", () => {
