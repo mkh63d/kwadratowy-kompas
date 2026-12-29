@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { EntryType } from "../../../convex/lib/enums";
 import { Button } from "../../components/ui/Button";
 import { EntryCard } from "./EntryCard";
+import { EntryRows, RowPlaceholders } from "./EntryRows";
 import { useNow } from "./useNow";
 import { useEntryList } from "./useEntryList";
 
@@ -16,12 +17,13 @@ export function EntryList({
   type,
   copy,
   emptyAction,
-  headingLevel,
+  rows = false,
 }: {
   type: EntryType | undefined;
   copy: ListCopy;
   emptyAction?: ReactNode;
-  headingLevel?: 2 | 3;
+  /** One block of rows, with placeholders and the empty text on a card. */
+  rows?: boolean;
 }) {
   const { entries, busy, hasMore, lastRequest, showMore } = useEntryList(type);
   const now = useNow();
@@ -49,22 +51,36 @@ export function EntryList({
 
   return (
     <div className="space-y-4">
-      {entries.length > 0 && (
-        <ul ref={list} aria-label={copy.label} className="space-y-4">
-          {entries.map((entry) => (
-            <li key={entry.slug}>
-              <EntryCard entry={entry} now={now} headingLevel={headingLevel} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {/* Stays mounted: screen readers often skip a region that appears with its text. */}
-      <div role="status">
-        {busy && <p>Wczytuję…</p>}
-        {empty && <p>{copy.empty}</p>}
-        {!busy && !empty && <p className="sr-only">{announcement}</p>}
+      {entries.length > 0 &&
+        (rows ? (
+          <EntryRows
+            ref={list}
+            label={copy.label}
+            entries={entries}
+            now={now}
+          />
+        ) : (
+          <ul ref={list} aria-label={copy.label} className="space-y-4">
+            {entries.map((entry) => (
+              <li key={entry.slug}>
+                <EntryCard entry={entry} now={now} />
+              </li>
+            ))}
+          </ul>
+        ))}
+      {/* Not `Card`: swapping elements would mount the status region anew. */}
+      <div
+        className={`space-y-4 ${rows && empty ? "rounded-card bg-card p-card" : ""}`}
+      >
+        {/* Stays mounted: screen readers often skip a region that appears with its text. */}
+        <div role="status">
+          {busy && <p>Wczytuję…</p>}
+          {empty && <p>{copy.empty}</p>}
+          {!busy && !empty && <p className="sr-only">{announcement}</p>}
+        </div>
+        {empty && emptyAction}
       </div>
-      {empty && emptyAction}
+      {rows && busy && entries.length === 0 && <RowPlaceholders />}
       {entries.length > 0 && hasMore && (
         <Button
           variant="secondary"

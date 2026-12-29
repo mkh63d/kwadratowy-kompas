@@ -1,3 +1,4 @@
+import { Card } from "../components/ui/Card";
 import { PageHeading } from "../components/ui/PageHeading";
 import { Opportunities } from "../features/entries/Opportunities";
 import { getEnv } from "../lib/env";
@@ -10,16 +11,18 @@ const SUBSCRIPTIONS = [
 
 export function HomePage() {
   return (
-    <section className="mx-auto max-w-3xl space-y-4">
+    <section className="space-y-4">
       <PageHeading title="Kwadratowy Kompas" />
       {getEnv().convexUrl === undefined ? (
-        <p>Ta strona potrzebuje połączenia z serwerem.</p>
+        <Card>
+          <p>Ta strona potrzebuje połączenia z serwerem.</p>
+        </Card>
       ) : (
         <>
           <Opportunities />
           <p className="flex flex-wrap gap-4">
             {SUBSCRIPTIONS.map(({ href, label }) => (
-              <a key={href} href={href} className="link-block max-w-full">
+              <a key={href} href={href} className="link-block">
                 {label}
               </a>
             ))}

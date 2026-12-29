@@ -39,11 +39,11 @@ export function Opportunities() {
           <div className="space-y-4">
             <Featured type={type} />
             <section aria-labelledby={heading} className="space-y-4">
-              <h2 id={heading} className="text-xl font-bold">
-                Okazje
+              <h2 id={heading} className="text-heading">
+                Wszystkie okazje
               </h2>
               <EntryList
-                headingLevel={3}
+                rows
                 type={type}
                 copy={
                   type ? { ...COPY, empty: "Brak okazji tego typu." } : COPY

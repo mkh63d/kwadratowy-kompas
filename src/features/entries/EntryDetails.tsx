@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { PublicEntry } from "../../../convex/lib/publicEntry";
-import { amountOf, datesOf, labelsOf, mainDate } from "./cardData";
+import { amountOf, datesOf, labelsOf, mainDate, placeOf } from "./cardData";
 import { ExternalLink } from "./ExternalLink";
 import { httpsUrl } from "./httpsUrl";
 import { TYPE_LABELS } from "./labels";
@@ -20,10 +20,7 @@ export function EntryDetails({
   const hostId = useId();
   // News has no closing date to miss.
   const undatedNews = entry.type === "news" && !date.dateTime;
-  const place =
-    entry.location && entry.isOnline
-      ? `${entry.location} (także online)`
-      : entry.location || (entry.isOnline ? "Online" : undefined);
+  const place = placeOf(entry);
   return (
     <article className="space-y-4 wrap-break-word">
       <p className="text-muted text-sm">{TYPE_LABELS[entry.type]}</p>

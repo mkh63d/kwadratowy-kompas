@@ -1,5 +1,6 @@
 import { Component, useRef, type ReactNode, type RefObject } from "react";
 import { Button } from "../../components/ui/Button";
+import { Card } from "../../components/ui/Card";
 
 type Props = { resetKey: string | undefined; children: ReactNode };
 
@@ -38,11 +39,13 @@ class Boundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div role="alert" className="space-y-4">
-        <p>Coś poszło nie tak. Spróbuj ponownie.</p>
-        <Button variant="secondary" onClick={this.retry}>
-          Wczytaj ponownie
-        </Button>
+      <div role="alert">
+        <Card className="space-y-4">
+          <p>Coś poszło nie tak. Spróbuj ponownie.</p>
+          <Button variant="secondary" onClick={this.retry}>
+            Wczytaj ponownie
+          </Button>
+        </Card>
       </div>
     );
   }

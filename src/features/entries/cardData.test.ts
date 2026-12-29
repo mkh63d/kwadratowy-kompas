@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { fromWarsawInput, type DateBoundary } from "../../lib/dates";
-import { amountOf, labelsOf, mainDate, shortDate } from "./cardData";
+import {
+  amountOf,
+  dateBadge,
+  headlineOf,
+  labelsOf,
+  mainDate,
+  placeOf,
+  shortDate,
+} from "./cardData";
 import { entry } from "./testEntry";
 
 function at(date: string, time = "", boundary: DateBoundary = "start") {
@@ -271,5 +279,139 @@ describe("amountOf", () => {
     );
     expect(amountOf(entry({ amountMaxPln: 0 }))).toBeUndefined();
     expect(amountOf(entry({}))).toBeUndefined();
+  });
+});
+
+describe("headlineOf", () => {
+  const now = at("2027-01-02");
+
+  it.each(["event", "hackathon", "szkolenie"] as const)(
+    "takes the date of %s, with the amount below",
+    (type) => {
+      expect(
+        headlineOf(
+          entry({ type, startsAt: at("2027-01-14"), amountText: "do 500 zł" }),
+          now,
+        ),
+      ).toEqual({
+        big: { text: "14 sty", dateTime: "2027-01-14" },
+        other: { text: "do 500 zł" },
+      });
+    },
+  );
+
+  it.each(["dofinansowanie", "konkurs", "ogloszenie"] as const)(
+    "takes the trimmed amount of %s, with the full date below",
+    (type) => {
+      expect(
+        headlineOf(
+          entry({
+            type,
+            deadline: at("2027-01-18", "", "end"),
+            amountText: "  do 5000 zł ",
+          }),
+          now,
+        ),
+      ).toEqual({
+        big: { text: "do 5000 zł" },
+        other: { text: "Do 18 stycznia 2027", dateTime: "2027-01-18" },
+      });
+    },
+  );
+
+  it.each([undefined, "   "])(
+    "falls back to the date without an amount (%j)",
+    (amountText) => {
+      expect(
+        headlineOf(
+          entry({ deadline: at("2027-01-18", "", "end"), amountText }),
+          now,
+        ),
+      ).toEqual({
+        big: { text: "Do 18 stycznia", dateTime: "2027-01-18" },
+        other: undefined,
+      });
+    },
+  );
+
+  it("takes the publication day of news", () => {
+    const publishedAt = at("2026-12-28", "10:00");
+    expect(headlineOf(entry({ type: "news", publishedAt }), now).big).toEqual({
+      text: "28 gru",
+      dateTime: new Date(publishedAt).toISOString(),
+    });
+  });
+});
+
+describe("dateBadge", () => {
+  const now = at("2027-01-02");
+  const event = (from: string, to?: string) =>
+    dateBadge(
+      entry({
+        type: "event",
+        startsAt: at(from),
+        endsAt: to === undefined ? undefined : at(to, "", "end"),
+      }),
+      now,
+    );
+
+  it("says from when an event has a start or ends the same day", () => {
+    const badge = { caption: "Od", parts: [{ day: "8", month: "sty" }] };
+    expect(event("2027-01-08")).toEqual(badge);
+    expect(event("2027-01-08", "2027-01-08")).toEqual(badge);
+  });
+
+  it("draws a range within a month as one part, across months as two", () => {
+    expect(event("2027-01-23", "2027-01-25")).toEqual({
+      caption: "Od–do",
+      parts: [{ day: "23–25", month: "sty" }],
+    });
+    expect(event("2027-01-28", "2027-02-03")).toEqual({
+      caption: "Od–do",
+      parts: [
+        { day: "28", month: "sty" },
+        { day: "3", month: "lut" },
+      ],
+    });
+  });
+
+  it("keeps the year of a far date with the month", () => {
+    expect(event("2027-12-05")?.parts).toEqual([
+      { day: "5", month: "gru 2027" },
+    ]);
+  });
+
+  it("says until for a deadline", () => {
+    expect(
+      dateBadge(entry({ deadline: at("2027-01-18", "", "end") }), now),
+    ).toEqual({ caption: "Do", parts: [{ day: "18", month: "sty" }] });
+  });
+
+  it("shows the publication day of news, whatever its other dates", () => {
+    expect(
+      dateBadge(
+        entry({
+          type: "news",
+          publishedAt: at("2026-12-28", "10:00"),
+          deadline: at("2027-01-18", "", "end"),
+        }),
+        now,
+      ),
+    ).toEqual({ caption: "Z dnia", parts: [{ day: "28", month: "gru" }] });
+  });
+
+  it("has nothing to draw without a date", () => {
+    expect(dateBadge(entry({}), now)).toBeNull();
+  });
+});
+
+describe("placeOf", () => {
+  it.each([
+    [{ location: "Łódź" }, "Łódź"],
+    [{ isOnline: true }, "Online"],
+    [{ location: "Łódź", isOnline: true }, "Łódź (także online)"],
+    [{}, undefined],
+  ])("reads %j", (fields, place) => {
+    expect(placeOf(entry(fields))).toBe(place);
   });
 });

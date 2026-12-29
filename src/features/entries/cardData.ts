@@ -123,6 +123,70 @@ export function shortDate(entry: DatedEntry, now: number): EntryDate {
   };
 }
 
+export type Headline = {
+  big: EntryDate;
+  /** The one of date and amount that is not the big text. */
+  other?: EntryDate;
+};
+
+function publicationDate(publishedAt: number, now: number): EntryDate {
+  const day = calendarDay(publishedAt, "start");
+  return {
+    text: shortRange(day, day, now),
+    dateTime: new Date(publishedAt).toISOString(),
+  };
+}
+
+/** Which text of an entry is the big one, and which goes below it. */
+export function headlineOf(entry: PublicEntry, now: number): Headline {
+  const amount = amountOf(entry)?.trim() || undefined;
+  const other = amount ? { text: amount } : undefined;
+  if (entry.type === "news") {
+    return { big: publicationDate(entry.publishedAt, now), other };
+  }
+  if (isEventType(entry.type) || !amount) {
+    const big = shortDate(entry, now);
+    return { big, other };
+  }
+  const date = mainDate(entry);
+  return { big: { text: amount }, other: date };
+}
+
+export type DateBadge = {
+  caption: "Od" | "Do" | "Od–do" | "Z dnia";
+  /** Two for a range across months. */
+  parts: { day: string; month: string }[];
+};
+
+/** The date as the list draws it. News show their publication day. */
+export function dateBadge(entry: PublicEntry, now: number): DateBadge | null {
+  const badge = (caption: DateBadge["caption"], from: number, to = from) => ({
+    caption,
+    parts: shortRange(from, to, now)
+      .split(" – ")
+      .map((part) => {
+        const [day = "", ...month] = part.split(" ");
+        return { day, month: month.join(" ") };
+      }),
+  });
+  if (entry.type === "news") {
+    return badge("Z dnia", calendarDay(entry.publishedAt, "start"));
+  }
+  const term = termOf(entry);
+  if (!term) return null;
+  if ("until" in term) return badge("Do", calendarDay(term.until, "end"));
+  const from = calendarDay(term.from, "start");
+  const to = term.to === undefined ? from : calendarDay(term.to, "end");
+  return badge(from === to ? "Od" : "Od–do", from, to);
+}
+
+export function placeOf(entry: PublicEntry): string | undefined {
+  if (entry.location && entry.isOnline) {
+    return `${entry.location} (także online)`;
+  }
+  return entry.location || (entry.isOnline ? "Online" : undefined);
+}
+
 /** Every date of an entry, for its page. */
 export function datesOf(entry: PublicEntry): (EntryDate & { label: string })[] {
   const signup = isEventType(entry.type) ? "Zapisy do" : "Zgłoszenia do";
