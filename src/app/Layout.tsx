@@ -3,15 +3,19 @@ import {
   useQueries,
   type RequestForQueries,
 } from "convex/react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { NavLink, Outlet } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Role } from "../../convex/lib/enums";
 import { BackendStatus } from "./BackendStatus";
+import { BrandLink } from "./BrandLink";
+import { MENU_LINK_CLASS } from "./menuLinkClass";
 import { OfflineBanner } from "./OfflineBanner";
 import { PanelLinksProvider, RoleLinks } from "./PanelPage";
 import type { FeatureLink } from "./router";
+import { MAIN_ID, SkipLink } from "./SkipLink";
 import { SourceLink } from "./SourceLink";
+import { useHeaderHeight } from "./useHeaderHeight";
 
 export type NavItem = { path: string; label: string };
 export type RouteLink = FeatureLink & { path: string };
@@ -55,40 +59,51 @@ export function Layout({
   const footerLinks = links.filter((link) => link.place === "footer");
   // Readers ask who they are only when some footer link depends on the answer.
   const needsRole = !offline && footerLinks.some((link) => link.minRole);
+  const header = useRef<HTMLElement>(null);
+  const main = useRef<HTMLElement>(null);
+  useHeaderHeight(header);
   return (
     <>
+      <SkipLink target={main} />
       {offline ? <OfflineBanner /> : <BackendStatus />}
-      <header className="border-b border-slate-200">
-        <nav
-          aria-label="Główna nawigacja"
-          className="mx-auto flex max-w-3xl gap-4 p-4"
-        >
-          <NavLink
-            to="/"
-            end
-            className="rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-indigo-600"
+      <header
+        ref={header}
+        className="bg-canvas desk:static narrow:static sticky top-0 z-10"
+      >
+        <div className="max-w-page px-gutter desk:pt-5 desk:pb-3 mx-auto flex min-h-14 flex-wrap items-center gap-x-1 py-1.5 md:gap-x-5 md:py-2.5">
+          <BrandLink />
+          <nav
+            aria-label="Główna nawigacja"
+            className="ml-auto flex flex-wrap justify-end gap-1 md:ml-0 md:justify-start"
           >
-            Start
-          </NavLink>
-          {nav.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className="rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-indigo-600"
-            >
-              {item.label}
+            <NavLink to="/" end className={MENU_LINK_CLASS}>
+              Start
             </NavLink>
-          ))}
-        </nav>
+            {nav.map((item) => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                className={MENU_LINK_CLASS}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        </div>
       </header>
-      <main className="mx-auto max-w-3xl p-8">
+      <main
+        ref={main}
+        id={MAIN_ID}
+        tabIndex={-1}
+        className="max-w-page px-gutter mx-auto py-6 focus-visible:-outline-offset-3 md:py-8"
+      >
         <PanelLinksProvider
           links={links.filter((link) => link.place === "panel")}
         >
           <Outlet />
         </PanelLinksProvider>
       </main>
-      <footer className="mx-auto max-w-3xl px-8 py-4 text-sm text-slate-600">
+      <footer className="max-w-page px-gutter text-muted mx-auto py-4 text-sm">
         {needsRole ? (
           <SignedInFooterLinks links={footerLinks} />
         ) : (

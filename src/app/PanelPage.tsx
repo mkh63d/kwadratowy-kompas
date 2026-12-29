@@ -13,6 +13,7 @@ import type { Role } from "../../convex/lib/enums";
 import { PageHeading } from "../components/ui/PageHeading";
 import { getEnv } from "../lib/env";
 import type { RouteLink } from "./Layout";
+import { MENU_LINK_CLASS } from "./menuLinkClass";
 import { hasRole } from "./roleRank";
 
 type PanelRole = Exclude<Role, "user">;
@@ -20,6 +21,11 @@ type PanelRole = Exclude<Role, "user">;
 const ROLE_NAMES: Record<PanelRole, string> = {
   moderator: "moderator",
   admin: "administrator",
+};
+
+const ROLE_ACCENTS: Record<PanelRole, string> = {
+  moderator: "blue",
+  admin: "yellow",
 };
 
 const PanelLinks = createContext<RouteLink[]>([]);
@@ -51,13 +57,13 @@ export function RoleLinks({
   );
   if (visible.length === 0) return null;
   return (
-    <nav aria-label={label} className={`flex flex-wrap gap-4 ${className}`}>
+    <nav aria-label={label} className={`flex flex-wrap gap-1 ${className}`}>
       {visible.map((link) => (
         <NavLink
           key={`${link.path} ${link.label}`}
           to={link.path}
           end
-          className="rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-indigo-600 aria-[current=page]:underline"
+          className={MENU_LINK_CLASS}
         >
           {link.label}
         </NavLink>
@@ -97,10 +103,7 @@ function RoleGate({
     const back = new URLSearchParams({ powrot: pathname + search });
     notice = (
       <p>
-        <Link
-          to={`/konto?${back}`}
-          className="rounded text-indigo-600 underline focus-visible:outline-2 focus-visible:outline-indigo-600"
-        >
+        <Link to={`/konto?${back}`} className="link">
           Zaloguj się
         </Link>
         , żeby otworzyć panel.
@@ -150,7 +153,11 @@ export function PanelPage({
     page.current?.querySelector("h1")?.focus();
   }, []);
   return (
-    <section ref={page} className="space-y-4">
+    <section
+      ref={page}
+      data-accent={ROLE_ACCENTS[minRole]}
+      className="mx-auto max-w-3xl space-y-4"
+    >
       <PageHeading title={title} />
       {getEnv().convexUrl === undefined ? (
         <p>Ta strona potrzebuje połączenia z serwerem.</p>
