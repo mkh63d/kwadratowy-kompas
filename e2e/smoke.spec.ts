@@ -57,3 +57,19 @@ test("entry page says it needs the server in offline mode", async ({
     page.getByText("Ta strona potrzebuje połączenia z serwerem."),
   ).toBeVisible();
 });
+
+for (const [path, heading] of [
+  ["/panel", "Kolejka"],
+  ["/panel/wpisy", "Wpisy"],
+] as const) {
+  test(`${path} says it needs the server in offline mode`, async ({ page }) => {
+    await page.goto(path);
+    await expect(
+      page.getByRole("heading", { level: 1, name: heading }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Ta strona potrzebuje połączenia z serwerem."),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Panel" })).toHaveCount(0);
+  });
+}

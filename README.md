@@ -1,10 +1,10 @@
 # Kwadratowy Kompas
 
-Kwadratowy Kompas ma zbierać w jednym miejscu to, co dzieje się w Łodzi: dofinansowania, konkursy, hackathony, szkolenia, wydarzenia branżowe i newsy. Docelowo AI wyciąga wpisy ze źródeł, a człowiek (moderator) zatwierdza je przed publikacją. Aplikacja ma działać pod adresem `app.kwadratkreatywny.pl`.
+Kwadratowy Kompas ma zbierać w jednym miejscu to, co dzieje się w Łodzi: dofinansowania, konkursy, hackathony, szkolenia, wydarzenia branżowe i newsy. Docelowo AI wyciąga wpisy ze źródeł, a człowiek (moderator) zatwierdza je przed publikacją. Aplikacja działa pod adresem [app.kwadratkreatywny.pl](https://app.kwadratkreatywny.pl).
 
 ## Stan projektu
 
-Repozytorium jest na etapie szkieletu. Działa strona główna i strona 404, warstwa dostawców AI w backendzie (mock i adapter zgodny z OpenAI) oraz narzędzia zespołu: testy, CI i ścieżki pracy. W backendzie działają też logowanie e-mailem, role i przełączniki, na razie bez ekranów. Zbierania wpisów, moderacji ani wdrożenia pod docelowym adresem jeszcze nie ma. Plan i specyfikacje kolejnych etapów są w katalogu [specs/](specs/).
+Działa lista okazji na stronie głównej i strona wpisu, logowanie e-mailem oraz panel moderacji: ręczne dodawanie, edycja, publikacja i wycofywanie wpisów. Backend przyjmuje surowe wiadomości przez `/ingest`, ma role i przełączniki (te na razie bez ekranów) oraz warstwę dostawców AI (mock i adapter zgodny z OpenAI). Analizy AI, strony z newsami, wyszukiwarki, RSS i iCal jeszcze nie ma. Plan i specyfikacje kolejnych etapów są w katalogu [specs/](specs/).
 
 ## Spis treści
 
@@ -27,7 +27,7 @@ Repozytorium jest na etapie szkieletu. Działa strona główna i strona 404, war
 
 ## Stack
 
-- Frontend: Vite + React 19 + TypeScript (strict) + Tailwind 4, docelowo wdrażany na Vercel.
+- Frontend: Vite + React 19 + TypeScript (strict) + Tailwind 4, wdrażany na Vercel.
 - Backend: [Convex](https://www.convex.dev/) (baza, zapytania, mutacje, akcje).
 - Walidacja: Zod na każdej granicy (zmienne środowiskowe, odpowiedzi AI, formularze).
 - Testy: Vitest + Testing Library, `convex-test`, smoke Playwright.
@@ -141,7 +141,7 @@ Reguły dla agentów (i ludzi) są w [CLAUDE.md](CLAUDE.md). Zadania pochodzą z
 
 ## Deploy
 
-Kompas nie jest jeszcze wdrożony. Środowiska (deploymenty Convex, projekt Vercel, sekrety w GitHubie, domena `app.kwadratkreatywny.pl`) to osobny etap planu.
+Kompas działa pod adresem [app.kwadratkreatywny.pl](https://app.kwadratkreatywny.pl).
 
 Mechanizm jest w repozytorium: backend wdraża Convex, frontend Vercel, a oba kroki uruchamia workflow `.github/workflows/deploy.yml`. W `vercel.json` automatyczne wdrożenia z Gita są wyłączone, więc wdraża tylko workflow. Bez sekretów `CONVEX_DEPLOY_KEY`, `VERCEL_TOKEN`, `VERCEL_ORG_ID` i `VERCEL_PROJECT_ID` w środowisku `production` workflow niczego nie wdroży i napisze, których brakuje. Konfiguracja krok po kroku (skrypt `npm run setup:deploy` albo ręcznie) i ochrona gałęzi `main`: [docs/deployment.md](docs/deployment.md).
 

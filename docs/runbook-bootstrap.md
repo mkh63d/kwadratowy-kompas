@@ -63,7 +63,7 @@ Na produkcji nigdy nie ustawiaj `AUTH_LOG_LEVEL=DEBUG` ani `AUTH_LOG_SECRETS=tru
 
 ## 3. Pierwszy administrator
 
-Ekranów logowania jeszcze nie ma, więc konto zakłada się z terminala. Podstaw swój e-mail i hasło (co najmniej 10 znaków). Hasło zostaje w historii terminala.
+Pierwsze konto zakłada się z terminala, bo nie ma jeszcze nikogo, kto mógłby nadać mu rolę. Podstaw swój e-mail i hasło (co najmniej 10 znaków). Hasło zostaje w historii terminala.
 
 `> /dev/null` jest ważne: odpowiedź zawiera tokeny sesji. Nie usuwaj tego i nie wklejaj nigdzie wyniku.
 
@@ -219,7 +219,7 @@ Ekranu do tego jeszcze nie ma (zadanie dla 3.2).
 
 ### Jeden użytkownik
 
-1. Otwórz panel: `npx convex dashboard` (chmura: dashboard.convex.dev), zakładka Data.
+1. Otwórz dashboard Convex: `npx convex dashboard` (chmura: dashboard.convex.dev), zakładka Data.
 2. W tabeli `users` znajdź konto po e-mailu i skopiuj jego `_id`.
 3. W tabeli `authSessions` usuń wszystkie wiersze z tym `userId`.
 
@@ -253,11 +253,24 @@ Gdy źródło prosi o usunięcie treści, zachowaj kolejność: **najpierw wycof
 
 ### Krok 1: wycofaj wpis
 
-**Dziś nie ma jeszcze komendy ani ekranu do wycofywania wpisów** (ekran moderacji to osobne zadanie). Nic też jeszcze nie tworzy wpisów z surowych wiadomości, bo analiza AI to pusta akcja. Jeśli mimo to wiersz w tabeli `rawItems` (jak go znaleźć: krok 2) ma wypełnione `entryId`, przekaż wycofanie programiście i dopiero po nim przejdź do kroku 3. Nie zmieniaj statusu wpisu ręcznie w panelu: pominiesz kolejkę Discorda.
+Potrzebne jest konto z rolą `moderator` albo `admin` ([sekcja 3](#3-pierwszy-administrator)). `<adres strony>` to wartość `SITE_URL` z sekcji 2.
+
+1. Wejdź na `<adres strony>/konto` i zaloguj się. Kliknij **Panel** w stopce, a w menu panelu **Wpisy**.
+2. Wybierz **Opublikowane** i kliknij tytuł wpisu. Lista pokazuje po 20 wpisów, więc zanim uznasz, że wpisu nie ma, klikaj **Pokaż więcej**, aż przycisk zniknie. Potem tak samo sprawdź **Archiwum** (zarchiwizowany wpis nadal ma publiczną stronę) i **Szkice**.
+3. W sekcji **Wycofanie** wybierz w polu **Powód wycofania** pozycję **Prośba prawna**, kliknij **Wycofaj wpis**, a potem **Tak, wycofaj na zawsze**.
+4. Po komunikacie „Wycofano wpis.” wpis znika ze strony od razu. Wycofania nie da się cofnąć.
+
+Szkic (**Szkice**) nie jest publiczny i nie ma sekcji **Wycofanie**. Zamknij go w sekcji **Odrzucenie**: **Odrzuć wpis**, potem **Tak, odrzuć na zawsze**.
+
+**Masz tylko surową wiadomość?** Znajdź jej wiersze jak w kroku 2 i sprawdź pole `entryId`. Puste: z wiadomości nie powstał wpis, przejdź do kroku 2. Wypełnione: otwórz `<adres strony>/panel/wpisy/<entryId>` i wycofaj ten wpis. Sprawdź tak **każdy** wiersz.
+
+**Wpis został scalony** (widać „Scalono z wpisem:” i link)? Sam jest już niewidoczny, ale otwórz też wpis z linku. Scalenie dopisuje mu źródło, a nie przenosi treści. Jeśli jego treść pochodzi ze źródła, które prosi o usunięcie, wycofaj także jego.
+
+Nie zmieniaj statusu wpisu ręcznie w dashboardzie Convex: pominiesz kolejkę Discorda i historię zmian.
 
 ### Krok 2: znajdź `externalId`
 
-1. Otwórz panel: `npx convex dashboard`, zakładka Data, tabela `rawItems`.
+1. Otwórz dashboard Convex: `npx convex dashboard`, zakładka Data, tabela `rawItems`.
 2. Znajdź wiersze z `sourceKey` równym `example-scraper` i adresem w `url`, o który chodzi (dla wiadomości bez adresu szukaj po `text`).
 3. Skopiuj `externalId` **każdego** takiego wiersza. Po zmianie treści u źródła ten sam adres może mieć kilka wierszy.
 
@@ -279,7 +292,7 @@ npx convex run ingest/cli:eraseRawItem '{"sourceKey":"example-scraper","external
 - **Wpisu.** Jego tytuł, opis i pozostałe pola zostają w bazie, także po wycofaniu.
 - **`url` i `externalId`.** Zostają w wierszu i mogą zawierać słowa z tytułu.
 - **Tekstu już wysłanego do dostawcy AI.** Tego nie da się stąd odwołać.
-- **Kopii zrobionych wcześniej** (`npx convex export`, kopie zapasowe z panelu). Zawierają stary tekst, a ich przywrócenie go odtworzy.
+- **Kopii zrobionych wcześniej** (`npx convex export`, kopie zapasowe z dashboardu Convex). Zawierają stary tekst, a ich przywrócenie go odtworzy.
 - **Kolejnych wersji.** Zmieniona wiadomość przysłana pod nowym `externalId` zapisze się od nowa. Jeśli źródło nie chce tego wcale, wyłącz jego przyjmowanie:
 
   ```bash

@@ -37,16 +37,28 @@ flowchart LR
 
 | Katalog w `convex/` | Co robi                                    | Stan                               |
 | ------------------- | ------------------------------------------ | ---------------------------------- |
-| `accounts`          | konta, role (`user`, `moderator`, `admin`) | działa (bez ekranów)               |
+| `accounts`          | konta, role (`user`, `moderator`, `admin`) | działa, ekran `/konto`             |
 | `switches`          | przełączniki kroków przepływu              | działa (bez ekranów)               |
 | `sources`           | źródła, tokeny i raporty z przebiegów      | działa                             |
 | `health`            | `ping` dla banera o braku połączenia       | działa                             |
-| `entries`           | wpisy i publiczne zapytania                | zapytania i crony puste            |
+| `entries`           | wpisy i publiczne zapytania                | lista, strona wpisu, archiwizacja  |
+| `moderation`        | kolejka, edycja i statusy wpisów           | działa, ekrany `/panel`            |
 | `ingest`            | przyjmowanie wpisów                        | `/ingest` i `/ingest/run` działają |
 | `extraction`        | analiza AI                                 | pusta akcja                        |
 | `discord`           | kolejka i wysyłka                          | wysyłka pusta                      |
 
 Katalog `api/` to funkcje Vercel (MCP, podgląd linków, RSS, iCal, sitemap); na razie odpowiadają 501. Z `convex/` wolno w nich importować jako wartość tylko `_generated/api.js`, resztę przez `import type`. Importy względne mają rozszerzenie `.js`, a testy leżą w `api/_tests/`.
+
+We froncie `src/features/entries/` to strony dla czytelników (lista na `/`, wpis na `/w/:slug`), a `src/features/moderation/` to panel (`/panel`). Reguły, które obie strony muszą rozumieć tak samo, mają po jednym miejscu:
+
+| Plik                               | Co rozstrzyga                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| `convex/moderation/contract.ts`    | pola wpisu i ich limity (Zod), wspólne dla formularza i serwera          |
+| `convex/lib/entryDates.ts`         | kiedy wpis się kończy, etykiety czasowe, kolejność na liście             |
+| `src/features/entries/cardData.ts` | jak pokazać datę, kwotę i etykiety wpisu (datę także na liście w panelu) |
+| `src/features/entries/labels.ts`   | nazwy typów wpisów                                                       |
+
+W `upcoming`, `search` i `expireFeatured` na razie nie ma logiki.
 
 ## Reguła wrapperów
 
@@ -72,6 +84,18 @@ Nie zmieniaj tych danych „na skróty” przez `ctx.db`, bo helpery pilnują pr
 W `convex/`, nigdy w komponentach React. Czyste funkcje pomocnicze, których potrzebuje więcej niż jedna funkcja, trafiają do `convex/lib/`, ale dopiero gdy pojawi się drugi użytkownik (sugestia startera: najpierw kod we własnej funkcji, wspólny dopiero po uzgodnieniu z zespołem). Komponent woła `api.<nazwa>.<rola>.<funkcja>` i wyświetla wynik.
 
 Zod pilnuje granic: zmienne środowiska (`src/lib/env.ts`, `convex/ai/config.ts`), odpowiedzi modelu i formularze.
+
+## Panel i kolejny ekran
+
+Czytelnik nie pobiera panelu: `src/features/moderation/LazyScreens.tsx` ładuje każdy ekran przez `React.lazy`, dopiero po przejściu kontroli roli. Nie importuj ekranów panelu, formularza ani `contract.ts` w kodzie stron publicznych, bo trafią do głównej paczki.
+
+Nowy ekran panelu:
+
+1. Komponent ładowany leniwie, jak w `LazyScreens.tsx`.
+2. Wpis w `feature.tsx` (nowej funkcji albo `moderation`, gdzie domyślny eksport jest tablicą): `path` pod `/panel`, `order` i `element` owinięty w `PanelPage` z `title` i `minRole`.
+3. Link w menu panelu: `links: [{ place: "panel", label: "…", minRole: "moderator" }]`. `place: "footer"` daje link w stopce. Bez `links` ekran ma tylko adres.
+
+`PanelPage` tylko ukrywa ekran. Dane chronią wrappery w `convex/`.
 
 ## Katalog `convex/_generated/`
 
@@ -120,7 +144,7 @@ Podział na dwa PR-y wynika z pliku wspólnego `convex/schema.ts`: kontrakt dany
    };
    ```
 
-   `src/app/router.tsx` zbiera takie pliki przez `import.meta.glob("../features/*/feature.tsx")`, waliduje Zodem (`path` zaczyna się od `/`, `navLabel` niepusty, jeśli jest, `order` liczba) i sam buduje trasy oraz menu. Nie edytujesz routera ani layoutu. Trasę bez linku w menu (np. `/w/:slug`, wpisanie kodu, ekran moderatora) rejestrujesz bez `navLabel`.
+   `src/app/router.tsx` zbiera takie pliki przez `import.meta.glob("../features/*/feature.tsx")`, waliduje Zodem (`path` zaczyna się od `/`, `navLabel` niepusty, jeśli jest, `order` liczba) i sam buduje trasy oraz menu. Nie edytujesz routera ani layoutu. Trasę bez linku w menu (np. `/w/:slug`, wpisanie kodu, ekran moderatora) rejestrujesz bez `navLabel`. Domyślny eksport może też być tablicą takich obiektów, a `links` dodaje linki w stopce i w menu panelu (patrz [Panel i kolejny ekran](#panel-i-kolejny-ekran)).
 
    W trybie offline (brak `VITE_CONVEX_URL`) nie ma providera Convex, więc `useQuery` i pozostałe hooki rzucają błąd, a w miejscu strony pojawia się komunikat (layout zostaje). Strona z danymi sprawdza `getEnv().convexUrl` i komponent z zapytaniem renderuje tylko, gdy adres jest ustawiony.
 
