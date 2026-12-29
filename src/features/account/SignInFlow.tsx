@@ -1,6 +1,7 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -14,6 +15,7 @@ import { Button } from "../../components/ui/Button";
 import { Field } from "../../components/ui/Field";
 import { Input } from "../../components/ui/Input";
 import { errorCodeOf } from "../../lib/errors";
+import { isConnectionLost } from "./connection";
 import { StepHeading } from "./StepHeading";
 import { SubmitButton } from "./SubmitButton";
 import { useFocusOnChange } from "./useFocusOnChange";
@@ -61,7 +63,7 @@ type Errors = Partial<Record<"email" | "password" | "code", string>>;
 function useStepForm(notify: StepProps["notify"]) {
   const form = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Errors>({});
-  const { busy, submit } = useSubmit();
+  const { busy, submit: send } = useSubmit();
 
   useEffect(() => {
     form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -75,6 +77,18 @@ function useStepForm(notify: StepProps["notify"]) {
       setErrors({});
       run();
     };
+  }
+
+  // A lost connection keeps the step as it is, whatever the step does with a refusal.
+  function submit<T>(
+    call: () => Promise<T>,
+    done: (value: T) => void,
+    refused: (error: unknown) => void,
+  ) {
+    return send(call, done, (error) => {
+      if (isConnectionLost(error)) notify(failure(GENERAL_ERROR));
+      else refused(error);
+    });
   }
 
   return { form, errors, setErrors, busy, submit, handle };
@@ -212,15 +226,26 @@ function BackToSignIn({ email, go }: Pick<StepProps, "email" | "go">) {
 function CredentialsStep({
   flow,
   canSignUp,
+  onClosed,
   go,
   notify,
   ...props
-}: StepProps & { flow: "signIn" | "signUp"; canSignUp: boolean }) {
+}: StepProps & {
+  flow: "signIn" | "signUp";
+  canSignUp: boolean;
+  onClosed: (email: string) => void;
+}) {
   const { signIn } = useAuthActions();
   const [email, setEmail] = useState(props.email);
   const [password, setPassword] = useState("");
   const { form, errors, setErrors, busy, submit, handle } = useStepForm(notify);
   const isSignUp = flow === "signUp";
+
+  // A request already running finishes first, so that its answer counts.
+  const closed = isSignUp && !canSignUp && !busy;
+  useEffect(() => {
+    if (closed) onClosed(email);
+  }, [closed, email, onClosed]);
 
   const onSubmit = handle(() => {
     const checked = checkEmail(email);
@@ -431,9 +456,12 @@ export function SignInFlow() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const region = useRef<HTMLDivElement>(null);
 
-  // Registration can be closed while the sign-up form is open.
-  const name = step.name === "signUp" && !canSignUp ? "signIn" : step.name;
-  const container = useFocusOnChange<HTMLDivElement>(name);
+  const container = useFocusOnChange<HTMLDivElement>(step.name);
+  // Not `go`: the message of a sign-up that has just failed stays.
+  const closeSignUp = useCallback(
+    (email: string) => setStep({ name: "signIn", email }),
+    [],
+  );
 
   useEffect(() => {
     if (notice?.takesFocus) region.current?.focus();
@@ -459,11 +487,12 @@ export function SignInFlow() {
         {notice && <p>{notice.text}</p>}
       </div>
       <div ref={container}>
-        {(name === "signIn" || name === "signUp") && (
+        {(step.name === "signIn" || step.name === "signUp") && (
           <CredentialsStep
-            key={name}
-            flow={name}
+            key={step.name}
+            flow={step.name}
             canSignUp={canSignUp}
+            onClosed={closeSignUp}
             {...props}
           />
         )}

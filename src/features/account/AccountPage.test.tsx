@@ -60,6 +60,10 @@ const RATE_LIMITED =
 const CODE_FAILED = "Kod jest błędny albo wygasł.";
 const GENERAL = "Coś poszło nie tak. Spróbuj ponownie.";
 
+const connectionLost = () =>
+  new Error(
+    "[CONVEX A(auth:signIn)] Connection lost while action was in flight\n  Called by client",
+  );
 const rateLimited = () => new ConvexError({ code: "rate_limited" });
 
 function open(path = "/konto", { offline = false } = {}) {
@@ -271,6 +275,14 @@ describe("signed in", () => {
     expect(router.state.location.search).toBe("?a=1");
   });
 
+  it("does not follow `powrot` for a session without a profile", () => {
+    mocks.auth = { isLoading: false, isAuthenticated: true };
+    mocks.me = null;
+    const { router } = open("/konto?powrot=%2Fpanel");
+    expect(router.state.location.pathname).toBe("/konto");
+    expect(screen.getByText(GENERAL)).toBeInTheDocument();
+  });
+
   it("stays on the page for a `powrot` outside the panel", () => {
     signInAs("moderator");
     const { router } = open("/konto?powrot=%2F%2Fhost");
@@ -294,6 +306,22 @@ describe("sign in", () => {
     expect(
       JSON.stringify({ ...localStorage, ...sessionStorage }),
     ).not.toContain(PHRASE);
+  });
+
+  it("posts, so that a stray submit puts nothing in the URL", () => {
+    open();
+    expect(field("Hasło").closest("form")).toHaveAttribute("method", "post");
+  });
+
+  it("keeps the typed values when the connection is lost", async () => {
+    mocks.signIn.mockRejectedValueOnce(connectionLost());
+    open();
+    await submitSignIn();
+    expect(announced(GENERAL)).toHaveFocus();
+    expect(heading("Logowanie")).toBeInTheDocument();
+    expect(field("E-mail")).toHaveValue(ADDRESS);
+    expect(field("Hasło")).toHaveValue(PHRASE);
+    expect(field("Hasło")).not.toHaveAttribute("aria-invalid");
   });
 
   it("has the values password managers expect", () => {
@@ -413,6 +441,30 @@ describe("code step", () => {
     await submitSignIn();
     expect(heading("Potwierdź adres e-mail")).toHaveFocus();
     expect(announced(RATE_LIMITED)).toBeInTheDocument();
+
+    await fillIn({ Kod: CODE });
+    await click("Potwierdź");
+    expect(sent()[1]).toMatchObject({ code: CODE, password: PHRASE });
+  });
+
+  it("forgets the password after a correct code", async () => {
+    open();
+    await reachCodeStep();
+    await fillIn({ Kod: CODE });
+    await click("Potwierdź");
+    await click("Potwierdź");
+    expect(sent()[2]).toMatchObject({ password: "" });
+  });
+
+  it("keeps the step and the code when the connection is lost", async () => {
+    open();
+    await reachCodeStep();
+    mocks.signIn.mockRejectedValueOnce(connectionLost());
+    await fillIn({ Kod: CODE });
+    await click("Potwierdź");
+    expect(announced(GENERAL)).toHaveFocus();
+    expect(field("Kod")).toHaveValue(CODE);
+    expect(field("Kod")).not.toHaveAttribute("aria-invalid");
   });
 });
 
@@ -428,6 +480,27 @@ describe("password reset", () => {
     expect(sent()).toEqual([{ flow: "reset", email: ADDRESS }]);
     expect(heading("Kod i nowe hasło")).toHaveFocus();
     expect(announced(message)).toBeInTheDocument();
+  });
+
+  it("does not claim a code was sent when the connection is lost", async () => {
+    mocks.signIn.mockRejectedValueOnce(connectionLost());
+    open();
+    await reachNewPasswordStep();
+    expect(announced(GENERAL)).toHaveFocus();
+    expect(heading("Ustaw nowe hasło")).toBeInTheDocument();
+    expect(field("E-mail")).toHaveValue(ADDRESS);
+  });
+
+  it("keeps the new password step when the connection is lost", async () => {
+    open();
+    await reachNewPasswordStep();
+    mocks.signIn.mockRejectedValueOnce(connectionLost());
+    await fillIn({ Kod: CODE, "Nowe hasło": NEW_PHRASE });
+    await click("Zapisz hasło i zaloguj");
+    expect(announced(GENERAL)).toHaveFocus();
+    expect(field("Kod")).toHaveValue(CODE);
+    expect(field("Nowe hasło")).toHaveValue(NEW_PHRASE);
+    expect(field("Kod")).not.toHaveAttribute("aria-invalid");
   });
 
   it("sends the code with the new password, then forgets it", async () => {
@@ -491,6 +564,68 @@ describe("sign-up", () => {
     expect(
       screen.queryByRole("button", { name: "Załóż konto" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("stays on sign-in when registration opens again", async () => {
+    mocks.registration = true;
+    const { refresh } = open();
+    await click("Załóż konto");
+    await fillIn({ "E-mail": ADDRESS });
+    mocks.registration = false;
+    await refresh();
+    expect(field("E-mail")).toHaveValue(ADDRESS);
+    await fillIn({ Hasło: PHRASE });
+
+    mocks.registration = true;
+    await refresh();
+    expect(heading("Logowanie")).toBeInTheDocument();
+    expect(field("E-mail")).toHaveValue(ADDRESS);
+    expect(field("Hasło")).toHaveValue(PHRASE);
+  });
+
+  async function closeDuringSignUp() {
+    mocks.registration = true;
+    const answer = deferred();
+    const { refresh } = open();
+    await submitSignUp();
+    mocks.registration = false;
+    await refresh();
+    expect(heading("Zakładanie konta")).toBeInTheDocument();
+    return answer;
+  }
+
+  it("counts the answer that arrives after registration closed", async () => {
+    const answer = await closeDuringSignUp();
+    await act(async () => {
+      answer.resolve({ signingIn: false });
+      await Promise.resolve();
+    });
+    expect(heading("Potwierdź adres e-mail")).toBeInTheDocument();
+  });
+
+  it("keeps the failure message when the closed form goes away", async () => {
+    const answer = await closeDuringSignUp();
+    await act(async () => {
+      answer.reject(new Error("InvalidSecret"));
+      await Promise.resolve();
+    });
+    expect(heading("Logowanie")).toBeInTheDocument();
+    expect(announced(GENERAL)).toBeInTheDocument();
+    expect(field("E-mail")).toHaveValue(ADDRESS);
+    expect(field("Hasło")).toHaveValue("");
+  });
+
+  it.each([
+    ["the next submit", () => click("Załóż konto")],
+    ["another step", () => click("Wróć do logowania")],
+  ])("drops the old message on %s", async (_, leave) => {
+    mocks.registration = true;
+    mocks.signIn.mockRejectedValueOnce(new Error("InvalidSecret"));
+    open();
+    await submitSignUp();
+    deferred();
+    await leave();
+    expect(screen.queryByText(GENERAL)).not.toBeInTheDocument();
   });
 
   it("goes to the code step", async () => {
