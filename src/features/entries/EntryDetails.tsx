@@ -18,6 +18,12 @@ export function EntryDetails({
   const labels = labelsOf(entry, now);
   const organizerUrl = httpsUrl(entry.url);
   const hostId = useId();
+  // News has no closing date to miss.
+  const undatedNews = entry.type === "news" && !date.dateTime;
+  const place =
+    entry.location && entry.isOnline
+      ? `${entry.location} (także online)`
+      : entry.location || (entry.isOnline ? "Online" : undefined);
   return (
     <article className="space-y-4 wrap-break-word">
       <p className="text-sm text-slate-600">{TYPE_LABELS[entry.type]}</p>
@@ -34,20 +40,22 @@ export function EntryDetails({
       {entry.organizer && (
         <p className="text-sm text-slate-600">{entry.organizer}</p>
       )}
-      <p className="font-medium">
-        {date.dateTime ? (
-          <time dateTime={date.dateTime}>{date.text}</time>
-        ) : (
-          date.text
-        )}
-      </p>
+      {!undatedNews && (
+        <p className="font-medium">
+          {date.dateTime ? (
+            <time dateTime={date.dateTime}>{date.text}</time>
+          ) : (
+            date.text
+          )}
+        </p>
+      )}
       {amount && <p>{amount}</p>}
       {entry.body && <p className="whitespace-pre-wrap">{entry.body}</p>}
       <dl className="space-y-2 text-sm">
-        {entry.location && (
+        {place && (
           <div>
             <dt className="font-medium">Miejsce</dt>
-            <dd>{entry.location}</dd>
+            <dd>{place}</dd>
           </div>
         )}
         {datesOf(entry).map((row) => (
@@ -75,20 +83,29 @@ export function EntryDetails({
         <div className="space-y-1 border-t border-slate-200 pt-4 text-sm text-slate-600">
           {entry.attributions.map(({ name, url }, index) => {
             const sourceUrl = httpsUrl(url);
+            // Two sources may share a name; their lines must not repeat.
+            const firstOfName =
+              entry.attributions.findIndex((other) => other.name === name) ===
+              index;
+            const promos = firstOfName
+              ? entry.promos.filter((promo) => promo.sourceName === name)
+              : [];
             return (
-              <p key={index}>
-                Źródło:{" "}
-                {sourceUrl ? (
-                  <ExternalLink url={sourceUrl}>{name}</ExternalLink>
-                ) : (
-                  name
-                )}
-              </p>
+              <div key={index} className="space-y-1">
+                <p>
+                  Źródło:{" "}
+                  {sourceUrl ? (
+                    <ExternalLink url={sourceUrl}>{name}</ExternalLink>
+                  ) : (
+                    name
+                  )}
+                </p>
+                {promos.map(({ line }, promoIndex) => (
+                  <p key={promoIndex}>{line}</p>
+                ))}
+              </div>
             );
           })}
-          {entry.promos.map(({ line }, index) => (
-            <p key={index}>{line}</p>
-          ))}
         </div>
       )}
     </article>

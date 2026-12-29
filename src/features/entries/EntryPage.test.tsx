@@ -155,6 +155,69 @@ describe("entry page", () => {
     expect(terms()).toContain("Zgłoszenia do: 1 lutego 2027");
   });
 
+  it("shows no time for an end at the end of the day", () => {
+    serve({ type: "event", endsAt: Date.UTC(2027, 2, 1, 22, 59) });
+    open();
+    expect(terms()).toContain("Koniec: 1 marca 2027");
+  });
+
+  it.each([
+    [{ isOnline: true }, "Online"],
+    [{ isOnline: true, location: "Hall" }, "Hall (także online)"],
+    [{ isOnline: false, location: "Hall" }, "Hall"],
+  ])("names the place of %o", (fields, place) => {
+    serve(fields);
+    open();
+    expect(terms()).toContain(`Miejsce: ${place}`);
+  });
+
+  it("has no place row without a location or an online flag", () => {
+    serve({ isOnline: false });
+    open();
+    expect(screen.queryByText("Miejsce")).not.toBeInTheDocument();
+  });
+
+  it("does not call undated news open-ended", () => {
+    serve({ type: "news" });
+    open();
+    expect(screen.queryByText("Bez terminu")).not.toBeInTheDocument();
+    expect(terms()).toEqual([expect.stringMatching(/^Opublikowano: /)]);
+  });
+
+  it("says that an undated call has no closing date", () => {
+    serve({ type: "konkurs" });
+    open();
+    expect(screen.getByText("Bez terminu")).toBeInTheDocument();
+  });
+
+  it("puts each promo line right below its own source", () => {
+    serve({
+      attributions: [{ name: "First" }, { name: "Second" }, { name: "Third" }],
+      promos: [
+        { sourceName: "First", line: "Promo one" },
+        { sourceName: "Third", line: "Promo three" },
+      ],
+    });
+    open();
+    const lines = [...document.querySelectorAll("article > div:last-child p")];
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "Źródło: First",
+      "Promo one",
+      "Źródło: Second",
+      "Źródło: Third",
+      "Promo three",
+    ]);
+  });
+
+  it("shows a promo line once when two sources share a name", () => {
+    serve({
+      attributions: [{ name: "Same" }, { name: "Same" }],
+      promos: [{ sourceName: "Same", line: "Promo" }],
+    });
+    open();
+    expect(screen.getAllByText("Promo")).toHaveLength(1);
+  });
+
   it("asks for the slug, site-only news included", () => {
     serve({ type: "news", siteOnly: true, title: "Site news" });
     open();
@@ -332,6 +395,18 @@ describe("entry page", () => {
     });
     expect(h1()).toHaveTextContent("Wpis");
     expect(document.activeElement).toContainElement(screen.getByRole("alert"));
+  });
+
+  it("recovers from a failed query on the next entry", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.failing = true;
+    const router = open();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    server.failing = false;
+    server.entries.set("other", entry({ slug: "other", title: "Next one" }));
+    await act(() => router.navigate("/w/other"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(h1()).toHaveTextContent("Next one");
   });
 
   it("says it needs the server when offline, without a Convex hook", () => {

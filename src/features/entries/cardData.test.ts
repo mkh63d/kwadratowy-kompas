@@ -104,6 +104,14 @@ describe("labelsOf", () => {
     expect(labelsOf(cancelled, start)).toEqual([]);
   });
 
+  it.each(["expired", "manual"] as const)(
+    "keeps the timing label of an entry archived as %s",
+    (archiveReason) => {
+      const archived = { ...event, archived: true, archiveReason };
+      expect(labelsOf(archived, start)).toEqual(["Trwa"]);
+    },
+  );
+
   it("adds the featured and sponsored labels", () => {
     expect(labelsOf(entry({ featured: true, sponsored: true }), start)).toEqual(
       ["Wyróżnione", "Sponsorowane"],
