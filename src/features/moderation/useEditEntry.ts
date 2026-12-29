@@ -11,6 +11,8 @@ import {
 import {
   applyDateOnlyRule,
   changedFields,
+  ENDED_MESSAGE,
+  endingField,
   toEntryFields,
   updateValues,
   type FieldErrors,
@@ -90,8 +92,19 @@ export function useEditEntry(entry: StoredEntry) {
     );
   }
 
+  function showEnded() {
+    setProblem({ errors: { [endingField(values)]: ENDED_MESSAGE } });
+  }
+
+  function clearMessages() {
+    setProblem({ errors: {} });
+    setNotice(null);
+  }
+
   return {
     values,
+    showEnded,
+    clearMessages,
     unsaved: draft !== null,
     change,
     save,

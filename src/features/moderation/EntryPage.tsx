@@ -1,5 +1,5 @@
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../../../convex/_generated/api";
 import { Card } from "../../components/ui/Card";
@@ -12,11 +12,18 @@ import {
   useProblemFocus,
   WAITING_MESSAGE,
 } from "./formSupport";
+import { History } from "./History";
 import { ItemDate } from "./ItemDate";
 import { ENTRY_STATE_LABELS } from "./labels";
 import { LINK_CLASS } from "./linkClass";
+import { NewTabLink } from "./NewTabLink";
 import { SourceUrl } from "./SourceUrl";
+import { StatusActions } from "./StatusActions";
 import { useEditEntry } from "./useEditEntry";
+import { useStatusActions, type StatusAction } from "./useStatusActions";
+
+// `getEntry` returns no more rows than this, without saying whether there are more.
+const HISTORY_LENGTH = 50;
 
 const READ_ONLY_NOTES: Partial<Record<StoredEntry["status"], string>> = {
   rejected: "Ten wpis jest odrzucony i nie można go zmieniać.",
@@ -44,16 +51,6 @@ function SourceItem({ item }: { item: NonNullable<StoredEntry["rawItem"]> }) {
   );
 }
 
-// A new tab, so that the typed text is not lost.
-function NewTabLink({ to, children }: { to: string; children: ReactNode }) {
-  return (
-    <Link to={to} target="_blank" rel="noreferrer" className={LINK_CLASS}>
-      {children}
-      <span className="sr-only"> (otwiera się w nowej karcie)</span>
-    </Link>
-  );
-}
-
 function Summary({ entry }: { entry: StoredEntry }) {
   return (
     <div className="space-y-2 text-sm wrap-anywhere">
@@ -70,6 +67,22 @@ function Summary({ entry }: { entry: StoredEntry }) {
         </p>
       )}
     </div>
+  );
+}
+
+function EntryHistory({ rows }: { rows: StoredEntry["history"] }) {
+  // Every history starts with the creation, so a full page without it is cut.
+  const cut = rows.length >= HISTORY_LENGTH && rows.at(-1)?.action !== "create";
+  return (
+    <section aria-label="Historia wpisu" className="space-y-2">
+      <h2 className="text-base font-semibold">Historia</h2>
+      <History rows={rows} />
+      {cut && (
+        <p className="text-sm text-slate-600">
+          Pokazano tylko {rows.length} najnowszych zmian.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -98,9 +111,23 @@ function Editor({ entry }: { entry: StoredEntry }) {
   const readOnly = closedNote !== undefined && !edit.unsaved;
   const note = useFocusWhenClosed(readOnly);
   useProblemFocus(problem, form, message);
+  const actions = useStatusActions(entry, edit);
 
   const changeFromForm = (patch: Parameters<typeof edit.change>[0]) =>
     edit.change(patch, incompleteDates(form.current!));
+
+  const run = (action: StatusAction) => {
+    const incomplete = incompleteDates(form.current!);
+    // A date can be half-typed without any event having said so yet.
+    if (Object.keys(incomplete).length > 0) return edit.change({}, incomplete);
+    if (!edit.unsaved) actions.run(action);
+  };
+
+  const save = () => {
+    if (actions.busy) return;
+    actions.dismiss();
+    edit.save(incompleteDates(form.current!));
+  };
 
   return (
     <div className="space-y-4">
@@ -142,7 +169,7 @@ function Editor({ entry }: { entry: StoredEntry }) {
           onChange={changeFromForm}
           sponsoring={edit.offersSponsored}
           noCrosspostLocked={edit.noCrosspostLocked}
-          disabled={busy || readOnly}
+          disabled={busy || actions.busy || readOnly}
         />
         <div
           ref={message}
@@ -165,13 +192,20 @@ function Editor({ entry }: { entry: StoredEntry }) {
         {!readOnly && (
           <SubmitButton
             type="button"
-            busy={busy}
-            onClick={() => edit.save(incompleteDates(form.current!))}
+            busy={busy || actions.busy}
+            onClick={save}
           >
             Zapisz zmiany
           </SubmitButton>
         )}
       </form>
+      <StatusActions
+        entry={entry}
+        actions={actions}
+        unsaved={edit.unsaved}
+        onRun={run}
+      />
+      <EntryHistory rows={entry.history} />
     </div>
   );
 }

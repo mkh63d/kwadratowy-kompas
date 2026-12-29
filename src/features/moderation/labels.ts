@@ -1,4 +1,5 @@
 import type {
+  ArchiveReason,
   Cost,
   DiscardReason,
   EntryStatus,
@@ -6,6 +7,7 @@ import type {
   ModerationAction,
   RawItemState,
   Stage,
+  WithdrawReason,
 } from "../../../convex/lib/enums";
 
 export const TYPE_LABELS: Record<EntryType, string> = {
@@ -75,4 +77,16 @@ export const DISCARD_LABELS: Record<DiscardReason, string> = {
   prefilter: "Odsiana automatycznie",
   irrelevant: "Uznana za nieistotną",
   dismissed: "Odrzucona ręcznie",
+};
+
+export const WITHDRAW_REASONS = ["error", "spam", "legal"] as const;
+
+export const REASON_LABELS: Record<ArchiveReason | WithdrawReason, string> = {
+  expired: "Termin minął",
+  cancelled: "Odwołane przez organizatora",
+  manual: "Ręcznie",
+  error: "Błąd",
+  spam: "Spam",
+  legal: "Prośba prawna",
+  duplicate: "Duplikat",
 };
