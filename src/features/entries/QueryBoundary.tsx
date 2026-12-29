@@ -1,22 +1,29 @@
-import { Component, createRef, type ReactNode } from "react";
+import { Component, useRef, type ReactNode, type RefObject } from "react";
 import { Button } from "../../components/ui/Button";
 
-/**
- * A Convex query hook throws when its query fails. This keeps the failure inside the
- * page, and tries again on request or when `resetKey` changes.
- */
-export class QueryBoundary extends Component<
-  { resetKey: string | undefined; children: ReactNode },
+type Props = { resetKey: string | undefined; children: ReactNode };
+
+class Boundary extends Component<
+  Props & { area: RefObject<HTMLDivElement | null> },
   { failed: boolean }
 > {
   state = { failed: false };
-  private container = createRef<HTMLDivElement>();
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
-  componentDidUpdate(previous: { resetKey: string | undefined }) {
+  // Read before the failed content, and the focus with it, is removed.
+  getSnapshotBeforeUpdate(_: Props, previous: { failed: boolean }) {
+    return (
+      !previous.failed &&
+      this.state.failed &&
+      Boolean(this.props.area.current?.contains(document.activeElement))
+    );
+  }
+
+  componentDidUpdate(previous: Props, _: unknown, hadFocus: boolean) {
+    if (hadFocus) this.props.area.current?.focus();
     if (this.state.failed && previous.resetKey !== this.props.resetKey) {
       this.setState({ failed: false });
     }
@@ -24,28 +31,37 @@ export class QueryBoundary extends Component<
 
   private retry = () => {
     // The button is about to disappear with the focus on it.
-    this.container.current?.focus();
+    this.props.area.current?.focus();
     this.setState({ failed: false });
   };
 
   render() {
+    if (!this.state.failed) return this.props.children;
     return (
-      <div
-        ref={this.container}
-        tabIndex={-1}
-        className="rounded focus-visible:outline-2 focus-visible:outline-indigo-600"
-      >
-        {this.state.failed ? (
-          <div role="alert" className="space-y-4">
-            <p>Coś poszło nie tak. Spróbuj ponownie.</p>
-            <Button variant="secondary" onClick={this.retry}>
-              Wczytaj ponownie
-            </Button>
-          </div>
-        ) : (
-          this.props.children
-        )}
+      <div role="alert" className="space-y-4">
+        <p>Coś poszło nie tak. Spróbuj ponownie.</p>
+        <Button variant="secondary" onClick={this.retry}>
+          Wczytaj ponownie
+        </Button>
       </div>
     );
   }
+}
+
+/**
+ * A Convex query hook throws when its query fails. This keeps the failure inside the
+ * page, and tries again on request or when `resetKey` changes.
+ */
+export function QueryBoundary(props: Props) {
+  const area = useRef<HTMLDivElement>(null);
+  // Outside the class: React replaces everything a boundary renders when it catches.
+  return (
+    <div
+      ref={area}
+      tabIndex={-1}
+      className="rounded focus-visible:outline-2 focus-visible:outline-indigo-600"
+    >
+      <Boundary {...props} area={area} />
+    </div>
+  );
 }

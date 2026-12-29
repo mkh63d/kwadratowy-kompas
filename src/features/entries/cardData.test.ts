@@ -47,6 +47,22 @@ describe("mainDate", () => {
     },
   );
 
+  it("falls back to the end of a call without a deadline", () => {
+    const endsAt = at("2027-03-01", "", "end");
+    expect(mainDate(entry({ type: "konkurs", endsAt })).text).toBe(
+      "Do 1 marca 2027",
+    );
+  });
+
+  it.each([
+    ["konkurs", "Do 1 marca 2027"],
+    ["event", "Do 2 marca 2027"],
+  ] as const)("picks between both dates of a %s", (type, text) => {
+    const deadline = at("2027-03-01", "", "end");
+    const endsAt = at("2027-03-02", "", "end");
+    expect(mainDate(entry({ type, deadline, endsAt })).text).toBe(text);
+  });
+
   it("shows the deadline of an event without a start", () => {
     const deadline = at("2027-03-01", "12:00");
     expect(mainDate(entry({ type: "szkolenie", deadline })).text).toBe(

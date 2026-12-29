@@ -19,6 +19,7 @@ const server = vi.hoisted(() => ({
   failing: false,
   hold: false,
   release: undefined as (() => void) | undefined,
+  refresh: () => {},
   hook: vi.fn(),
   args: vi.fn(),
   loadMore: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock("convex/react", () => ({
     if (state.type !== args.type) {
       setState({ ...state, type: args.type, loaded: 1, loading: false });
     }
+    server.refresh = () => setState((s) => ({ ...s }));
     const pages = server.pages as PublicEntry[][];
     const first = !state.arrived;
     if (first)
@@ -107,6 +109,16 @@ const current = () =>
 const h1 = () =>
   screen.getByRole("heading", { level: 1, name: "Kwadratowy Kompas" });
 const settle = () => act(async () => {});
+/** Stands for a change that arrives by itself over the live connection. */
+const live = async (change: () => void) => {
+  change();
+  act(() => server.refresh());
+  await settle();
+};
+const expectFocusAround = (element: HTMLElement) => {
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement).toContainElement(element);
+};
 
 describe("home page", () => {
   beforeEach(() => {
@@ -264,6 +276,145 @@ describe("home page", () => {
     expect(screen.getByText("Nie ma więcej okazji.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Entry 20" })).toHaveFocus();
   });
+
+  it("announces through a region that is there while loading", async () => {
+    server.hold = true;
+    server.pages = [entries(20), entries(20, 21), entries(1, 41)];
+    open();
+    const region = screen.getByText("Wczytuję…").closest('[role="status"]');
+    expect(region).not.toBeNull();
+    act(() => server.release?.());
+    await userEvent.click(moreButton()!);
+    act(() => server.release?.());
+    await settle();
+    expect(region).toHaveTextContent("Wczytano kolejne okazje: 20.");
+  });
+
+  it("ignores a press while a request has only part of its entries", async () => {
+    server.hold = true;
+    server.pages = [
+      entries(20),
+      entries(5, 21),
+      entries(15, 26),
+      entries(5, 41),
+      entries(1, 46),
+    ];
+    open();
+    act(() => server.release?.());
+    await userEvent.click(moreButton()!);
+    act(() => server.release?.());
+    expect(titles()).toHaveLength(25);
+    await userEvent.click(moreButton()!);
+    act(() => server.release?.());
+    await settle();
+    expect(titles()).toHaveLength(40);
+    expect(server.loadMore).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByText("Wczytano kolejne okazje: 20."),
+    ).toBeInTheDocument();
+  });
+
+  it("loads and announces nothing when an entry is removed later", async () => {
+    server.pages = [entries(20), entries(20, 21), entries(20, 41)];
+    open();
+    await settle();
+    await userEvent.click(moreButton()!);
+    await settle();
+    server.loadMore.mockClear();
+    await live(() => {
+      server.pages = [entries(19, 2), ...server.pages.slice(1)];
+    });
+    expect(titles()).toHaveLength(39);
+    expect(server.loadMore).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Wczytano kolejne okazje: 20."),
+    ).toBeInTheDocument();
+  });
+
+  it("does not top up a short first load after a removal", async () => {
+    server.pages = [entries(20), entries(20, 21)];
+    open();
+    await settle();
+    await live(() => {
+      server.pages = [entries(19, 2), entries(20, 21)];
+    });
+    expect(server.loadMore).not.toHaveBeenCalled();
+  });
+
+  it("refills, without an announcement, when nothing is left to show", async () => {
+    server.pages = [entries(20), entries(20, 21), entries(20, 41), []];
+    open();
+    await settle();
+    await userEvent.click(moreButton()!);
+    await settle();
+    server.loadMore.mockClear();
+    await live(() => {
+      server.pages = [[], [], entries(20, 41), []];
+    });
+    expect(server.loadMore).toHaveBeenCalledTimes(1);
+    expect(titles()).toHaveLength(20);
+    expect(screen.queryByText(/Wczytano/)).not.toBeInTheDocument();
+  });
+
+  it("does not take the focus when the list ends long after a press", async () => {
+    server.pages = [entries(20), entries(20, 21), entries(1, 41)];
+    open();
+    await settle();
+    await userEvent.click(moreButton()!);
+    await settle();
+    act(() => moreButton()!.blur());
+    await live(() => {
+      server.pages = server.pages.slice(0, 2);
+    });
+    expect(moreButton()).not.toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("keeps the focus in the list when a query fails under it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.pages = [entries(1)];
+    open();
+    await settle();
+    act(() => screen.getByRole("link", { name: "Entry 1" }).focus());
+    await live(() => {
+      server.failing = true;
+    });
+    expectFocusAround(screen.getByRole("alert"));
+  });
+
+  it("leaves the focus elsewhere when a query fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.pages = [entries(1)];
+    open();
+    await settle();
+    const link = screen.getByRole("link", { name: "Kod źródłowy" });
+    act(() => link.focus());
+    await live(() => {
+      server.failing = true;
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(link).toHaveFocus();
+  });
+
+  it.each([true, false])(
+    "keeps the focus in the list after a retry (fails again: %s)",
+    async (failing) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      server.failing = true;
+      server.pages = [entries(1)];
+      open();
+      server.failing = failing;
+      await userEvent.click(
+        screen.getByRole("button", { name: "Wczytaj ponownie" }),
+      );
+      await settle();
+      expectFocusAround(
+        failing
+          ? screen.getByRole("alert")
+          : screen.getByRole("link", { name: "Entry 1" }),
+      );
+    },
+  );
 
   it("follows the type in the address, Back and Forward included", async () => {
     server.pages = [[...entries(1), ...entries(1, 2, "konkurs")]];
