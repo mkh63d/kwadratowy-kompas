@@ -708,6 +708,17 @@ describe("updateEntry", () => {
     });
   });
 
+  it("refuses an expectedUpdatedAt newer than the stored one", async () => {
+    const s = await setup();
+    const entry = await createdEntry(s);
+    const newer = { _id: entry._id, updatedAt: entry.updatedAt + 1 };
+
+    expect(await appErrorCode(update(s, newer, { title: "Inny" }))).toBe(
+      "conflict",
+    );
+    expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+  });
+
   it("does not let a write within the same millisecond slip through", async () => {
     const s = await setup();
     const { _id } = await storedEntry(s.t);

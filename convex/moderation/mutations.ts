@@ -24,7 +24,7 @@ async function requireUnusedRawItem(ctx: MutationCtx, rawItemId: string) {
   const id = ctx.db.normalizeId("rawItems", rawItemId);
   const item = id === null ? null : await ctx.db.get(id);
   if (item === null) appError("not_found", "raw item not found");
-  // Checked here because `discarded → manual` is an allowed move of its own.
+  // Before the fields are parsed, so that a used item is `conflict` also with bad fields.
   if (item.state !== "waiting_ai" && item.state !== "manual")
     appError("conflict", `The raw item is already ${item.state}`);
   return item;

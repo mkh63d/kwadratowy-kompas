@@ -37,13 +37,23 @@ function hasNoCredentials(value: string): boolean {
   return username === "" && password === "";
 }
 
-// `z.url` alone accepts `https:example.org`, which a browser resolves as a relative link.
+// Checked before `z.url`, which silently drops outer spaces, tabs and newlines. Browsers read
+// a backslash as a slash and other URL parsers do not, so the two could see different hosts.
 const Url = z
-  .url({ protocol: /^https$/, abort: true })
-  .regex(/^https:\/\//i)
-  .max(ENTRY_LIMITS.url)
-  .refine(isWellFormed, WELL_FORMED)
-  .refine(hasNoCredentials, "must not contain a user name or password");
+  .string()
+  .refine(
+    (value) => !/[\s\\]/.test(value),
+    "must not contain a space or a backslash",
+  )
+  .pipe(
+    // `z.url` alone accepts `https:example.org`, which a browser resolves as a relative link.
+    z
+      .url({ protocol: /^https$/, abort: true })
+      .regex(/^https:\/\//i)
+      .max(ENTRY_LIMITS.url)
+      .refine(isWellFormed, WELL_FORMED)
+      .refine(hasNoCredentials, "must not contain a user name or password"),
+  );
 
 const date = z
   .int()
@@ -65,6 +75,8 @@ export const EntryFields = z
         z
           .string()
           .trim()
+          // Tags are stored lower-cased, which can make one longer (U+0130).
+          .overwrite((tag) => tag.toLocaleLowerCase("pl"))
           .max(ENTRY_LIMITS.tag)
           .refine(isWellFormed, WELL_FORMED),
       )

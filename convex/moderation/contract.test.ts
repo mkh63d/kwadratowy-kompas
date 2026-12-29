@@ -28,6 +28,32 @@ describe("EntryFields", () => {
     ).toStrictEqual({ ...MINIMAL, tags: ["ai"] });
   });
 
+  it("has the limits of the form and the server", () => {
+    expect(ENTRY_LIMITS).toStrictEqual({
+      title: 200,
+      summary: 400,
+      body: 10_000,
+      organizer: 200,
+      location: 200,
+      amountText: 100,
+      url: 2000,
+      tags: 10,
+      tag: 40,
+    });
+  });
+
+  it("limits the length of a tag as it is stored, in lower case", () => {
+    const longer = "\u0130" + "a".repeat(ENTRY_LIMITS.tag - 1);
+    expect(badFields({ tags: [longer] })).toStrictEqual(["tags.0"]);
+    expect(
+      EntryFields.parse({ ...MINIMAL, tags: ["ŁÓDŹ"] }).tags,
+    ).toStrictEqual(["łódź"]);
+  });
+
+  it("accepts an amount of zero", () => {
+    expect(badFields({ amountMaxPln: 0 })).toStrictEqual([]);
+  });
+
   it.each(["type", "title", "summary"])("requires %s", (field) => {
     expect(badFields({ [field]: undefined })).toStrictEqual([field]);
     expect(badFields({ [field]: null })).toStrictEqual([field]);
@@ -81,6 +107,13 @@ describe("EntryFields", () => {
     "https://someone@example.org",
     "https://someone:pass@example.org",
     "https://:pass@example.org",
+    "https://example.org\\@other.example",
+    "https://example.org\\path",
+    "https://example.org/a b",
+    " https://example.org",
+    "https://example.org\n",
+    "https://exa\tmple.org",
+    "https://example.org/\u00a0",
     "https://example.org/\ud800",
     `https://example.org/${"a".repeat(ENTRY_LIMITS.url - 19)}`,
   ])("refuses the url %s", (url) => {
