@@ -263,6 +263,7 @@ async function bulk(
     deadline?: number;
     startsAt?: number;
     sponsored?: boolean;
+    status?: "pending";
   },
 ) {
   await t.run(async (ctx) => {
@@ -273,7 +274,7 @@ async function bulk(
         slug: `${prefix}-${i}`,
         title: prefix,
         summary: "Summary",
-        status: "published",
+        status: row.status ?? "published",
         publishedAt: NOW,
         tags: [],
         sponsored: row.sponsored ?? false,
@@ -1019,7 +1020,33 @@ describe("search", () => {
     await expect(
       hits(app, `${" ".repeat(300)}${filler(195)}grant`),
     ).resolves.toStrictEqual(["grant"]);
-    await expect(hits(app, `${filler(201)}grant`)).resolves.toStrictEqual([]);
+    await expect(hits(app, `${filler(199)}grant`)).resolves.toStrictEqual([
+      "grant",
+    ]);
+    await expect(hits(app, `${filler(200)}grant`)).resolves.toStrictEqual([]);
+  });
+
+  it("counts the 200 characters in code points, not in UTF-16 units", async () => {
+    const app = await setup();
+    await publish(app, "grant");
+
+    await expect(
+      hits(app, `${"\u{1F600}".repeat(194)} grant`),
+    ).resolves.toStrictEqual(["grant"]);
+  });
+
+  it("spends none of the scan limit on unpublished rows", async () => {
+    const app = await setup();
+    await bulk(app, 1024, "paid", {
+      type: "konkurs",
+      sortAt: NOW + DAY,
+      status: "pending",
+    });
+    await publish(app, "paid for by nobody");
+
+    await expect(hits(app, "paid")).resolves.toStrictEqual([
+      "paid-for-by-nobody",
+    ]);
   });
 
   it("reads on past hidden rows until the data ends", async () => {

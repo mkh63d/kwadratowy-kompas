@@ -24,8 +24,9 @@ const MAX_PAGE_SIZE = 50;
 const MAX_ROWS_READ = 200;
 const MAX_LIMIT = 20;
 const MAX_QUERY_LENGTH = 200;
-// Keeps `upcoming` and `search` inside the transaction limits. A search query
-// also throws when asked for a row past its 1024th.
+// Bounds the rows `upcoming` and `search` read, not the bytes: very long rows can
+// still exceed the transaction's read limit. A search query also throws when
+// asked for a row past its 1024th.
 const MAX_ROWS_SCANNED = 1024;
 
 const listArgs = {
