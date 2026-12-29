@@ -112,7 +112,7 @@ W nowym ekranie używaj:
 | pozycja menu lub filtra                           | `MENU_LINK_CLASS` z `src/app/menuLinkClass.ts`                                                     |
 | kolory                                            | tokeny, np. `bg-card`, `text-muted`, `border-control`, `bg-accent`                                 |
 
-Domyślnej palety Tailwinda już nie ma: klasa taka jak `text-slate-600` czy `bg-white` nie generuje żadnego CSS. Wyłapuje ją `scripts/theme.test.ts`, który podaje plik i klasę. Ten sam test liczy kontrast par kolorów, więc nowy token trzeba do niego dopisać.
+Domyślnej palety Tailwinda już nie ma: klasa taka jak `text-slate-600` czy `bg-white` nie generuje żadnego CSS. Wyłapuje ją `scripts/theme.test.ts`, który podaje plik i klasę. Ten sam test liczy kontrast par kolorów, więc nowy token koloru trzeba do niego dopisać.
 
 ## Katalog `convex/_generated/`
 

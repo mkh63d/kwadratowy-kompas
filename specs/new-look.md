@@ -66,7 +66,7 @@ class names of that test out of the built CSS.
 | `--color-card-hover`                | `#282A33`                                                                        | hovered card or row                                                                                           |
 | `--color-raised`                    | `#34363F`                                                                        | slanted date, secondary button                                                                                |
 | `--color-line`                      | `#4B4D59`                                                                        | separators on a card (decoration only)                                                                        |
-| `--color-control`                   | `#858896`                                                                        | borders of fields, filters, tags                                                                              |
+| `--color-control`                   | `#858896`                                                                        | borders of fields and tags                                                                                    |
 | `--color-fg` / `--color-muted`      | `#FFFFFF` / `#C3C5D1`                                                            | text / secondary text, placeholders                                                                           |
 | `--color-paper`                     | `#FFFFFF`                                                                        | white surface                                                                                                 |
 | `--color-ink` / `--color-ink-muted` | `#101014` / `#4B4D59`                                                            | text on paper and on an accent / secondary text on paper                                                      |
@@ -79,16 +79,19 @@ class names of that test out of the built CSS.
 | `--font-sans`                       | `"Bricolage Grotesque", system-ui, sans-serif`                                   | everything                                                                                                    |
 | `--text-title` / `--text-heading`   | `min(2.125rem, 12.2vw)` / `min(1.625rem, 9.5vw)`; from 48 rem: 2.875 / 2.125 rem | `h1` / `h2`; the `vw` limit keeps most words whole in enlarged text; a longer word breaks, nothing is cut off |
 | `--radius-card`                     | 1.5 rem; from 48 rem: 1.75 rem                                                   | cards                                                                                                         |
-| `--radius-field`                    | 0.875 rem                                                                        | fields; buttons and filters use `rounded-full`                                                                |
+| `--radius-field`                    | 0.875 rem                                                                        | fields; buttons and menu pills use `rounded-3xl` (§4.3)                                                       |
 | `--spacing-gutter`                  | `min(1rem, 5vw)` / 1.5 / 2 rem (base / 48 rem / `desk`)                          | page edge                                                                                                     |
 | `--spacing-card`                    | `min(1.25rem, 6vw)`; from 48 rem: 1.5 rem                                        | inside a card                                                                                                 |
 | `--spacing-cards`                   | 0.625 rem; from 48 rem: 0.875 rem                                                | between cards                                                                                                 |
 | `--container-page`                  | 85 rem                                                                           | content width                                                                                                 |
 | `--breakpoint-desk`                 | 68.75 rem                                                                        | `desk:` variant                                                                                               |
 
-News and `ogloszenie` use `fg`. Values that change with width are overridden in
-`@layer theme { :root { @media … } }`. Text and headings: weight 500 for body, 700 for labels, 800 for
-headings; line heights 1.45, 1.04 (`title`) and 1.1 (`heading`).
+N1 defines some tokens that nothing uses before N2: `card-hover`, `coral`, `mint`, `ink-muted`,
+`--text-heading`, `--spacing-cards`, `raised` for the slanted date and the colours per entry type (news and
+`ogloszenie` will use `fg`). Values that change with width are overridden in
+`@layer theme { :root { @media … } }`. Weights in N1: 500 for body text; 700 for `Field` labels, tags, links, buttons and menu pills; 800
+for the `h1`. The other headings and the legends keep their earlier sizes and weights. `--text-heading`
+(`h2`, weight 800) is for N2. Line heights: 1.45, 1.04 (`title`) and 1.1 (`heading`).
 
 Outside `@theme`:
 
@@ -109,7 +112,8 @@ Outside `@theme`:
 - `@utility link`: bold, underlined, `fg` (inherits on paper), `rounded`. For links inside a sentence.
 - `@utility link-block`: `link` plus `inline-block`, `min-height: 2.75rem`, `padding-block: 0.75rem`,
   `max-width: 100%`, so that a long unbroken word never widens the page. For links that stand alone.
-- `prefers-reduced-motion: no-preference` is the only place where transitions are switched on.
+- N1 has no transitions or animations. The rule for later ones: switch them on only under
+  `prefers-reduced-motion: no-preference`.
 
 ### 4.2 Font
 
@@ -148,14 +152,14 @@ Outside `@theme`:
 | `RouteError`                                                 | tokens only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `SourceLink`                                                 | `link-block`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
-Panel screens show the result of an action in `StickyStatus`
-(`src/features/moderation/StickyStatus.tsx`), a `role="status"` strip that sticks below the header at
+The queue, the switches and the accounts screens show the result of an action in `StickyStatus`
+(`src/features/moderation/StickyStatus.tsx`; the entry page and the new entry keep a plain `role="status"`), a `role="status"` strip that sticks below the header at
 every width. It publishes its height as `--sticky-status-height`, which `scroll-padding-top` adds, and
 scrolls a focused element out from under a new message.
 
 ### 4.4 Existing screens
 
-**Shared components alone** restyle buttons, cards, fields, headings, banners, menu and panel frame.
+**Shared components alone** restyle buttons, cards, fields, page headings, banners, menu and panel frame.
 The rest was old classes written inside features, replaced one for one:
 
 | Old                                                                                                                                                                                                                                                   | New                                                                      |
@@ -184,7 +188,10 @@ Reader pages (`HomePage`, `NewsPage`, `EntryPage`, `NotFoundPage`) and `AccountP
 property, a gradient function, or a colour literal in `style`, `fill` or `stroke`; the test lists the
 file and the text. It does not see class names built by concatenation, a variable inside an arbitrary
 value (`bg-(--x)`, `bg-[var(--x)]`), utilities missing from its list (such as `mask-*`), colours passed
-through a JavaScript variable or hex values written straight into a CSS file. The same file checks the
+through a JavaScript variable or hex values written straight into a CSS file. In `style` it reads only
+`color`, `background`, `backgroundColor`, `borderColor` and `outlineColor` with a literal right after them, so
+`border`, `boxShadow`, `borderTopColor`, a gradient in `backgroundImage` and a colour picked by a condition
+pass. The same file checks the
 contrast of the token pairs, the dark root and the font files.
 
 ### 4.5 Search
@@ -307,9 +314,8 @@ days from `now`, either way, also has its year. `<time dateTime>` as today.
 ### 5.5 States
 
 Loading: "Wczytuję…" in the live region, plus still, `aria-hidden` placeholder rows. Empty, error and
-offline: the text and button of today on a card; empty
-news too. Disconnected: the banner from N1. Copy is unchanged
-except "Wszystkie okazje".
+offline: the text and button of today on a card; empty news too.
+Disconnected: the banner from N1. Copy is unchanged except "Wszystkie okazje".
 
 ## 6. Accessibility, both PRs
 
