@@ -39,7 +39,9 @@ export function SessionsPanel({
         <p>
           Otwarta strona może działać jeszcze do godziny.
           {hasRole(account.role, "moderator") &&
-            " Jeśli chcesz od razu odebrać dostęp do panelu, najpierw obniż rolę."}
+            (own
+              ? " Nie obniżaj najpierw swojej roli, bo zamknie to ten ekran: zacznij od sesji."
+              : " Jeśli chcesz od razu odebrać dostęp do panelu, najpierw obniż rolę.")}
         </p>
       </div>
       <div role="status" className="text-sm text-red-700">

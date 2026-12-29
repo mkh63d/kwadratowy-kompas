@@ -245,8 +245,10 @@ Po wycieku hasła albo tokenu, utracie laptopa itp. Sesja to wiersz w tabeli `au
 
 Administrator robi to na ekranie **Konta** (`<adres strony>/panel/konta`):
 
-1. **Jeśli to konto administratora albo moderatora**, najpierw obniż mu rolę (**Zmień rolę** na **Użytkownik**). Działa od razu. Ostatniego administratora nie da się zdegradować: wtedy przejdź od razu dalej.
+1. **Jeśli to cudze konto administratora albo moderatora**, najpierw obniż mu rolę (**Zmień rolę** na **Użytkownik**). Działa od razu. Ostatniego administratora nie da się zdegradować: wtedy przejdź od razu dalej.
 2. Przy tym koncie kliknij **Zakończ sesje**, potem **Tak, zakończ sesje**. Poczekaj na komunikat „Zakończono sesje.”. Na własnym koncie ekran od razu Cię wyloguje.
+
+**Własne konto** (np. zgubiony laptop): pomiń krok 1 i zacznij od sesji, bo po obniżeniu swojej roli stracisz ten ekran. Możesz też poprosić innego administratora o oba kroki.
 
 Token odświeżający przestaje działać od razu, dostępowy do godziny. Żeby uciąć go wcześniej, podmień klucze (sekcja 2, z terminala): po około minucie stare tokeny dostępowe są odrzucane, a pozostali dostają nowe automatycznie. Przez tę minutę logowanie może nie działać.
 

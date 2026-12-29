@@ -263,6 +263,26 @@ describe("changing a role", () => {
     expect(roleButton("mod@example.com")).toHaveFocus();
   });
 
+  it("keeps (teraz) on the saved role and warns nobody else", async () => {
+    const user = await open();
+    await user.click(roleButton("mod@example.com"));
+    await user.click(radio(/^Użytkownik/));
+    expect(radio(/^Moderator \(teraz\)/)).not.toBeChecked();
+    expect(radio(/^Użytkownik/)).not.toHaveAccessibleName(/teraz/);
+    expect(screen.queryByText(/Zmieniasz własną rolę/)).not.toBeInTheDocument();
+  });
+
+  it("leaves a refusal behind with its account", async () => {
+    mocks.setRole.mockRejectedValue(appError("invalid"));
+    const user = await open();
+    await user.click(roleButton("mod@example.com"));
+    await user.click(radio(/^Użytkownik/));
+    await user.click(save("mod@example.com"));
+    expect(announced(/Coś poszło nie tak/)).toBeInTheDocument();
+    await user.click(roleButton("new@example.com"));
+    expect(screen.queryByText(/Coś poszło nie tak/)).not.toBeInTheDocument();
+  });
+
   it.each([
     [ADMIN, /^Moderator/, "conflict", /To jedyny administrator/],
     [MOD, /^Użytkownik/, "conflict", /Ktoś zmienił to konto/],
@@ -283,6 +303,7 @@ describe("changing a role", () => {
   it("offers no raise for an unconfirmed address and says why", async () => {
     const user = await open();
     await user.click(roleButton("new@example.com"));
+    expect(radio(/^Użytkownik \(teraz\)/)).toHaveFocus();
     expect(radio(/^Moderator/)).toBeDisabled();
     expect(radio(/^Administrator/)).toBeDisabled();
     expect(radio(/^Moderator/)).toHaveAccessibleDescription(
@@ -381,6 +402,27 @@ describe("ending sessions", () => {
     expect(mocks.endSessions).not.toHaveBeenCalled();
     await user.click(sessionsButton("new@example.com"));
     expect(screen.queryByText(ADVICE)).not.toBeInTheDocument();
+  });
+
+  it("does not send an admin to lower their own role first", async () => {
+    const user = await open();
+    await user.click(sessionsButton("admin@example.com"));
+    expect(confirmEnd("admin@example.com")).toHaveAccessibleDescription(
+      /Nie obniżaj najpierw swojej roli, bo zamknie to ten ekran: zacznij od sesji\./,
+    );
+    expect(screen.queryByText(ADVICE)).not.toBeInTheDocument();
+    await user.click(sessionsButton("mod@example.com"));
+    expect(screen.getByText(ADVICE)).toBeInTheDocument();
+    expect(screen.queryByText(/swojej roli/)).not.toBeInTheDocument();
+  });
+
+  it("cannot be backed out of while the calls run", async () => {
+    mocks.endSessions.mockReturnValue(new Promise(() => {}));
+    const user = await open();
+    await user.click(sessionsButton("mod@example.com"));
+    await user.click(confirmEnd("mod@example.com"));
+    await user.click(button("Anuluj"));
+    expect(confirmEnd("mod@example.com")).toBeInTheDocument();
   });
 
   it("repeats while a call ends a full batch", async () => {
