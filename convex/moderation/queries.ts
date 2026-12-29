@@ -148,7 +148,6 @@ async function rawItemHistory(ctx: QueryCtx, rawItemId: Id<"rawItems">) {
   return toHistory(ctx, rows);
 }
 
-// The sources `patchEntry` looks at: a merge adds a restricting duplicate's source to the list.
 // Merges can chain (A→B, then B→C), and only the last entry is still in use.
 async function mergeTargetOf(ctx: QueryCtx, entry: Doc<"entries">) {
   let target: Doc<"entries"> | null = null;
@@ -160,6 +159,7 @@ async function mergeTargetOf(ctx: QueryCtx, entry: Doc<"entries">) {
   return target;
 }
 
+// The sources `patchEntry` looks at: a merge adds a restricting duplicate's source to the list.
 async function isNoCrosspostLocked(ctx: QueryCtx, entry: Doc<"entries">) {
   for (const key of new Set([
     entry.sourceKey,
