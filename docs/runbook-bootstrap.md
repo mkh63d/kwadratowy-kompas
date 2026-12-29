@@ -63,7 +63,7 @@ Na produkcji nigdy nie ustawiaj `AUTH_LOG_LEVEL=DEBUG` ani `AUTH_LOG_SECRETS=tru
 
 ## 3. Pierwszy administrator
 
-Pierwsze konto zakłada się z terminala, bo nie ma jeszcze nikogo, kto mógłby nadać mu rolę. Podstaw swój e-mail i hasło (co najmniej 10 znaków). Hasło zostaje w historii terminala.
+Ta sekcja dotyczy tylko **pierwszego** konta: zakłada się je z terminala, bo nie ma jeszcze nikogo, kto mógłby nadać mu rolę. Kolejne osoby dodasz [z ekranu **Konta**](#kolejne-osoby). Podstaw swój e-mail i hasło (co najmniej 10 znaków). Hasło zostaje w historii terminala.
 
 `> /dev/null` jest ważne: odpowiedź zawiera tokeny sesji. Nie usuwaj tego i nie wklejaj nigdzie wyniku.
 
@@ -110,6 +110,17 @@ npx convex run auth:signIn '{"provider":"password","params":{"flow":"signIn","em
 Potem wróć do kroku 5. Rejestrację włącz ponownie (kroki 1–3) tylko wtedy, gdy krok 2 w ogóle nie utworzył konta (komenda wyżej kończy się błędem `InvalidAccountId`; inny błąd oznacza na przykład złe hasło albo kłopot z pocztą).
 
 Na jeden adres idą najwyżej 3 maile z kodem od razu, potem jeden na godzinę. Liczą się razem: założenie konta, logowanie na niepotwierdzone konto, ponowne wysłanie kodu na niepotwierdzone konto i reset hasła, także gdy wysyłka się nie udała. Po przekroczeniu dostaniesz `rate_limited`: nic nie zostaje wysłane, a ostatni kod nadal działa, jeśli nie minęło 15 minut. Logowanie na potwierdzone konto nie jest liczone, a ponowne wysłanie kodu dla niego jest odrzucane i też się nie liczy.
+
+### Kolejne osoby
+
+Administrator robi to bez terminala (`<adres strony>` to `SITE_URL` z sekcji 2):
+
+1. Włącz przełącznik `registration` ([sekcja 4](#4-przełączniki)).
+2. Nowa osoba zakłada konto na `<adres strony>/konto` i potwierdza kod z e-maila.
+3. Od razu wyłącz `registration`. Dopóki jest włączona, ekran **Konta** o tym przypomina.
+4. Zaloguj się, kliknij **Panel** w stopce, a w menu panelu **Konta**. Przy koncie tej osoby: **Zmień rolę**, wybierz rolę, **Zapisz rolę**. Listę od najnowszych kont dalej ładuje **Pokaż więcej**.
+
+Wyższą rolę dostanie tylko konto z potwierdzonym e-mailem. Ostatniego administratora nie da się zdegradować.
 
 ## 4. Przełączniki
 
@@ -230,17 +241,16 @@ npx convex run switches/cli:set '{"key":"scraping.source:example-scraper","enabl
 
 Po wycieku hasła albo tokenu, utracie laptopa itp. Sesja to wiersz w tabeli `authSessions`. Przeglądarka trzyma dwa tokeny: **odświeżający** (działa, dopóki istnieje sesja) i **dostępowy** (ważny do 1 godziny, baza go nie sprawdza). Dlatego same nowe klucze nie kończą sesji.
 
-Ekranu do tego jeszcze nie ma (zadanie dla 3.2).
-
-**Jeśli to konto administratora albo moderatora**, najpierw zabierz mu rolę (`accounts/cli:grantRole` z `"role":"user"`). Działa od razu. Ostatniego administratora nie da się zdegradować: wtedy przejdź od razu dalej.
-
 ### Jeden użytkownik
 
-1. Otwórz dashboard Convex: `npx convex dashboard` (chmura: dashboard.convex.dev), zakładka Data.
-2. W tabeli `users` znajdź konto po e-mailu i skopiuj jego `_id`.
-3. W tabeli `authSessions` usuń wszystkie wiersze z tym `userId`.
+Administrator robi to na ekranie **Konta** (`<adres strony>/panel/konta`):
 
-Token odświeżający przestaje działać od razu, dostępowy do godziny. Żeby uciąć go wcześniej, podmień klucze (sekcja 2): po około minucie stare tokeny dostępowe są odrzucane, a pozostali dostają nowe automatycznie. Przez tę minutę logowanie może nie działać.
+1. **Jeśli to konto administratora albo moderatora**, najpierw obniż mu rolę (**Zmień rolę** na **Użytkownik**). Działa od razu. Ostatniego administratora nie da się zdegradować: wtedy przejdź od razu dalej.
+2. Przy tym koncie kliknij **Zakończ sesje**, potem **Tak, zakończ sesje**. Poczekaj na komunikat „Zakończono sesje.”. Na własnym koncie ekran od razu Cię wyloguje.
+
+Token odświeżający przestaje działać od razu, dostępowy do godziny. Żeby uciąć go wcześniej, podmień klucze (sekcja 2, z terminala): po około minucie stare tokeny dostępowe są odrzucane, a pozostali dostają nowe automatycznie. Przez tę minutę logowanie może nie działać.
+
+**Nie możesz się zalogować jako administrator?** Zabierz rolę z terminala (`accounts/cli:grantRole` z `"role":"user"`), a w dashboardzie Convex (`npx convex dashboard`, chmura: dashboard.convex.dev, zakładka Data) znajdź konto w tabeli `users` i usuń w `authSessions` wszystkie wiersze z jego `_id` jako `userId`.
 
 Jeśli wyciekło hasło, zmień je przez reset. To też usuwa pozostałe sesje:
 
@@ -253,7 +263,7 @@ Pierwsza komenda może odpowiedzieć `rate_limited`, także dlatego, że o kody 
 
 ### Wszyscy
 
-Wylogowuje każdego. Komendy czyszczą obie tabele sesji (na produkcji z `--prod`):
+Wylogowuje każdego. Ekran tego nie robi. Komendy czyszczą obie tabele sesji (na produkcji z `--prod`):
 
 ```bash
 : > pusty.jsonl
