@@ -202,6 +202,37 @@ export const withdrawEntry = moderatorMutation({
   },
 });
 
+// An ended entry that is not archived yet can be featured too: the spec refuses only a time that
+// is not in the future, and the public list leaves ended entries out anyway.
+export const setFeatured = moderatorMutation({
+  args: { entryId: v.string(), until: v.union(v.number(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { entryId, until }) => {
+    const { _id } = await requireEntry(ctx, entryId);
+    await lifecycle.setFeatured(ctx, _id, until, { by: ctx.viewer.userId });
+    // After the helper, so that a wrong status is `conflict` also for such a time. `Infinity` and
+    // numbers past the date range pass the helper, and no screen could show them.
+    if (until !== null && Number.isNaN(new Date(until).getTime()))
+      appError("invalid", "featuredUntil must be a date");
+    return null;
+  },
+});
+
+// A target that is not public is allowed too: merging a published duplicate into it takes the event
+// off the site until the target is published, so the screen should warn before that.
+export const mergeEntries = moderatorMutation({
+  args: { duplicateId: v.string(), targetId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { duplicateId, targetId }) => {
+    const duplicate = await requireEntry(ctx, duplicateId);
+    const target = await requireEntry(ctx, targetId);
+    await lifecycle.mergeEntry(ctx, duplicate._id, target._id, {
+      by: ctx.viewer.userId,
+    });
+    return null;
+  },
+});
+
 export const dismissRawItem = moderatorMutation({
   args: { rawItemId: v.string() },
   returns: v.null(),

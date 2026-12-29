@@ -19,7 +19,7 @@ import schema from "../schema";
 
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
 
-const { listRawItems, getRawItem, listEntries, getEntry } =
+const { listRawItems, getRawItem, listEntries, getEntry, searchEntries } =
   api.moderation.queries;
 
 const NOW = Date.UTC(2027, 0, 10, 12);
@@ -168,6 +168,8 @@ const QUERIES: Record<string, (s: Setup, caller: Caller) => Promise<unknown>> =
       caller.query(listEntries, { status: "pending", paginationOpts: first() }),
     getEntry: async ({ t }, caller) =>
       caller.query(getEntry, { entryId: await addEntry(t) }),
+    searchEntries: (_, caller) =>
+      caller.query(searchEntries, { query: "konkurs", limit: 5 }),
   };
 
 describe.each(Object.keys(QUERIES))("roles of %s", (name) => {
@@ -763,5 +765,142 @@ describe("getEntry", () => {
 
     for (const entryId of ["", "nonsense", rawItemId, deleted])
       expect(await s.moderator.query(getEntry, { entryId })).toBeNull();
+  });
+});
+
+describe("searchEntries", () => {
+  function find({ moderator }: Setup, query: string, limit = 20) {
+    return moderator.query(searchEntries, { query, limit });
+  }
+
+  async function titles(s: Setup, query: string, limit?: number) {
+    return (await find(s, query, limit)).map((row) => row.title);
+  }
+
+  it("returns the rows listEntries returns", async () => {
+    const s = await setup();
+    await addEntry(s.t, {
+      title: "Grant",
+      sourceKey: SOURCE,
+      body: "made-up body",
+      createdBy: s.userId,
+    });
+    const listed = await s.moderator.query(listEntries, {
+      status: "pending",
+      paginationOpts: first(),
+    });
+
+    expect(await find(s, "grant")).toStrictEqual(listed.page);
+  });
+
+  it("finds pending, published and archived entries only", async () => {
+    const s = await setup();
+    for (const status of [
+      "pending",
+      "published",
+      "archived",
+      "rejected",
+      "withdrawn",
+    ] as const) {
+      await entryWith(s.t, `Grant ${status}`, { status });
+    }
+
+    expect((await titles(s, "grant")).sort()).toStrictEqual([
+      "Grant archived",
+      "Grant pending",
+      "Grant published",
+    ]);
+  });
+
+  it("never returns a merged entry, whatever its status says", async () => {
+    const s = await setup();
+    const target = await addEntry(s.t, { title: "Cel" });
+    await entryWith(s.t, "Grant", { mergedInto: target });
+
+    expect(await find(s, "grant")).toStrictEqual([]);
+  });
+
+  it("gives the statuses turns: published, pending, archived", async () => {
+    const s = await setup();
+    for (const status of ["archived", "pending", "published"] as const) {
+      for (const n of [1, 2]) {
+        await entryWith(s.t, `Grant ${status} ${n}`, { status });
+      }
+    }
+    await entryWith(s.t, "Grant published 3", { status: "published" });
+    const statuses = async (limit: number) =>
+      (await find(s, "grant", limit)).map((row) => row.status);
+
+    expect(await statuses(20)).toStrictEqual([
+      "published",
+      "pending",
+      "archived",
+      "published",
+      "pending",
+      "archived",
+      "published",
+    ]);
+    expect(await statuses(4)).toStrictEqual([
+      "published",
+      "pending",
+      "archived",
+      "published",
+    ]);
+  });
+
+  it("is not crowded out by matching rejected and withdrawn entries", async () => {
+    const s = await setup();
+    for (let n = 0; n < 30; n++) {
+      await entryWith(s.t, `Grant ${n}`, {
+        status: n % 2 === 0 ? "rejected" : "withdrawn",
+      });
+    }
+    await addEntry(s.t, { title: "Grant żywy" });
+
+    expect(await titles(s, "grant", 1)).toStrictEqual(["Grant żywy"]);
+  });
+
+  it.each([
+    [1000, 20],
+    [Infinity, 20],
+    [2.7, 2],
+    [0, 1],
+    [-5, 1],
+    [NaN, 1],
+  ])("turns the limit %d into at most %d rows", async (limit, size) => {
+    const s = await setup();
+    for (let n = 0; n < 25; n++) await addEntry(s.t, { title: `Grant ${n}` });
+
+    expect(await find(s, "grant", limit)).toHaveLength(size);
+  });
+
+  it.each(["", "   ", "\n\t"])("returns nothing for %j", async (query) => {
+    const s = await setup();
+    await addEntry(s.t);
+
+    expect(await find(s, query)).toStrictEqual([]);
+  });
+
+  it("finds a title with Łódź by a decomposed and by an unaccented query", async () => {
+    const s = await setup();
+    await addEntry(s.t, { title: "Targi Łódź" });
+
+    for (const query of ["Łódź".normalize("NFD"), "lodz", "  ŁÓD  "]) {
+      expect(await titles(s, query)).toStrictEqual(["Targi Łódź"]);
+    }
+  });
+
+  it("cuts the trimmed query to 200 code points", async () => {
+    const s = await setup();
+    await addEntry(s.t, { title: "grant" });
+    const filler = (length: number) => `${"z".repeat(length - 1)} `;
+
+    expect(
+      await titles(s, `${" ".repeat(300)}${filler(199)}grant`),
+    ).toStrictEqual(["grant"]);
+    expect(await titles(s, `${filler(200)}grant`)).toStrictEqual([]);
+    expect(await titles(s, `${"\u{1F600}".repeat(194)} grant`)).toStrictEqual([
+      "grant",
+    ]);
   });
 });

@@ -892,8 +892,8 @@ Never includes `createdBy`, `rawItemId`, `discord*`, `mergedInto`, `searchText`,
     archived; `null` for a site-only entry without `includeSiteOnly: true`).
   - `api.entries.queries.upcoming({ type?, limit, includeSiteOnly? })` (limit ≤ 20) →
     `PublicEntry[]`, listed entries with `startsAt ≥ now` ascending (landing widget, MCP
-    `upcoming_events`); after the ended and site-only post-filters it keeps reading until `limit` results or
-    the end of the range.
+    `upcoming_events`); after the ended and site-only post-filters it keeps reading until `limit` results, the
+    end of the range or 1024 scanned rows.
   - `api.entries.queries.search({ query, type?, limit, includeSiteOnly? })` (limit ≤ 20) →
     `PublicEntry[]` via `search_text` (MCP `search_opportunities`), without ended entries, filled up to `limit` the same way,
     bounded by Convex's 1024-hit scan limit for a search query (not by the end of the data).

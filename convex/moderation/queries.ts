@@ -6,6 +6,7 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { clampLimit, searchTerm } from "../entries/queries";
 import {
   archiveReasonValidator,
   costValidator,
@@ -26,6 +27,8 @@ const MAX_ENTRY_PAGE_SIZE = 50;
 const MAX_ROWS_READ = 200;
 const HISTORY_LENGTH = 50;
 const EXCERPT_LENGTH = 300;
+// The statuses a merge accepts, in the order they take turns in search results.
+const MERGEABLE_STATUSES = ["published", "pending", "archived"] as const;
 
 const graphemes = new Intl.Segmenter("pl", { granularity: "grapheme" });
 
@@ -239,6 +242,44 @@ export const listEntries = moderatorQuery({
       result.page.map((entry) => toEntryRow(ctx, entry)),
     );
     return { ...result, page };
+  },
+});
+
+function takeTurns<Item>(lists: Item[][]): Item[] {
+  const rounds = Math.max(...lists.map((list) => list.length));
+  return Array.from({ length: rounds }, (_, round) =>
+    lists.flatMap((list) => list.slice(round, round + 1)),
+  ).flat();
+}
+
+// One search per status, because the index filters by a single one, and rows filtered out
+// afterwards would count toward the 1024 a search may read. At most 3 × 20 rows are read.
+// The results carry no score to compare between searches, so the statuses take turns: a small
+// `limit` then cannot be filled by one status alone.
+export const searchEntries = moderatorQuery({
+  args: { query: v.string(), limit: v.number() },
+  returns: v.array(entryRow),
+  handler: async (ctx, { query, limit }) => {
+    const text = searchTerm(query);
+    if (text === "") return [];
+    const size = clampLimit(limit);
+    const byStatus = await Promise.all(
+      MERGEABLE_STATUSES.map((status) =>
+        ctx.db
+          .query("entries")
+          .withSearchIndex("search_text", (q) =>
+            q.search("searchText", text).eq("status", status),
+          )
+          .take(size),
+      ),
+    );
+    // A merge leaves the duplicate rejected or withdrawn, so this only guards against bad data.
+    const found = takeTurns(byStatus).filter(
+      (entry) => entry.mergedInto === undefined,
+    );
+    return Promise.all(
+      found.slice(0, size).map((entry) => toEntryRow(ctx, entry)),
+    );
   },
 });
 

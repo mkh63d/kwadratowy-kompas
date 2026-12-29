@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { insertEntry, publishEntry, type NewEntry } from "../lib/entries";
+import {
+  insertEntry,
+  publishEntry,
+  setFeatured,
+  type NewEntry,
+} from "../lib/entries";
 import schema from "../schema";
 
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
@@ -97,15 +102,183 @@ function titlesByStatus(
     .sort();
 }
 
+async function expire(t: T) {
+  await t.mutation(internal.entries.crons.expireFeatured, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+}
+
+// Written directly, because the helper takes only a time in the future.
+async function addFeatured(
+  ctx: MutationCtx,
+  title: string,
+  featuredUntil: number,
+) {
+  const id = await addEntry(ctx, { title });
+  await ctx.db.patch(id, { featuredUntil });
+  return id;
+}
+
+function titlesWhereFeatured(rows: Doc<"entries">[]) {
+  return rows
+    .filter((row) => row.featuredUntil !== undefined)
+    .map((row) => row.title)
+    .sort();
+}
+
+async function unfeatureLog(t: T) {
+  const rows = await t.run((ctx) => ctx.db.query("moderationLog").collect());
+  return rows.filter((row) => row.action === "unfeature");
+}
+
 describe("entries.crons.expireFeatured", () => {
-  it("runs with the empty args of the registered cron and with a cursor", async () => {
+  it("runs with the empty args of the registered cron", async () => {
     const t = newTest();
-    for (const args of [{}, EXPIRE_ARGS]) {
-      await expect(
-        t.mutation(internal.entries.crons.expireFeatured, args),
-      ).resolves.toBeNull();
-    }
+    await expect(
+      t.mutation(internal.entries.crons.expireFeatured, {}),
+    ).resolves.toBeNull();
   });
+
+  it("ends a featuring that is over, with one log row and no author", async () => {
+    const t = await setup();
+    const id = await t.run((ctx) => addFeatured(ctx, "over", NOW - HOUR));
+    vi.setSystemTime(NOW + 1000);
+    await expire(t);
+
+    const entry = await t.run((ctx) => ctx.db.get(id));
+    expect(entry).toMatchObject({
+      status: "published",
+      updatedAt: NOW + 1000,
+    });
+    expect(entry).not.toHaveProperty("featuredUntil");
+    const log = await unfeatureLog(t);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ entryId: id });
+    expect(log[0]).not.toHaveProperty("by");
+    await expect(scheduledRuns(t)).resolves.toEqual([]);
+  });
+
+  it("ends a featuring that expires exactly now and keeps one that lasts longer", async () => {
+    const t = await setup();
+    const at = NOW + HOUR;
+    await t.run(async (ctx) => {
+      await addFeatured(ctx, "exactly now", at);
+      await addFeatured(ctx, "a moment longer", at + 1);
+    });
+    vi.setSystemTime(at);
+    await expire(t);
+
+    expect(titlesWhereFeatured(await entries(t))).toEqual(["a moment longer"]);
+  });
+
+  it("leaves a never featured entry untouched", async () => {
+    const t = await setup();
+    await add(t, {});
+    const before = await entries(t);
+    const log = await t.run((ctx) => ctx.db.query("moderationLog").collect());
+
+    vi.setSystemTime(NOW + HOUR);
+    await expire(t);
+
+    await expect(entries(t)).resolves.toEqual(before);
+    await expect(
+      t.run((ctx) => ctx.db.query("moderationLog").collect()),
+    ).resolves.toEqual(log);
+  });
+
+  it("leaves entries that are not published alone", async () => {
+    const t = await setup();
+    const id = await t.run((ctx) => addFeatured(ctx, "hidden", NOW - HOUR));
+    for (const status of [
+      "pending",
+      "rejected",
+      "archived",
+      "withdrawn",
+    ] as const) {
+      await t.run((ctx) => ctx.db.patch(id, { status }));
+      await expire(t);
+    }
+
+    expect(titlesWhereFeatured(await entries(t))).toEqual(["hidden"]);
+    await expect(unfeatureLog(t)).resolves.toEqual([]);
+  });
+
+  it("handles every entry once over several pages, all with the time of the first run", async () => {
+    const t = await setup();
+    const numbered = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, i) => `${prefix} ${i}`);
+    const again = await t.run(async (ctx) => {
+      // Past the first run's `now` but not past the later clock: a moving range would read them.
+      for (const title of numbered("due between the pages", 5)) {
+        await addFeatured(ctx, title, NOW + HOUR);
+      }
+      // Shared times, so that page borders fall among equal index values.
+      for (const [i, title] of numbered("over", 249).entries()) {
+        await addFeatured(ctx, title, NOW - DAY + Math.floor(i / 30));
+      }
+      return addFeatured(ctx, "featured again", NOW);
+    });
+
+    await t.mutation(internal.entries.crons.expireFeatured, {});
+    await expect(unfeatureLog(t)).resolves.toHaveLength(100);
+    vi.setSystemTime(NOW + DAY);
+    await t.run((ctx) => setFeatured(ctx, again, NOW + 2 * DAY));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(titlesWhereFeatured(await entries(t))).toEqual(
+      [...numbered("due between the pages", 5), "featured again"].sort(),
+    );
+    const log = await unfeatureLog(t);
+    expect(log).toHaveLength(249);
+    expect(new Set(log.map((row) => row.entryId)).size).toBe(249);
+    await expect(scheduledRuns(t)).resolves.toHaveLength(2);
+  });
+
+  it("goes on past an entry that makes the helper throw", async () => {
+    const t = await setup();
+    await t.run(async (ctx) => {
+      const broken = await addFeatured(ctx, "broken", NOW - DAY);
+      // Two main posts for one entry, which the Discord lookup refuses to choose between.
+      for (const messageId of ["1", "2"]) {
+        await ctx.db.insert("discordPosts", {
+          entryId: broken,
+          kind: "main",
+          channelId: "123456789012345678",
+          messageId,
+          contentHash: "hash",
+          pinned: true,
+        });
+      }
+      await addFeatured(ctx, "next", NOW - HOUR);
+    });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expire(t);
+
+    expect(titlesWhereFeatured(await entries(t))).toEqual([]);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+  });
+
+  it.each([EXPIRE_ARGS.cursor, "", "null", '{"now":1}'])(
+    "refuses the cursor %j and changes nothing",
+    async (cursor) => {
+      const t = await setup();
+      await t.run((ctx) => addFeatured(ctx, "over", NOW - HOUR));
+
+      const error = await t
+        .mutation(internal.entries.crons.expireFeatured, { cursor })
+        .then(
+          () => null,
+          (caught: unknown) => caught,
+        );
+
+      expect(error).toBeInstanceOf(ConvexError);
+      expect((error as ConvexError<{ code: string }>).data.code).toBe(
+        "invalid",
+      );
+      expect(titlesWhereFeatured(await entries(t))).toEqual(["over"]);
+    },
+  );
 });
 
 describe("entries.crons.archivePastDeadline", () => {

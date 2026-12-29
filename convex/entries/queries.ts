@@ -7,7 +7,11 @@ import { type ObjectType, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { hasEnded, UNDATED_SORT_BASE } from "../lib/entryDates";
-import { entryTypeValidator, stageValidator } from "../lib/enums";
+import {
+  entryTypeValidator,
+  stageValidator,
+  type EntryType,
+} from "../lib/enums";
 import { publicQuery } from "../lib/functions";
 import {
   publicEntryValidator,
@@ -18,6 +22,12 @@ import { isListed, isSiteOnly, isViewable } from "../lib/visibility";
 
 const MAX_PAGE_SIZE = 50;
 const MAX_ROWS_READ = 200;
+const MAX_LIMIT = 20;
+const MAX_QUERY_LENGTH = 200;
+// Bounds the rows `upcoming` and `search` read, not the bytes: very long rows can
+// still exceed the transaction's read limit. A search query also throws when
+// asked for a row past its 1024th.
+const MAX_ROWS_SCANNED = 1024;
 
 const listArgs = {
   type: v.optional(entryTypeValidator),
@@ -91,12 +101,59 @@ function matchesArgs(
   );
 }
 
+function clampSize(size: number, max: number): number {
+  return Math.min(Math.max(Math.floor(size) || 1, 1), max);
+}
+
+export function clampLimit(limit: number): number {
+  return clampSize(limit, MAX_LIMIT);
+}
+
+export function searchTerm(query: string): string {
+  // NFC, because the tokenizer splits a word at a separate combining mark.
+  return Array.from(query.normalize("NFC").trim())
+    .slice(0, MAX_QUERY_LENGTH)
+    .join("");
+}
+
 async function isHiddenAsSiteOnly(
   ctx: QueryCtx,
   entry: Doc<"entries">,
   includeSiteOnly: boolean | undefined,
 ): Promise<boolean> {
   return !includeSiteOnly && (await isSiteOnly(ctx, entry));
+}
+
+async function toShownEntry(
+  ctx: QueryCtx,
+  entry: Doc<"entries">,
+  now: number,
+  includeSiteOnly: boolean | undefined,
+): Promise<PublicEntry | null> {
+  if (!(await isListed(ctx, entry)) || hasEnded(entry, now)) return null;
+  if (await isHiddenAsSiteOnly(ctx, entry, includeSiteOnly)) return null;
+  return toPublicEntry(ctx, entry);
+}
+
+async function firstShown(
+  ctx: QueryCtx,
+  entries: AsyncIterable<Doc<"entries">>,
+  args: { type?: EntryType; limit: number; includeSiteOnly?: boolean },
+): Promise<PublicEntry[]> {
+  const { type, includeSiteOnly } = args;
+  const limit = clampLimit(args.limit);
+  const now = Date.now();
+  const found: PublicEntry[] = [];
+  let scanned = 0;
+  for await (const entry of entries) {
+    scanned += 1;
+    if (type === undefined || entry.type === type) {
+      const shown = await toShownEntry(ctx, entry, now, includeSiteOnly);
+      if (shown !== null) found.push(shown);
+    }
+    if (found.length === limit || scanned === MAX_ROWS_SCANNED) break;
+  }
+  return found;
 }
 
 export const list = publicQuery({
@@ -106,17 +163,16 @@ export const list = publicQuery({
     const { numItems } = args.paginationOpts;
     const result = await listQuery(ctx, args).paginate({
       ...args.paginationOpts,
-      numItems: Math.min(Math.max(Math.floor(numItems) || 1, 1), MAX_PAGE_SIZE),
+      numItems: clampSize(numItems, MAX_PAGE_SIZE),
       maximumRowsRead: MAX_ROWS_READ,
     });
 
     const now = Date.now();
     const page: PublicEntry[] = [];
     for (const entry of result.page) {
-      if (!(await isListed(ctx, entry))) continue;
-      if (hasEnded(entry, now) || !matchesArgs(entry, args, now)) continue;
-      if (await isHiddenAsSiteOnly(ctx, entry, args.includeSiteOnly)) continue;
-      page.push(await toPublicEntry(ctx, entry));
+      if (!matchesArgs(entry, args, now)) continue;
+      const shown = await toShownEntry(ctx, entry, now, args.includeSiteOnly);
+      if (shown !== null) page.push(shown);
     }
     return { ...result, page };
   },
@@ -139,7 +195,6 @@ export const getBySlug = publicQuery({
   },
 });
 
-// Empty until 3.1; args and return types are final (spec §10.2).
 export const upcoming = publicQuery({
   args: {
     type: v.optional(entryTypeValidator),
@@ -147,7 +202,15 @@ export const upcoming = publicQuery({
     includeSiteOnly: v.optional(v.boolean()),
   },
   returns: v.array(publicEntryValidator),
-  handler: (): PublicEntry[] => [],
+  handler: (ctx, args): Promise<PublicEntry[]> => {
+    // `type` is not a query filter: rows dropped by one would not be counted.
+    const entries = ctx.db
+      .query("entries")
+      .withIndex("by_status_startsAt", (q) =>
+        q.eq("status", "published").gte("startsAt", Date.now()),
+      );
+    return firstShown(ctx, entries, args);
+  },
 });
 
 export const search = publicQuery({
@@ -158,5 +221,18 @@ export const search = publicQuery({
     includeSiteOnly: v.optional(v.boolean()),
   },
   returns: v.array(publicEntryValidator),
-  handler: (): PublicEntry[] => [],
+  handler: async (
+    ctx,
+    { query, type, limit, includeSiteOnly },
+  ): Promise<PublicEntry[]> => {
+    const text = searchTerm(query);
+    if (text === "") return [];
+    const entries = ctx.db
+      .query("entries")
+      .withSearchIndex("search_text", (q) => {
+        const match = q.search("searchText", text).eq("status", "published");
+        return type === undefined ? match : match.eq("type", type);
+      });
+    return firstShown(ctx, entries, { limit, includeSiteOnly });
+  },
 });
