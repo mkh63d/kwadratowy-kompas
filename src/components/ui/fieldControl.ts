@@ -4,8 +4,9 @@ type Field = { id: string; describedBy?: string; invalid: boolean };
 
 export const FieldContext = createContext<Field | null>(null);
 
+// Native picker icons follow `color-scheme`: dark like the field, the reader's own in forced colours.
 export const CONTROL_CLASS =
-  "w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-600 disabled:bg-slate-100 aria-invalid:border-red-700";
+  "min-h-12 w-full min-w-0 scheme-dark forced-colors:scheme-light-dark rounded-field border border-control bg-canvas px-[min(0.875rem,4vw)] py-2 text-base text-fg placeholder:text-muted disabled:cursor-not-allowed disabled:border-dashed disabled:text-muted disabled:opacity-100 aria-invalid:border-fg aria-invalid:border-l-9";
 
 export function useFieldControl<Props extends AriaAttributes & { id?: string }>(
   props: Props,

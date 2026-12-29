@@ -45,7 +45,7 @@ export function PageHeading({ title }: { title: string }) {
     <h1
       ref={heading}
       tabIndex={-1}
-      className="rounded text-2xl font-bold tracking-tight wrap-break-word focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+      className="text-title rounded tracking-tight wrap-break-word"
     >
       {title}
     </h1>
