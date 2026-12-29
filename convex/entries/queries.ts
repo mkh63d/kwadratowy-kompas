@@ -116,9 +116,10 @@ export function searchTerm(query: string): string {
   const typed = Array.from(query.normalize("NFC").trim())
     .slice(0, MAX_QUERY_LENGTH)
     .join("");
-  // Stored text holds a folded copy of every word with diacritics. Trimmed again, because
-  // marks between spaces fold away and leave only the spaces.
-  return foldDiacritics(typed.toLowerCase()).trim();
+  // Stored text holds a folded copy of every word with diacritics. NFC again, because folding
+  // leaves Korean syllables split into their parts, and such a term misses the word as written.
+  // Trimmed again, because marks between spaces fold away and leave only the spaces.
+  return foldDiacritics(typed.toLowerCase()).normalize("NFC").trim();
 }
 
 async function isHiddenAsSiteOnly(

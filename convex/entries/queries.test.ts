@@ -23,7 +23,7 @@ import { publicEntryValidator, type PublicEntry } from "../lib/publicEntry";
 import { setSwitch } from "../lib/switches";
 import { createUser } from "../lib/testing/fixtures";
 import schema from "../schema";
-import { getBySlug, list, search, upcoming } from "./queries";
+import { getBySlug, list, search, searchTerm, upcoming } from "./queries";
 
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
 
@@ -1072,6 +1072,29 @@ describe("search", () => {
     });
 
     await expect(hits(app, "paid")).resolves.toStrictEqual([]);
+  });
+});
+
+// Asked directly: convex-test finds nothing for a term of bare spaces, whatever the code does.
+describe("searchTerm", () => {
+  it.each(["\u0301", " \u0301 \u0328 ", "\u0301\n\u0301"])(
+    "leaves nothing of %j, only marks and spaces",
+    (query) => {
+      expect(searchTerm(query)).toBe("");
+    },
+  );
+
+  it.each(["서울", "서울".normalize("NFD")])(
+    "keeps the Korean word %j in composed letters",
+    (query) => {
+      expect(searchTerm(query)).toBe("서울");
+    },
+  );
+
+  it("counts an accented letter once, however it was typed", () => {
+    const typed = "é".normalize("NFD").repeat(150);
+
+    expect(searchTerm(typed)).toBe("e".repeat(150));
   });
 });
 
