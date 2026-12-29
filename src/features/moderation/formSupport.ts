@@ -22,7 +22,7 @@ export function serverMessage(error: unknown) {
 }
 
 // A half-typed date has an empty value, so it would be saved as no date at all.
-export function incompleteDates(form: HTMLFormElement): FieldErrors {
+export function incompleteDates(form: HTMLElement): Record<string, string> {
   const inputs = form.querySelectorAll<HTMLInputElement>(
     'input[type="date"], input[type="time"]',
   );

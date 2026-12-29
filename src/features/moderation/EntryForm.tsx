@@ -1,4 +1,10 @@
-import { useId, type ComponentProps, type ReactNode } from "react";
+import {
+  useCallback,
+  useId,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import {
   costValidator,
   entryTypeValidator,
@@ -16,6 +22,7 @@ import {
   type FieldName,
   type FormValues,
 } from "./entryFormModel";
+import { KeepsFocus } from "./KeepsFocus";
 import { TYPE_LABELS } from "../entries/labels";
 import { COST_LABELS, STAGE_LABELS } from "./labels";
 
@@ -71,6 +78,10 @@ export function EntryForm({
   noCrosspostLocked: boolean;
   disabled: boolean;
 }) {
+  // Unticking removes the sponsored box while sponsoring is off.
+  const amount = useRef<HTMLInputElement>(null);
+  const focusAmount = useCallback(() => amount.current?.focus(), []);
+
   function bind(name: TextName) {
     return {
       name,
@@ -187,17 +198,19 @@ export function EntryForm({
       </Field>
       {text("amountText", "Kwota (opis)")}
       <Field label="Maksymalna kwota w złotych" error={errors.amountMaxPln}>
-        <Input inputMode="numeric" {...bind("amountMaxPln")} />
+        <Input ref={amount} inputMode="numeric" {...bind("amountMaxPln")} />
       </Field>
 
       {(sponsoring || values.sponsored) && (
-        <Checkbox
-          label="Sponsorowane"
-          error={errors.sponsored}
-          name="sponsored"
-          checked={values.sponsored}
-          onChange={(event) => onChange({ sponsored: event.target.checked })}
-        />
+        <KeepsFocus onRemovedWithFocus={focusAmount}>
+          <Checkbox
+            label="Sponsorowane"
+            error={errors.sponsored}
+            name="sponsored"
+            checked={values.sponsored}
+            onChange={(event) => onChange({ sponsored: event.target.checked })}
+          />
+        </KeepsFocus>
       )}
       <Checkbox
         label="Nie przekazuj dalej na inne serwery Discord"

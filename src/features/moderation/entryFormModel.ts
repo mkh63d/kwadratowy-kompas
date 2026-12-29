@@ -65,9 +65,10 @@ export const EMPTY_VALUES: FormValues = {
 
 export const ENDED_MESSAGE =
   "Daty tego wpisu już minęły. Popraw je, żeby opublikować.";
-const NONEXISTENT_MESSAGE =
+export const NONEXISTENT_MESSAGE =
   "Ta godzina nie istnieje: tej nocy zegary przechodzą na czas letni. Wybierz inną.";
-const BAD_DATE_MESSAGE = "Podaj poprawną datę z lat 2000–2100.";
+export const BAD_DATE_MESSAGE = "Podaj poprawną datę z lat 2000–2100.";
+export const PAST_FEATURE_MESSAGE = "Podaj termin z przyszłości.";
 const SIGNUP_AFTER_START_MESSAGE =
   "Zapisy kończą się po rozpoczęciu wydarzenia. Podaj godzinę końca zapisów albo koniec wydarzenia.";
 

@@ -418,11 +418,22 @@ describe("/panel/wpisy/nowy", () => {
     expect(field("Sponsorowane")).toHaveAccessibleDescription(
       /jest teraz wyłączone/,
     );
-    await user.click(field("Sponsorowane"));
+    await user.keyboard(" ");
     expect(screen.queryByLabelText("Sponsorowane")).not.toBeInTheDocument();
+    expect(field("Maksymalna kwota w złotych")).toHaveFocus();
     await user.click(button("Zapisz jako szkic"));
     expect(mocks.create).toHaveBeenCalledOnce();
     expect(sentFields().sponsored).toBeUndefined();
+  });
+
+  it("keeps the focus when the focused, unticked box is switched off", async () => {
+    mocks.sponsoring = true;
+    const view = open();
+    await title();
+    field("Sponsorowane").focus();
+    mocks.sponsoring = false;
+    await view.refresh();
+    expect(field("Maksymalna kwota w złotych")).toHaveFocus();
   });
 
   it("offers the sponsored checkbox only while sponsoring is on", async () => {

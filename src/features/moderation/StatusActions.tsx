@@ -12,9 +12,12 @@ import { Field } from "../../components/ui/Field";
 import { Select } from "../../components/ui/Select";
 import { SubmitButton } from "../account/SubmitButton";
 import type { StoredEntry } from "./editEntryModel";
+import { FeatureEntry } from "./FeatureEntry";
 import { FinalAction } from "./FinalAction";
 import { WAITING_MESSAGE } from "./formSupport";
 import { REASON_LABELS, WITHDRAW_REASONS } from "./labels";
+import { MergeEntry } from "./MergeEntry";
+import { MergeOutcome } from "./MergeOutcome";
 import { NewTabLink } from "./NewTabLink";
 import { once } from "./once";
 import type { StatusAction, StatusActionsState } from "./useStatusActions";
@@ -32,6 +35,8 @@ const ACTIONS: Record<
   {
     buttons: { label: string; action: StatusAction }[];
     final?: "reject" | "withdraw";
+    feature?: boolean;
+    merge?: boolean;
   }
 > = {
   pending: {
@@ -50,10 +55,13 @@ const ACTIONS: Record<
       },
     ],
     final: "withdraw",
+    feature: true,
+    merge: true,
   },
   archived: {
     buttons: [{ label: "Przywróć z archiwum", action: { kind: "restore" } }],
     final: "withdraw",
+    merge: true,
   },
   rejected: { buttons: [] },
   withdrawn: { buttons: [] },
@@ -130,7 +138,7 @@ export function StatusActions({
   onRun: (action: StatusAction) => void;
 }) {
   const { busy, feedback, reportMoved } = actions;
-  const { buttons, final } = ACTIONS[entry.status];
+  const { buttons, final, feature, merge } = ACTIONS[entry.status];
   const { isWebSocketConnected } = useConvexConnectionState();
   const noteId = useId();
   const blockedBy = unsaved && final ? noteId : undefined;
@@ -159,15 +167,20 @@ export function StatusActions({
     message = <p className="text-red-700">{WAITING_MESSAGE}.</p>;
   } else if (feedback) {
     message = (
-      <p className={feedback.tone === "error" ? "text-red-700" : undefined}>
-        {feedback.text}
-        {feedback.tone === "done" && entry.status === "published" && (
-          <>
-            {" "}
-            <NewTabLink to={`/w/${entry.slug}`}>Zobacz na stronie</NewTabLink>
-          </>
+      <>
+        <p className={feedback.tone === "error" ? "text-red-700" : undefined}>
+          {feedback.text}
+          {feedback.tone === "done" && entry.status === "published" && (
+            <>
+              {" "}
+              <NewTabLink to={`/w/${entry.slug}`}>Zobacz na stronie</NewTabLink>
+            </>
+          )}
+        </p>
+        {feedback.tone === "done" && feedback.merged && (
+          <MergeOutcome {...feedback.merged} />
         )}
-      </p>
+      </>
     );
   }
 
@@ -205,6 +218,23 @@ export function StatusActions({
             </SubmitButton>
           ))}
         </div>
+      )}
+      {feature && (
+        <FeatureEntry
+          featuredUntil={entry.featuredUntil}
+          busy={busy}
+          blockedBy={blockedBy}
+          onFeature={(until) => onRun({ kind: "feature", until })}
+          onEnd={() => onRun({ kind: "unfeature" })}
+        />
+      )}
+      {merge && (
+        <MergeEntry
+          entry={entry}
+          busy={busy}
+          blockedBy={blockedBy}
+          onMerge={(targetId) => onRun({ kind: "merge", targetId })}
+        />
       )}
       {final === "reject" && (
         <FinalAction
