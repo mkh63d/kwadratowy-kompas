@@ -40,7 +40,7 @@ export const archivePastDeadline = internalMutation({
       cursor === undefined
         ? { now: Date.now(), page: null }
         : decodeCursor(cursor);
-    // An entry sorted later than `now` cannot have ended; undated ones and news sort above any date.
+    // An ended entry sorted after `now` waits until its `sortAt` passes. Undated ones and news never end.
     const result = await ctx.db
       .query("entries")
       .withIndex("by_status_sortAt", (q) =>

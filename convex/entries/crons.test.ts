@@ -216,6 +216,13 @@ describe("entries.crons.archivePastDeadline", () => {
   it("goes through every page with the time of the first run", async () => {
     const t = await setup();
     await t.run(async (ctx) => {
+      // Past the first run's `now` but not past the later clock: a moving index range reads them.
+      for (let i = 0; i < 100; i++) {
+        await addEntry(ctx, {
+          title: `due later ${i}`,
+          deadline: NOW + 2 * HOUR,
+        });
+      }
       for (let i = 0; i < 120; i++) {
         const startsAt = NOW - 10 * DAY + i * HOUR;
         await addEntry(ctx, { title: `ended ${i}`, deadline: startsAt });
@@ -253,6 +260,7 @@ describe("entries.crons.archivePastDeadline", () => {
     expect(titlesByStatus(rows, "published")).toEqual(
       [
         ...numbered("under way"),
+        ...Array.from({ length: 100 }, (_, i) => `due later ${i}`),
         "ends between the pages",
         "due between the pages",
       ].sort(),
