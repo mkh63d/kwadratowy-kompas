@@ -232,6 +232,8 @@ describe("an action", () => {
     expect(
       within(region).getByRole("link", { name: /^Zobacz na stronie/ }),
     ).toHaveAttribute("href", "/w/nabor");
+    // Inside the sentence, so it stays an inline link.
+    expect(within(region).getByRole("link")).toHaveClass("link");
   });
 
   it("restores an archived entry", async () => {

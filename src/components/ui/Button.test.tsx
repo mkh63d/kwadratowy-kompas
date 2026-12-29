@@ -3,41 +3,92 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Button } from "./Button";
+import { buttonClass } from "./buttonClass";
 
-const PRIMARY =
-  "rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50";
-
-const classesOf = (element: Element) =>
-  element.className.split(" ").filter(Boolean).sort();
+const DISABLED_LOOK = [
+  "cursor-not-allowed",
+  "border-dashed",
+  "border-control",
+  "bg-transparent",
+  "text-muted",
+];
 
 describe("Button", () => {
-  it.each([undefined, "primary"] as const)(
-    "keeps the classes it had before variants (variant: %s)",
+  it.each([
+    [undefined, ["bg-accent", "text-ink"]],
+    ["primary", ["bg-accent", "text-ink"]],
+    ["secondary", ["bg-raised", "text-fg"]],
+    ["danger", ["border-fg", "text-fg"]],
+  ] as const)("styles the %s variant", (variant, classes) => {
+    render(
+      <Button variant={variant} className="w-full">
+        Zapisz
+      </Button>,
+    );
+    const button = screen.getByRole("button");
+    expect(button).toHaveClass(
+      ...classes,
+      "rounded-3xl",
+      "min-h-12",
+      "font-bold",
+      "w-full",
+    );
+    expect(button).not.toHaveAttribute("variant");
+  });
+
+  it.each(["primary", "secondary", "danger"] as const)(
+    "draws a border around %s, grey when disabled in forced colours",
     (variant) => {
-      render(
-        <Button variant={variant} className="w-full">
-          Zapisz
-        </Button>,
-      );
-      expect(classesOf(screen.getByRole("button"))).toEqual(
-        `${PRIMARY} w-full`.split(" ").sort(),
+      // Without the width, `danger` and the dashed disabled edge are invisible.
+      expect(buttonClass(variant).split(" ")).toEqual(
+        expect.arrayContaining([
+          "border-2",
+          "forced-colors:disabled:border-[GrayText]",
+          "forced-colors:disabled:text-[GrayText]",
+          "forced-colors:aria-disabled:border-[GrayText]",
+          "forced-colors:aria-disabled:text-[GrayText]",
+        ]),
       );
     },
   );
 
-  it.each([
-    ["secondary", "bg-white"],
-    ["danger", "bg-red-700"],
-  ] as const)("styles the %s variant", (variant, background) => {
-    render(<Button variant={variant}>Zapisz</Button>);
-    const button = screen.getByRole("button");
-    expect(button).toHaveClass(
-      background,
-      "focus-visible:outline-2",
-      "disabled:opacity-50",
+  it("gives the danger variant no fill", () => {
+    expect(buttonClass("danger")).not.toMatch(/(^| )bg-/);
+  });
+
+  it.each(["primary", "secondary", "danger"] as const)(
+    "draws both disabled states of %s the same, without opacity or hover",
+    (variant) => {
+      const classes = buttonClass(variant).split(" ");
+      const state = (prefix: string) =>
+        classes
+          .filter((name) => name.startsWith(prefix))
+          .map((name) => name.slice(prefix.length));
+
+      expect(state("disabled:")).toEqual(DISABLED_LOOK);
+      expect(state("aria-disabled:")).toEqual(DISABLED_LOOK);
+      expect(state("forced-colors:disabled:")).toEqual(
+        state("forced-colors:aria-disabled:"),
+      );
+      expect(classes.filter((name) => name.includes("opacity"))).toEqual([]);
+      for (const name of classes.filter((name) => name.includes("hover:"))) {
+        expect(name).toMatch(/^not-disabled:not-aria-disabled:hover:/);
+      }
+    },
+  );
+
+  it("lends its look to a link", () => {
+    render(
+      <>
+        <Button variant="secondary">Zapisz</Button>
+        <a href="/" className={buttonClass("secondary")}>
+          Wróć
+        </a>
+      </>,
     );
-    expect(button).not.toHaveClass("bg-indigo-600");
-    expect(button).not.toHaveAttribute("variant");
+    expect(screen.getByRole("link").className).toBe(
+      screen.getByRole("button").className.trim(),
+    );
   });
 
   it("can be focused through a ref", () => {

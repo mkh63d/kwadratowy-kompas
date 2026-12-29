@@ -12,10 +12,7 @@ export function SourceLink() {
       : REPOSITORY_URL;
 
   return (
-    <a
-      href={href}
-      className="rounded underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-indigo-600"
-    >
+    <a href={href} className="link-block">
       Kod źródłowy
     </a>
   );

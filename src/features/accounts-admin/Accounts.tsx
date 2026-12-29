@@ -7,6 +7,7 @@ import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { PAGE_SIZE, PagedList } from "../moderation/PagedList";
+import { StickyStatus } from "../moderation/StickyStatus";
 import type { Account } from "./account";
 import { AccountRow, type PanelKind } from "./AccountRow";
 import { RolePanel } from "./RolePanel";
@@ -21,7 +22,7 @@ function RegistrationWarning() {
   return (
     <div role="status">
       {open && (
-        <p className="rounded-md border border-amber-300 bg-amber-100 p-4 text-sm text-amber-900">
+        <p className="on-paper rounded-field border p-4 text-sm">
           Rejestracja jest włączona: każdy może teraz założyć konto. Wyłącz ją,
           gdy nowa osoba potwierdzi kod.
         </p>
@@ -89,17 +90,13 @@ export default function Accounts() {
   return (
     <div className="space-y-4">
       <RegistrationWarning />
-      {/* Sticky: the row that was acted on may be far down the page. */}
-      <div
-        role="status"
-        className="sticky top-0 bg-white text-sm wrap-anywhere"
-      >
+      <StickyStatus>
         {busy && !isWebSocketConnected ? (
-          <p className="py-2 text-red-700">{WAITING_MESSAGE}</p>
+          <p className="error-text">{WAITING_MESSAGE}</p>
         ) : (
           done && <p className="py-2">{done}</p>
         )}
-      </div>
+      </StickyStatus>
       <PagedList
         paged={{
           ...paged,

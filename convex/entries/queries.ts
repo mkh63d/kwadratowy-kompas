@@ -12,6 +12,7 @@ import {
   stageValidator,
   type EntryType,
 } from "../lib/enums";
+import { foldDiacritics } from "../lib/entries";
 import { publicQuery } from "../lib/functions";
 import {
   publicEntryValidator,
@@ -110,10 +111,15 @@ export function clampLimit(limit: number): number {
 }
 
 export function searchTerm(query: string): string {
-  // NFC, because the tokenizer splits a word at a separate combining mark.
-  return Array.from(query.normalize("NFC").trim())
+  // Cut before folding, so the limit counts what was typed: NFC keeps an accented letter
+  // one code point, and folding can make the text longer ("ß" becomes "ss").
+  const typed = Array.from(query.normalize("NFC").trim())
     .slice(0, MAX_QUERY_LENGTH)
     .join("");
+  // Stored text holds a folded copy of every word with diacritics. NFC again, because folding
+  // leaves Korean syllables split into their parts, and such a term misses the word as written.
+  // Trimmed again, because marks between spaces fold away and leave only the spaces.
+  return foldDiacritics(typed.toLowerCase()).normalize("NFC").trim();
 }
 
 async function isHiddenAsSiteOnly(

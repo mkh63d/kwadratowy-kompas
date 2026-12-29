@@ -7,12 +7,6 @@ export function SubmitButton({
   ...props
 }: ComponentProps<typeof Button> & { busy: boolean }) {
   return (
-    <Button
-      type="submit"
-      aria-busy={busy}
-      aria-disabled={busy}
-      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-      {...props}
-    />
+    <Button type="submit" aria-busy={busy} aria-disabled={busy} {...props} />
   );
 }

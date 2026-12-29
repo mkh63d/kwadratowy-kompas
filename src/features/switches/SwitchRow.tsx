@@ -62,15 +62,13 @@ export function SwitchRow({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1 basis-60 space-y-2 wrap-anywhere">
           <Heading className="text-base font-semibold">{name}</Heading>
-          {description && (
-            <p className="text-sm text-slate-600">{description}</p>
-          )}
+          {description && <p className="text-muted text-sm">{description}</p>}
           {note && (
             <p id={noteId} className="text-sm font-medium">
               {note}
             </p>
           )}
-          <p className="text-sm text-slate-600">
+          <p className="text-muted text-sm">
             {row.updatedAt === undefined ? (
               "Bez zmian od początku"
             ) : (

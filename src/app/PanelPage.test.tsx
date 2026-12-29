@@ -211,6 +211,18 @@ describe("PanelPage", () => {
     },
   );
 
+  it.each([
+    ["moderator", "blue"],
+    ["admin", "yellow"],
+  ] as const)("gives a %s page the %s accent", (minRole, accent) => {
+    signInAs("admin");
+    open("/panel", { features: panelFeatures(minRole) });
+    expect(title().closest("[data-accent]")).toHaveAttribute(
+      "data-accent",
+      accent,
+    );
+  });
+
   it("marks only the link of the open page, not the one above it", () => {
     signInAs("admin");
     open("/panel/konta");

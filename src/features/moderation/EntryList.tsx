@@ -25,7 +25,7 @@ function MainDate({ entry }: { entry: Row }) {
 function EntryRow({ entry }: { entry: Row }) {
   return (
     <>
-      <p className="text-sm text-slate-600">
+      <p className="text-muted text-sm">
         {TYPE_LABELS[entry.type]} · {entry.sourceName}
         {entry.sponsored && " · Sponsorowane"}
       </p>
@@ -37,7 +37,7 @@ function EntryRow({ entry }: { entry: Row }) {
       <p className="text-sm">
         {entry.type !== "news" && <MainDate entry={entry} />}
       </p>
-      <p className="text-sm text-slate-600">
+      <p className="text-muted text-sm">
         Ostatnia zmiana:{" "}
         <time dateTime={new Date(entry.updatedAt).toISOString()}>
           {formatDateTime(entry.updatedAt)}

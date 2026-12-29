@@ -13,7 +13,7 @@ export function EntryPage() {
     page.current?.querySelector("h1")?.focus();
   }, []);
   return (
-    <section ref={page} className="space-y-4">
+    <section ref={page} className="mx-auto max-w-3xl space-y-4">
       <PageHeading title={title ?? "Wpis"} />
       {getEnv().convexUrl === undefined ? (
         <p>Ta strona potrzebuje połączenia z serwerem.</p>

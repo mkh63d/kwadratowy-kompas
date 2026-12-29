@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import { StickyStatus } from "../moderation/StickyStatus";
 import { groupSwitches, type AdminState } from "./model";
 import { SourceCard } from "./SourceCard";
 import { SwitchHistory } from "./SwitchHistory";
@@ -18,14 +19,13 @@ function Loaded({ switches, sources }: AdminState) {
           gdy nowa osoba potwierdzi kod.
         </p>
       )}
-      {/* Sticky: the row that was changed may be far down the page. */}
-      <div role="status" className="sticky top-0 bg-white text-sm">
+      <StickyStatus>
         {state.waiting ? (
-          <p className="py-2 text-red-700">{WAITING_MESSAGE}</p>
+          <p className="error-text">{WAITING_MESSAGE}</p>
         ) : (
           state.done && <p className="py-2">{state.done}</p>
         )}
-      </div>
+      </StickyStatus>
       {groupSwitches(switches).map(({ title, rows }) => (
         <section key={title} aria-label={title}>
           <h2 className="text-xl font-semibold">{title}</h2>

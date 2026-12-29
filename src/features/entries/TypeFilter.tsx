@@ -1,10 +1,8 @@
 import type { Ref } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
+import { MENU_LINK_CLASS } from "../../app/menuLinkClass";
 import { OPPORTUNITY_TYPES, TYPE_LABELS, type OpportunityType } from "./labels";
 import type { SearchState } from "./useSearchText";
-
-const LINK_CLASS =
-  "rounded-md px-2 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-indigo-600 aria-[current=page]:bg-slate-100 aria-[current=page]:underline";
 
 export function TypeFilter({
   selected,
@@ -37,7 +35,7 @@ export function TypeFilter({
         ref={allRef}
         {...linkTo(undefined)}
         aria-current={selected === undefined ? "page" : undefined}
-        className={LINK_CLASS}
+        className={MENU_LINK_CLASS}
       >
         Wszystkie
       </Link>
@@ -46,7 +44,7 @@ export function TypeFilter({
           key={type}
           {...linkTo(type)}
           aria-current={selected === type ? "page" : undefined}
-          className={LINK_CLASS}
+          className={MENU_LINK_CLASS}
         >
           {TYPE_LABELS[type]}
         </Link>

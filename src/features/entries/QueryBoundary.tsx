@@ -56,11 +56,7 @@ export function QueryBoundary(props: Props) {
   const area = useRef<HTMLDivElement>(null);
   // Outside the class: React replaces everything a boundary renders when it catches.
   return (
-    <div
-      ref={area}
-      tabIndex={-1}
-      className="rounded focus-visible:outline-2 focus-visible:outline-indigo-600"
-    >
+    <div ref={area} tabIndex={-1} className="rounded">
       <Boundary {...props} area={area} />
     </div>
   );

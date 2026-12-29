@@ -29,7 +29,7 @@ export function BackendStatus() {
   return (
     <div role="status">
       {timedOut && lost && (
-        <p className="border-b border-amber-300 bg-amber-100 px-4 py-2 text-sm text-amber-900">
+        <p className="on-paper px-gutter py-2 text-sm">
           Nie możemy połączyć się z serwerem. Część treści może się nie wczytać.
         </p>
       )}

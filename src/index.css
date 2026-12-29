@@ -1,1 +1,156 @@
 @import "tailwindcss";
+
+/* The test strings in there would end up as classes in the built CSS. */
+@source not "../scripts";
+
+@custom-variant narrow (@media (width < 22em));
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 500 800;
+  font-display: swap;
+  src: url("./fonts/bricolage-grotesque-latin-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 500 800;
+  font-display: swap;
+  src: url("./fonts/bricolage-grotesque-latin.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+
+/* `static`: tokens stay in the CSS even when only inline styles read them. */
+@theme static {
+  --color-*: initial;
+  --color-canvas: #101014;
+  --color-card: #1f2027;
+  --color-card-hover: #282a33;
+  --color-raised: #34363f;
+  --color-line: #4b4d59;
+  --color-control: #858896;
+  --color-fg: #ffffff;
+  --color-muted: #c3c5d1;
+  --color-paper: #ffffff;
+  --color-ink: #101014;
+  --color-ink-muted: #4b4d59;
+  --color-lime: #c6ff3d;
+  --color-blue: #8faeff;
+  --color-coral: #ff8a66;
+  --color-yellow: #ffd84d;
+  --color-mint: #4df0b0;
+  --color-accent: var(--color-lime);
+
+  --font-sans: "Bricolage Grotesque", system-ui, sans-serif;
+
+  --text-title: min(2.125rem, 12.2vw);
+  --text-title--line-height: 1.04;
+  --text-title--font-weight: 800;
+  --text-heading: min(1.625rem, 9.5vw);
+  --text-heading--line-height: 1.1;
+  --text-heading--font-weight: 800;
+
+  --radius-card: 1.5rem;
+  --radius-field: 0.875rem;
+
+  --spacing-gutter: min(1rem, 5vw);
+  --spacing-card: min(1.25rem, 6vw);
+  --spacing-cards: 0.625rem;
+
+  --container-page: 85rem;
+  --breakpoint-desk: 68.75rem;
+}
+
+@layer theme {
+  :root {
+    --slant: 14.84deg;
+    --header-height: 3.5rem;
+
+    @media (width >= 48rem) {
+      --text-title: 2.875rem;
+      --text-heading: 2.125rem;
+      --radius-card: 1.75rem;
+      --spacing-gutter: 1.5rem;
+      --spacing-card: 1.5rem;
+      --spacing-cards: 0.875rem;
+    }
+
+    @variant desk {
+      --spacing-gutter: 2rem;
+      --header-height: 0px;
+    }
+
+    @variant narrow {
+      --header-height: 0px;
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-canvas);
+    color: var(--color-fg);
+    scroll-padding-top: calc(
+      var(--header-height) + var(--sticky-status-height, 0px) + 1rem
+    );
+    font-weight: 500;
+    line-height: 1.45;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-fg);
+    outline-offset: 3px;
+  }
+
+  [data-accent="blue"] {
+    --color-accent: var(--color-blue);
+  }
+
+  [data-accent="yellow"] {
+    --color-accent: var(--color-yellow);
+  }
+}
+
+@utility on-paper {
+  --link-color: currentColor;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+
+  & :focus-visible {
+    outline-color: var(--color-ink);
+  }
+}
+
+@utility error-text {
+  @apply on-paper rounded-field px-3 py-2 font-bold;
+
+  &::before {
+    content: "!" / "";
+    display: inline-block;
+    margin-inline-end: 0.5em;
+    font-weight: 800;
+    transform: skewX(calc(-1 * var(--slant)));
+  }
+}
+
+@utility link {
+  border-radius: 0.25rem;
+  color: var(--link-color, var(--color-fg));
+  font-weight: 700;
+  text-decoration-line: underline;
+}
+
+@utility link-block {
+  @apply link inline-block min-h-11 py-3;
+  max-width: 100%;
+}

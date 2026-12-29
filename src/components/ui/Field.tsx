@@ -20,7 +20,7 @@ export function Field({
 
   return (
     <div className="space-y-2">
-      <label htmlFor={id} className="block text-sm font-medium">
+      <label htmlFor={id} className="block font-bold wrap-break-word">
         {label}
       </label>
       <FieldContext
@@ -33,12 +33,12 @@ export function Field({
         {children}
       </FieldContext>
       {hint ? (
-        <p id={hintId} className="text-sm text-slate-600">
+        <p id={hintId} className="text-muted text-sm wrap-break-word">
           {hint}
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} className="text-sm text-red-700">
+        <p id={errorId} className="error-text text-sm wrap-break-word">
           {error}
         </p>
       ) : null}

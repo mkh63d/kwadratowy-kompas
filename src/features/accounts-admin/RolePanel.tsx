@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Role } from "../../../convex/lib/enums";
 import { ROLE_RANK } from "../../app/roleRank";
 import { SubmitButton } from "../account/SubmitButton";
+import { CHOICE_CLASS, CHOICE_LABEL_CLASS } from "../moderation/choiceClass";
 import { once } from "../moderation/once";
 import { accountName, ROLE_LABELS, type Account } from "./account";
 
@@ -65,7 +66,10 @@ export function RolePanel({
           </p>
         )}
         {ROLES.map((option) => (
-          <label key={option} className="flex items-start gap-2 text-sm">
+          <label
+            key={option}
+            className={`items-start py-1 ${CHOICE_LABEL_CLASS}`}
+          >
             <input
               type="radio"
               name={`role-${account.userId}`}
@@ -77,14 +81,14 @@ export function RolePanel({
                 setPicked(option);
                 setMoved(false);
               }}
-              className="mt-1"
+              className={CHOICE_CLASS}
             />
             <span>
               <span className="font-medium">
                 {ROLE_LABELS[option].name}
                 {option === current && " (teraz)"}
               </span>
-              <span className="block text-slate-600">
+              <span className="text-muted block">
                 {ROLE_LABELS[option].can}
               </span>
             </span>
@@ -98,11 +102,11 @@ export function RolePanel({
             {ROLE_LABELS[current].name}.
           </p>
         )}
-        {failure && <p className="text-red-700">{failure}</p>}
+        {failure && <p className="error-text">{failure}</p>}
       </div>
       <div id={noteId} className="space-y-2 text-sm">
         {same ? (
-          <p className="text-slate-600">Wybierz inną rolę, żeby zapisać.</p>
+          <p className="text-muted">Wybierz inną rolę, żeby zapisać.</p>
         ) : (
           <>
             <p className="font-medium">

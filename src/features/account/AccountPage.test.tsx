@@ -394,6 +394,31 @@ describe("sign in", () => {
   });
 });
 
+describe("the message above the form", () => {
+  it("paints the error on the message, never on the region that can be empty", async () => {
+    mocks.signIn.mockRejectedValue(connectionLost());
+    open();
+    const [region] = screen
+      .getAllByRole("status")
+      .filter((element) => element.getAttribute("tabindex") === "-1");
+    expect(region).toBeEmptyDOMElement();
+    expect(region).not.toHaveClass("error-text");
+
+    await submitSignIn();
+
+    expect(await screen.findByText(GENERAL)).toHaveClass("error-text");
+    expect(region).not.toHaveClass("error-text");
+  });
+
+  it("does not paint a note as an error", async () => {
+    mocks.signIn.mockResolvedValue({ signingIn: false });
+    open();
+    await reachNewPasswordStep();
+
+    expect(screen.getByText(RESET_SENT)).not.toHaveClass("error-text");
+  });
+});
+
 describe("code step", () => {
   it("follows an unconfirmed sign-in and sends the code with the password", async () => {
     open();

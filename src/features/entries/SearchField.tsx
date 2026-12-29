@@ -19,13 +19,13 @@ export function SearchField({
   return (
     <form role="search" onSubmit={(event) => event.preventDefault()}>
       <Field label="Szukaj">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Input
             ref={input}
             type="search"
             enterKeyHint="search"
             maxLength={200}
-            className="[&::-webkit-search-cancel-button]:appearance-none"
+            className="flex-[1_1_10rem] [&::-webkit-search-cancel-button]:appearance-none"
             value={text}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={(event) => {

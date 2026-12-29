@@ -87,7 +87,7 @@ function AccountScreen() {
 
 export function AccountPage() {
   return (
-    <section className="space-y-4">
+    <section className="mx-auto max-w-3xl space-y-4">
       <PageHeading title="Konto" />
       {getEnv().convexUrl === undefined ? (
         <p>Ta strona potrzebuje połączenia z serwerem.</p>

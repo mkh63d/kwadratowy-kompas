@@ -26,7 +26,7 @@ export function MergeOutcome({ targetId, duplicate }: Merged) {
   const lost = lostByMerge(duplicate, current, sponsoring, now);
   if (!further && !lost) return null;
   return (
-    <p className={lost ? "text-amber-800" : undefined}>
+    <p className={lost ? "on-paper rounded-field border px-3 py-2" : undefined}>
       {further && "Wpis, który został, scalono potem z innym. "}
       {lost
         ? `Uwaga: wpis, w którym jest teraz to wydarzenie, ${HIDDEN_REASONS[lost]}, więc na stronie nie ma tego, co było na niej przed scaleniem. `

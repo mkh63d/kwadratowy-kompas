@@ -76,7 +76,7 @@ export function AccountRow({
             ? " · E-mail potwierdzony"
             : " · E-mail niepotwierdzony"}
         </p>
-        <p className="text-sm text-slate-600">
+        <p className="text-muted text-sm">
           Konto założono{" "}
           <time dateTime={new Date(account.createdAt).toISOString()}>
             {formatDate(account.createdAt)}

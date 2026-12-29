@@ -97,6 +97,23 @@ Nowy ekran panelu:
 
 `PanelPage` tylko ukrywa ekran. Dane chronią wrappery w `convex/`.
 
+## Wygląd
+
+Aplikacja ma jeden, ciemny motyw. Kolory, czcionka, rozmiary tekstu, promienie i odstępy są zapisane jako tokeny (nazwane zmienne CSS) w [src/index.css](../src/index.css). Pełny opis: [specs/new-look.md](../specs/new-look.md).
+
+W nowym ekranie używaj:
+
+| Potrzeba                                          | Użyj                                                                                               |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| przycisk, karta, pole formularza, nagłówek strony | `Button`, `Card`, `Field` z `Input`, `Select` lub `Textarea`, `PageHeading` z `src/components/ui/` |
+| link wyglądający jak przycisk                     | `buttonClass(wariant)`                                                                             |
+| link w zdaniu i link stojący osobno               | klasy `link` i `link-block`                                                                        |
+| biała powierzchnia, komunikat błędu               | klasy `on-paper` i `error-text`                                                                    |
+| pozycja menu lub filtra                           | `MENU_LINK_CLASS` z `src/app/menuLinkClass.ts`                                                     |
+| kolory                                            | tokeny, np. `bg-card`, `text-muted`, `border-control`, `bg-accent`                                 |
+
+Domyślnej palety Tailwinda już nie ma: klasa taka jak `text-slate-600` czy `bg-white` nie generuje żadnego CSS. Wyłapuje ją `scripts/theme.test.ts`, który podaje plik i klasę. Ten sam test liczy kontrast par kolorów, więc nowy token koloru trzeba do niego dopisać.
+
 ## Katalog `convex/_generated/`
 
 Jest generowany przez Convex i **commitowany**, żeby świeży klon przechodził `typecheck` bez wdrożenia. Zasady:
