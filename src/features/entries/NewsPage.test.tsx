@@ -126,10 +126,81 @@ describe("news page", () => {
       ],
     ];
     await open();
-    const date = screen.getByText("2 marca 2027");
+    const date = screen.getByText("2 marca 2027", { selector: "time" });
     expect(date).toHaveAttribute("datetime", "2027-03-02T11:00:00.000Z");
     expect(date.parentElement).toHaveTextContent("Opublikowano 2 marca 2027");
     expect(screen.queryByText(/Bez terminu|^Do /)).not.toBeInTheDocument();
+  });
+
+  it("says the publication date once, and draws it apart", async () => {
+    server.pages = [
+      [1, 2, 3, 4].map((index) =>
+        entry({
+          type: "news",
+          slug: `n${index}`,
+          publishedAt: Date.UTC(2027, 2, index, 23, 30),
+        }),
+      ),
+    ];
+    await open();
+    const cards = within(
+      screen.getByRole("list", { name: "Newsy" }),
+    ).getAllByRole("listitem");
+    cards.forEach((card, index) => {
+      // Warsaw is already on the next day.
+      const day = String(index + 2);
+      expect(within(card).getAllByText(/Opublikowano/)).toHaveLength(1);
+      expect(card.querySelector("time")).toHaveTextContent(`${day} marca 2027`);
+      const drawn = card.querySelector('p[aria-hidden="true"]');
+      expect(drawn).toHaveTextContent(`${day}marca2027`);
+      // From the fourth on a wide screen swaps the large date for the slanted one.
+      const slanted = within(card).queryByText(day, {
+        selector: '[aria-hidden="true"] span span',
+        ignore: "p *",
+      });
+      expect(slanted !== null).toBe(index >= 3);
+    });
+    expect(screen.queryByText("Z dnia")).not.toBeInTheDocument();
+  });
+
+  it("shows the organiser, the amount and the labels, the title as the link", async () => {
+    server.pages = [
+      [
+        entry({
+          type: "news",
+          slug: "call",
+          title: "Call opens",
+          summary: "Short summary",
+          organizer: "Example organiser",
+          amountText: "Example amount",
+          featured: true,
+        }),
+      ],
+    ];
+    await open();
+    const card = within(screen.getByRole("list", { name: "Newsy" }));
+    expect(card.getByRole("link", { name: "Call opens" })).toHaveAttribute(
+      "href",
+      "/w/call",
+    );
+    expect(card.getByText("Short summary")).toBeInTheDocument();
+    expect(card.getByText("Example organiser")).toBeInTheDocument();
+    expect(card.getByText("Example amount")).toBeInTheDocument();
+    expect(card.getByText("Wyróżnione")).toBeInTheDocument();
+    expect(card.getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("puts only the first card on paper", async () => {
+    server.pages = [news(3)];
+    await open();
+    const cards = within(
+      screen.getByRole("list", { name: "Newsy" }),
+    ).getAllByRole("listitem");
+    expect(cards.map((card) => card.classList.contains("on-paper"))).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 
   it("is the menu item after home and sets the document title", async () => {
@@ -167,13 +238,18 @@ describe("news page", () => {
     await open();
     expect(h1()).toBeInTheDocument();
     expect(screen.getByText("Wczytuję…")).toBeInTheDocument();
+    expect(
+      document.querySelector('main [aria-hidden="true"].rounded-card'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Nie ma jeszcze/)).not.toBeInTheDocument();
   });
 
   it("keeps loading over empty pages and then says there is no news", async () => {
     server.pages = [[], [], []];
     await open();
-    expect(screen.getByText("Nie ma jeszcze newsów.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Nie ma jeszcze newsów.").closest(".bg-card"),
+    ).toBeInTheDocument();
     expect(h1()).toBeInTheDocument();
     expect(server.loadMore).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

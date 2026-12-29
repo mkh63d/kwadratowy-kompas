@@ -1,8 +1,14 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  type ComponentType,
+  type ReactNode,
+  type Ref,
+} from "react";
+import type { PublicEntry } from "../../../convex/lib/publicEntry";
 import type { EntryType } from "../../../convex/lib/enums";
 import { Button } from "../../components/ui/Button";
-import { EntryCard } from "./EntryCard";
-import { EntryRows, RowPlaceholders } from "./EntryRows";
+import { RowPlaceholders } from "./EntryRows";
 import { useNow } from "./useNow";
 import { useEntryList } from "./useEntryList";
 
@@ -17,13 +23,18 @@ export function EntryList({
   type,
   copy,
   emptyAction,
-  rows = false,
+  list: List,
 }: {
   type: EntryType | undefined;
   copy: ListCopy;
   emptyAction?: ReactNode;
-  /** One block of rows, with placeholders and the empty text on a card. */
-  rows?: boolean;
+  /** Draws the entries; its title links sit in `h2` or `h3`. */
+  list: ComponentType<{
+    ref: Ref<HTMLUListElement>;
+    label: string;
+    entries: PublicEntry[];
+    now: number;
+  }>;
 }) {
   const { entries, busy, hasMore, lastRequest, showMore } = useEntryList(type);
   const now = useNow();
@@ -51,26 +62,12 @@ export function EntryList({
 
   return (
     <div className="space-y-4">
-      {entries.length > 0 &&
-        (rows ? (
-          <EntryRows
-            ref={list}
-            label={copy.label}
-            entries={entries}
-            now={now}
-          />
-        ) : (
-          <ul ref={list} aria-label={copy.label} className="space-y-4">
-            {entries.map((entry) => (
-              <li key={entry.slug}>
-                <EntryCard entry={entry} now={now} />
-              </li>
-            ))}
-          </ul>
-        ))}
+      {entries.length > 0 && (
+        <List ref={list} label={copy.label} entries={entries} now={now} />
+      )}
       {/* Not `Card`: swapping elements would mount the status region anew. */}
       <div
-        className={`space-y-4 ${rows && empty ? "rounded-card bg-card p-card" : ""}`}
+        className={`space-y-4 ${empty ? "rounded-card bg-card p-card" : ""}`}
       >
         {/* Stays mounted: screen readers often skip a region that appears with its text. */}
         <div role="status">
@@ -80,7 +77,7 @@ export function EntryList({
         </div>
         {empty && emptyAction}
       </div>
-      {rows && busy && entries.length === 0 && <RowPlaceholders />}
+      {busy && entries.length === 0 && <RowPlaceholders />}
       {entries.length > 0 && hasMore && (
         <Button
           variant="secondary"

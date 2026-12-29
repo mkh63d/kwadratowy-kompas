@@ -2,6 +2,7 @@ import { useId, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Button } from "../../components/ui/Button";
 import { EntryList, type ListCopy } from "./EntryList";
+import { EntryRows } from "./EntryRows";
 import { Featured } from "./Featured";
 import { parseOpportunityType } from "./labels";
 import { QueryBoundary } from "./QueryBoundary";
@@ -43,7 +44,7 @@ export function Opportunities() {
                 Wszystkie okazje
               </h2>
               <EntryList
-                rows
+                list={EntryRows}
                 type={type}
                 copy={
                   type ? { ...COPY, empty: "Brak okazji tego typu." } : COPY

@@ -14,13 +14,16 @@ const BOX = [
   "forced-colors:before:hidden",
 ].join(" ");
 
-function Picture({ caption, parts }: DateBadge) {
+function Picture({
+  caption,
+  parts,
+}: Pick<DateBadge, "parts"> & { caption?: string }) {
   // A range needs the smaller size to fit beside the text.
   const large = parts.length === 1 && parts.every(({ day }) => day.length <= 2);
   const size = large ? "text-[1.875rem] md:text-[2.125rem]" : "text-[1.375rem]";
   return (
     <span aria-hidden="true" className="block select-none">
-      <span className="block">{caption}</span>
+      {caption && <span className="block">{caption}</span>}
       {parts.map(({ day, month }, index) => (
         <span key={index} className="text-fg block font-bold">
           <span className={`font-extrabold tracking-[-0.03em] ${size}`}>
@@ -31,6 +34,24 @@ function Picture({ caption, parts }: DateBadge) {
         </span>
       ))}
     </span>
+  );
+}
+
+/** The drawn day without its caption, for a card that says the date itself. */
+export function SlantedDay({
+  entry,
+  now,
+}: {
+  entry: PublicEntry;
+  now: number;
+}) {
+  const badge = dateBadge(entry, now);
+  return (
+    badge && (
+      <div className={BOX}>
+        <Picture parts={badge.parts} />
+      </div>
+    )
   );
 }
 
