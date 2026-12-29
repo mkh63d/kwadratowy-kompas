@@ -113,6 +113,14 @@ Na jeden adres idą najwyżej 3 maile z kodem od razu, potem jeden na godzinę. 
 
 ## 4. Przełączniki
 
+Administrator zmienia przełączniki na ekranie `/panel/przelaczniki` (w menu panelu: **Przełączniki**). Są tam też stan źródeł (ostatni przebieg i błąd) oraz historia zmian.
+
+**Na ekranie** każdy przełącznik można włączyć i wyłączyć, z opcjonalnym powodem. Wyjątek: `ai` i `discord*` można tylko wyłączyć, bo te funkcje jeszcze nie działają.
+
+**Tylko z terminala:** włączenie `ai` i `discord*` oraz włączenie `registration`, gdy nie ma jeszcze żadnego administratora ([sekcja 3](#3-pierwszy-administrator)).
+
+### Z terminala
+
 ```bash
 npx convex run switches/cli:set '{"key":"mcp","enabled":false,"reason":"przerwa"}'
 npx convex run switches/queries:get '{"key":"mcp"}'
