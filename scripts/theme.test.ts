@@ -115,7 +115,6 @@ const PALETTE =
   "slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
 const UTILITY =
   "bg|text|border(?:-[trblxyse])?|outline|ring|ring-offset|inset-ring|shadow|inset-shadow|drop-shadow|text-shadow|accent|caret|fill|stroke|divide|decoration|placeholder|from|via|to";
-const NAMED = "white|black|red|green|blue|yellow|orange|purple|pink|gray|grey";
 const OLD_COLOUR = new RegExp(
   [
     // Variants, such as `hover:` or `aria-[current=page]:`, are part of the name.
@@ -124,15 +123,22 @@ const OLD_COLOUR = new RegExp(
     `(?:${UTILITY})-`,
     "(?:",
     `(?:(?:${PALETTE})-\\d{2,3}|white|black)(?![\\w-])`,
-    `|\\[(?:color:|(?:${NAMED})\\]|[^\\]\\s"']*?(?:#[\\da-fA-F]{3}|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\())[^\\]\\s]*\\]?`,
+    // A colour name is all lower case; system colours such as `GrayText` are not.
+    `|\\[(?:color:|[a-z]+\\]|[^\\]\\s"']*?(?:#[\\da-fA-F]{3}|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\(|gradient\\())[^\\]\\s]*\\]?`,
     ")",
-    "|\\[(?:color|background|background-color|border-color|outline-color):[^\\]\\s]*\\]",
+    "|\\[(?:[\\w-]*color|background(?:-image)?|fill|stroke):[^\\]\\s]*\\]",
     ")",
     "(?:/[\\w.%\\[\\]-]+)?!?",
   ].join(""),
   "g",
 );
-const oldColours = (text: string) => text.match(OLD_COLOUR) ?? [];
+// A colour written outside a class: `style={{ color: "#333" }}`, `<svg fill="red">`.
+const RAW_COLOUR =
+  /(?<![\w-])(?:fill|stroke|stopColor|color|background|backgroundColor|borderColor|outlineColor)\s*(?:=\s*\{?|:\s*)["'`](?!(?:currentColor|none|transparent|inherit)["'`]|var\(--color-)[^"'`]*["'`]/g;
+const oldColours = (text: string) => [
+  ...(text.match(OLD_COLOUR) ?? []),
+  ...(text.match(RAW_COLOUR) ?? []),
+];
 
 describe("old palette", () => {
   it.each([
@@ -152,6 +158,11 @@ describe("old palette", () => {
     "shadow-[0_0_0_1px_#000]",
     "border-[red]",
     "[color:red]",
+    "bg-[navy]",
+    "text-[crimson]",
+    "bg-[linear-gradient(red,blue)]",
+    "[fill:red]",
+    "[border-top-color:red]",
   ])("finds %s", (name) => {
     expect(oldColours(`const A = \`p-2 ${name} \${b}\`;`)).toEqual([name]);
   });
@@ -167,8 +178,27 @@ describe("old palette", () => {
     "border-l-9",
     "transition-colors",
     "whitespace-pre-wrap",
+    "[forced-color-adjust:none]",
   ])("allows %s", (name) => {
     expect(oldColours(`className="${name}"`)).toEqual([]);
+  });
+
+  it.each([
+    ['style={{ color: "#333" }}', 'color: "#333"'],
+    ['<svg fill="#333">', 'fill="#333"'],
+    ["<path stroke={'red'} />", "stroke={'red'"],
+    ['{ backgroundColor: "rgb(0 0 0)" }', 'backgroundColor: "rgb(0 0 0)"'],
+  ])("finds the colour in %s", (code, found) => {
+    expect(oldColours(code)).toEqual([found]);
+  });
+
+  it.each([
+    '<svg fill="currentColor">',
+    '<svg fill="none">',
+    'style={{ color: "var(--color-lime)" }}',
+    "const color = TYPE_COLOURS[type];",
+  ])("allows %s", (code) => {
+    expect(oldColours(code)).toEqual([]);
   });
 
   it("is used nowhere under src/", () => {

@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+// The callbacks of `evaluate` run in the browser.
+/// <reference lib="dom" />
+import { expect, test, type Page } from "@playwright/test";
 
 test("home page renders in offline mode", async ({ page }) => {
   await page.goto("/");
@@ -87,3 +89,126 @@ for (const [path, heading] of [
     await expect(page.getByRole("link", { name: "Panel" })).toHaveCount(0);
   });
 }
+
+const SCREENS = [
+  ["/", "Kwadratowy Kompas"],
+  ["/newsy", "Newsy"],
+  ["/konto", "Konto"],
+  ["/panel", "Kolejka"],
+] as const;
+
+async function open(page: Page, path: string, heading: string) {
+  await page.goto(path);
+  await expect(
+    page.getByRole("heading", { level: 1, name: heading }),
+  ).toBeVisible();
+  // The fallback font has other widths.
+  await page.evaluate(() => document.fonts.ready);
+}
+
+const sidewaysScroll = (page: Page) =>
+  page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement;
+    return scrollWidth - clientWidth;
+  });
+
+test("no screen scrolls sideways at 320 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const [path, heading] of SCREENS) {
+    await open(page, path, heading);
+    expect(await sidewaysScroll(page), path).toBe(0);
+  }
+});
+
+test("no screen scrolls sideways at 360 px with 32 px text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  // The browser's own setting: a root `font-size` would not move media queries.
+  const browser = await page.context().newCDPSession(page);
+  await browser.send("Page.enable");
+  await browser.send("Page.setFontSizes", { fontSizes: { standard: 32 } });
+  for (const [path, heading] of SCREENS) {
+    await open(page, path, heading);
+    expect(
+      await page.evaluate(() => matchMedia("(width < 22em)").matches),
+    ).toBe(true);
+    expect(await sidewaysScroll(page), path).toBe(0);
+  }
+});
+
+const INK = "rgb(16, 16, 20)";
+
+test("the page is dark, and paper keeps ink text and focus", async ({
+  page,
+}) => {
+  await open(page, "/", "Kwadratowy Kompas");
+  const root = page.locator("html");
+  await expect(root).toHaveCSS("color-scheme", "dark");
+  await expect(root).toHaveCSS("background-color", INK);
+  await expect(root).toHaveCSS("color", "rgb(255, 255, 255)");
+
+  await page.locator("main").evaluate((main) => {
+    main.insertAdjacentHTML(
+      "beforeend",
+      '<p class="on-paper"><a class="link" href="/">na papierze</a></p>',
+    );
+  });
+  const link = page.getByRole("link", { name: "na papierze" });
+  await link.focus();
+  await expect(link).toHaveCSS("color", INK);
+  await expect(link).toHaveCSS("outline-style", "solid");
+  await expect(link).toHaveCSS("outline-width", "3px");
+  await expect(link).toHaveCSS("outline-color", INK);
+});
+
+for (const [path, role, accent] of [
+  ["/panel", "moderator", "rgb(143, 174, 255)"],
+  ["/panel/przelaczniki", "admin", "rgb(255, 216, 77)"],
+] as const) {
+  test(`${role} pages have their own accent`, async ({ page }) => {
+    await page.goto(path);
+    const section = page.locator("[data-accent]");
+    await section.evaluate((element) => {
+      element.insertAdjacentHTML(
+        "beforeend",
+        '<span class="bg-accent">akcent</span>',
+      );
+    });
+    await expect(section.getByText("akcent")).toHaveCSS(
+      "background-color",
+      accent,
+    );
+  });
+}
+
+test("each font file is fetched once, from our own origin", async ({
+  page,
+  baseURL,
+}) => {
+  const fetched: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.resourceType() === "font" || url.pathname.endsWith(".woff2")) {
+      fetched.push(url);
+    }
+  });
+  await open(page, "/", "Kwadratowy Kompas");
+  // Polish text needs both files.
+  expect(
+    await page.evaluate(() =>
+      [...document.fonts].map((face) => face.status).sort(),
+    ),
+  ).toEqual(["loaded", "loaded"]);
+
+  expect(fetched.map((url) => url.origin)).toEqual([baseURL, baseURL]);
+  expect(new Set(fetched.map((url) => url.pathname)).size).toBe(2);
+});
+
+test("the font licence is served", async ({ request }) => {
+  const response = await request.get("/fonts/OFL.txt");
+  // A missing file still answers 200, with the app's HTML.
+  expect(await response.text()).toMatch(
+    /^Copyright[\s\S]*SIL OPEN FONT LICENSE/,
+  );
+});

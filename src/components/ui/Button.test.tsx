@@ -36,6 +36,22 @@ describe("Button", () => {
     expect(button).not.toHaveAttribute("variant");
   });
 
+  it.each(["primary", "secondary", "danger"] as const)(
+    "draws a border around %s, grey when disabled in forced colours",
+    (variant) => {
+      // Without the width, `danger` and the dashed disabled edge are invisible.
+      expect(buttonClass(variant).split(" ")).toEqual(
+        expect.arrayContaining([
+          "border-2",
+          "forced-colors:disabled:border-[GrayText]",
+          "forced-colors:disabled:text-[GrayText]",
+          "forced-colors:aria-disabled:border-[GrayText]",
+          "forced-colors:aria-disabled:text-[GrayText]",
+        ]),
+      );
+    },
+  );
+
   it("gives the danger variant no fill", () => {
     expect(buttonClass("danger")).not.toMatch(/(^| )bg-/);
   });
