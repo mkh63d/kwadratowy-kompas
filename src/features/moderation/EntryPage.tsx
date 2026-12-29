@@ -63,7 +63,9 @@ function Summary({ entry }: { entry: StoredEntry }) {
       </p>
       {(entry.status === "published" || entry.status === "archived") && (
         <p>
-          <NewTabLink to={`/w/${entry.slug}`}>Zobacz na stronie</NewTabLink>
+          <NewTabLink to={`/w/${entry.slug}`} className="link-block">
+            Zobacz na stronie
+          </NewTabLink>
         </p>
       )}
     </div>

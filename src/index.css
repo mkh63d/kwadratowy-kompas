@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* The test strings in there would end up as classes in the built CSS. */
+@source not "../scripts";
+
 @custom-variant narrow (@media (width < 22em));
 
 @font-face {

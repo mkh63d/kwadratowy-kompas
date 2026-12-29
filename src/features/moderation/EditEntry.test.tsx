@@ -201,6 +201,8 @@ describe("/panel/wpisy/:entryId", () => {
     });
     expect(link).toHaveAttribute("href", "/w/nabor");
     expect(link).toHaveAttribute("target", "_blank");
+    // Alone on its line, so it needs the full touch target.
+    expect(link).toHaveClass("link-block");
   });
 });
 
