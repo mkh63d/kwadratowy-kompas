@@ -14,6 +14,7 @@ import {
 } from "vitest";
 import { api, internal } from "../_generated/api";
 import * as authModule from "../auth";
+import type { Id } from "../_generated/dataModel";
 import type { Role } from "../lib/enums";
 import { createUser } from "../lib/testing/fixtures";
 import schema from "../schema";
@@ -917,6 +918,130 @@ describe("api.accounts.mutations.setRole", () => {
     const { profiles, roleLog } = await rows(t);
     expect(profiles[0]?.role).toBe("admin");
     expect(roleLog).toStrictEqual([]);
+  });
+});
+
+describe("api.accounts.mutations.endSessions", () => {
+  const end = (asUser: Pick<T, "mutation">, userId: string) =>
+    asUser.mutation(api.accounts.mutations.endSessions, { userId });
+
+  async function addSessions(t: T, userId: Id<"users">, count: number) {
+    await t.run(async (ctx) => {
+      for (let i = 0; i < count; i++) {
+        await ctx.db.insert("authSessions", {
+          userId,
+          expirationTime: Date.now() + HOUR,
+        });
+      }
+    });
+  }
+
+  async function sessionOwners(t: T) {
+    return (await rows(t)).sessions.map((session) => session.userId);
+  }
+
+  const refresh = (t: T, refreshToken: string) =>
+    t.action(api.auth.signIn, { refreshToken });
+
+  async function signedInTokens(t: T) {
+    const { tokens } = await signIn(t);
+    if (!tokens) throw new Error("not signed in");
+    return tokens;
+  }
+
+  it("refuses a signed-out visitor", async () => {
+    const t = setup();
+    const { userId } = await createUser(t, { role: "user" });
+    expect(await errorCode(end(t, userId))).toBe("unauthenticated");
+    expect(await sessionOwners(t)).toStrictEqual([userId]);
+  });
+
+  it.each<Role>(["user", "moderator"])("forbids a %s", async (role) => {
+    const t = setup();
+    const { asUser, userId } = await createUser(t, { role });
+    expect(await errorCode(end(asUser, userId))).toBe("forbidden");
+    expect(await sessionOwners(t)).toStrictEqual([userId]);
+  });
+
+  it("ends every session of that user and of no one else", async () => {
+    const t = setup();
+    const admin = await createUser(t, { role: "admin" });
+    const target = await createUser(t, { role: "user" });
+    const other = await createUser(t, { role: "user" });
+    await addSessions(t, target.userId, 1);
+
+    expect(await end(admin.asUser, target.userId)).toStrictEqual({ ended: 2 });
+
+    expect(await sessionOwners(t)).toStrictEqual([admin.userId, other.userId]);
+    expect(await end(admin.asUser, target.userId)).toStrictEqual({ ended: 0 });
+  });
+
+  it("lets an admin end their own sessions", async () => {
+    const t = setup();
+    const admin = await createUser(t, { role: "admin" });
+    expect(await end(admin.asUser, admin.userId)).toStrictEqual({ ended: 1 });
+    expect(await sessionOwners(t)).toStrictEqual([]);
+  });
+
+  it.each([
+    [999, 999, 0],
+    [1000, 1000, 0],
+    [1001, 1000, 1],
+  ])("ends %s sessions as %s, leaving %s", async (count, ended, left) => {
+    const t = setup();
+    const admin = await createUser(t, { role: "admin" });
+    const userId = await t.run((ctx) => ctx.db.insert("users", {}));
+    await addSessions(t, userId, count);
+
+    expect(await end(admin.asUser, userId)).toStrictEqual({ ended });
+
+    expect(await sessionOwners(t)).toHaveLength(left + 1);
+  });
+
+  it.each(["mistyped", "of another table", "of a deleted user"])(
+    "answers not_found for an id %s",
+    async (kind) => {
+      const t = setup();
+      const admin = await createUser(t, { role: "admin" });
+      const id = await t.run(async (ctx) => {
+        if (kind === "mistyped") return "nonsense";
+        const userId = await ctx.db.insert("users", {});
+        if (kind === "of another table") {
+          return ctx.db.insert("profiles", { userId, role: "user" });
+        }
+        await ctx.db.delete(userId);
+        return userId;
+      });
+      expect(await errorCode(end(admin.asUser, id))).toBe("not_found");
+      expect(await sessionOwners(t)).toStrictEqual([admin.userId]);
+    },
+  );
+
+  it("stops the refresh of an ended session, and of no other", async () => {
+    const t = await withVerifiedUser();
+    const ended = await signedInTokens(t);
+    const userId = (await rows(t)).users[0]?._id;
+    if (!userId) throw new Error("no user");
+    const admin = await createUser(t, { role: "admin" });
+    const other = await createUser(t, { role: "user" });
+    const otherTokens = await t.run(async (ctx) => {
+      const [session] = await ctx.db
+        .query("authSessions")
+        .withIndex("userId", (q) => q.eq("userId", other.userId))
+        .collect();
+      if (!session) throw new Error("no session");
+      const tokenId = await ctx.db.insert("authRefreshTokens", {
+        sessionId: session._id,
+        expirationTime: Date.now() + HOUR,
+      });
+      return `${tokenId}|${session._id}`;
+    });
+
+    await end(admin.asUser, userId);
+
+    expect(await refresh(t, ended.refreshToken)).toEqual(notSignedIn);
+    expect(await refresh(t, otherTokens)).toEqual(signedIn);
+    expect(await signIn(t)).toEqual(signedIn);
   });
 });
 
