@@ -105,14 +105,14 @@ export function EntryBody({ entry }: { entry: PublicEntry }) {
           <h2 id={headingId} className="text-heading font-extrabold">
             Szczegóły
           </h2>
-          <p className="max-w-[66ch] text-[1.0625rem] leading-[1.55] whitespace-pre-wrap">
+          <p className="max-w-[52ch] text-[1.0625rem] leading-[1.55] whitespace-pre-wrap">
             {entry.body}
           </p>
         </>
       )}
       {sources && (
         <div
-          className={`text-muted max-w-[66ch] space-y-1 ${entry.body ? "border-line border-t pt-4" : ""}`}
+          className={`text-muted max-w-[52ch] space-y-1 ${entry.body ? "border-line border-t pt-4" : ""}`}
         >
           {entry.attributions.map(({ name, url }, index) => {
             const sourceUrl = httpsUrl(url);
