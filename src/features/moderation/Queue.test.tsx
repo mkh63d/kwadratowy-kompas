@@ -5,7 +5,15 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { StrictMode, useSyncExternalStore } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { buildRoutes, collectFeatures } from "../../app/router";
 import moderation from "./feature";
 
@@ -136,6 +144,16 @@ const current = (name: string) =>
     .filter((link) => link.getAttribute("aria-current") === "page")
     .map((link) => link.textContent);
 const appError = (code: string) => new ConvexError({ code, message: "hidden" });
+
+// A first import can take longer than `findBy…` waits on a busy machine.
+beforeAll(async () => {
+  await Promise.all([
+    import("./Queue"),
+    import("./EntryList"),
+    import("./NewEntry"),
+    import("./EntryPage"),
+  ]);
+}, 30_000);
 
 beforeEach(() => {
   vi.stubEnv("VITE_CONVEX_URL", "https://example.convex.cloud");
