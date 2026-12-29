@@ -27,12 +27,14 @@ const server = vi.hoisted(() => ({
   featured: [] as unknown[][],
   featuredArgs: vi.fn(),
   featuredLoadMore: vi.fn(),
+  featuredFailing: false,
 }));
 
 // The featured query has its own pages, so it leaves the list's controls alone.
 function useFeatured(args: Args, options: { initialNumItems: number }) {
   server.featuredArgs(args, options);
   const [loaded, setLoaded] = useState(1);
+  if (server.featuredFailing) throw new Error("internal detail");
   const pages = server.featured as PublicEntry[][];
   return {
     results: pages
@@ -155,6 +157,7 @@ describe("home page", () => {
     server.hold = false;
     server.release = undefined;
     server.featured = [[]];
+    server.featuredFailing = false;
     vi.clearAllMocks();
   });
 
@@ -627,7 +630,7 @@ describe("home page", () => {
           excludeNews: true,
           includeSiteOnly: true,
         },
-        { initialNumItems: 3 },
+        { initialNumItems: 20 },
       );
     });
 
@@ -669,6 +672,25 @@ describe("home page", () => {
       await settle();
       expect(featured()).toEqual(["Entry 1"]);
       expect(titles()).toEqual(["Entry 1", "Entry 2"]);
+    });
+
+    it("leaves the list when only its query fails, and tries again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      server.pages = [entries(1)];
+      server.featured = [entries(1)];
+      server.featuredFailing = true;
+      open();
+      await settle();
+      expect(titles()).toEqual(["Entry 1"]);
+      expect(section()).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+      server.featuredFailing = false;
+      await userEvent.click(
+        within(filter()).getByRole("link", { name: "Wydarzenie" }),
+      );
+      await settle();
+      expect(featured()).toEqual(["Entry 1"]);
     });
 
     it("follows the chosen type", async () => {

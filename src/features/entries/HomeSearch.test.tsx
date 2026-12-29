@@ -373,6 +373,18 @@ describe("search on the home page", () => {
     expect(status()).toHaveTextContent("Znalezione wyniki: 1.");
   });
 
+  it("takes the older text when Back returns to another search", async () => {
+    const router = await open();
+    await type("kod");
+    await setup().click(typeLink("Konkurs"));
+    await setup().click(typeLink("Hackathon"));
+    await type("y");
+    await act(() => router.navigate(-1));
+    await wait(1000);
+    expect(field()).toHaveValue("kod");
+    expect(router.state.location.search).toBe("?q=kod&typ=konkurs");
+  });
+
   it("does not submit the form", async () => {
     await open();
     expect(fireEvent.submit(screen.getByRole("search"))).toBe(false);
