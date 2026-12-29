@@ -15,28 +15,13 @@ import {
   type FieldErrors,
   type FormValues,
 } from "./entryFormModel";
+import { serverMessage, type Problem } from "./formSupport";
 import type { RawItemDetails } from "./RawItem";
-
-const CONFLICT_MESSAGE =
-  "Ktoś zmienił ten wpis w międzyczasie. Skopiuj swoje zmiany i odśwież stronę.";
-const FORBIDDEN_MESSAGE =
-  "Nie masz uprawnień do tej strony. Potrzebna rola: moderator.";
-const GENERAL_MESSAGE = "Coś poszło nie tak. Spróbuj ponownie.";
 
 export type Done =
   | { kind: "published"; slug: string }
   | { kind: "draft" }
   | { kind: "dismissed" };
-
-/** A new object after every failed attempt, so that focus moves again. */
-export type Problem = { errors: FieldErrors; message?: string };
-
-function serverMessage(error: unknown) {
-  const code = errorCodeOf(error);
-  if (code === "conflict") return CONFLICT_MESSAGE;
-  if (code === "forbidden") return FORBIDDEN_MESSAGE;
-  return GENERAL_MESSAGE;
-}
 
 export function useNewEntry(item: RawItemDetails | undefined) {
   const create = useMutation(api.moderation.mutations.createEntry);

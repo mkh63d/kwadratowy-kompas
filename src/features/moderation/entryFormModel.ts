@@ -156,7 +156,9 @@ function readDate(
   name: "start" | "end" | "deadline",
   boundary: DateBoundary,
   errors: FieldErrors,
+  kept: KeptDates,
 ): number | undefined {
+  if (kept[name] !== undefined) return kept[name];
   const date = values[`${name}Date`];
   const time = values[`${name}Time`];
   if (!date) {
@@ -238,16 +240,20 @@ export type FormOptions = {
   sponsoring: boolean;
   noCrosspostLocked: boolean;
   incomplete?: FieldErrors;
+  kept?: KeptDates;
 };
+
+/** Stored moments to take as they are instead of reading them back from the inputs. */
+export type KeptDates = Partial<Record<"start" | "end" | "deadline", number>>;
 
 export function toEntryFields(
   values: FormValues,
-  { sponsoring, noCrosspostLocked, incomplete = {} }: FormOptions,
+  { sponsoring, noCrosspostLocked, incomplete = {}, kept = {} }: FormOptions,
 ): { ok: true; fields: EntryFields } | { ok: false; errors: FieldErrors } {
   const errors: FieldErrors = {};
-  const startsAt = readDate(values, "start", "start", errors);
-  const endsAt = readDate(values, "end", "end", errors);
-  const deadline = readDate(values, "deadline", "end", errors);
+  const startsAt = readDate(values, "start", "start", errors, kept);
+  const endsAt = readDate(values, "end", "end", errors, kept);
+  const deadline = readDate(values, "deadline", "end", errors, kept);
   // A half-typed input says more than what its empty value leads to.
   Object.assign(errors, incomplete);
   const endIsBroken = !!(errors.endDate || errors.endTime);

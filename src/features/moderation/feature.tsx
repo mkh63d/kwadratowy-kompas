@@ -1,5 +1,10 @@
 import { PanelPage } from "../../app/PanelPage";
-import { LazyEntryList, LazyNewEntry, LazyQueue } from "./LazyScreens";
+import {
+  LazyEntryList,
+  LazyEntryPage,
+  LazyNewEntry,
+  LazyQueue,
+} from "./LazyScreens";
 
 export default [
   {
@@ -32,6 +37,15 @@ export default [
     element: (
       <PanelPage title="Nowy wpis" minRole="moderator">
         <LazyNewEntry />
+      </PanelPage>
+    ),
+  },
+  {
+    path: "/panel/wpisy/:entryId",
+    order: 103,
+    element: (
+      <PanelPage title="Wpis" minRole="moderator">
+        <LazyEntryPage />
       </PanelPage>
     ),
   },

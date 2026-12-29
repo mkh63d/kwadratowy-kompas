@@ -1,9 +1,9 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../convex/_generated/api";
 import { Card } from "../../components/ui/Card";
-import { isAllowedUrl } from "./entryFormModel";
 import { History } from "./History";
 import { ItemDate } from "./ItemDate";
+import { SourceUrl } from "./SourceUrl";
 
 export type RawItemDetails = NonNullable<
   FunctionReturnType<typeof api.moderation.queries.getRawItem>
@@ -26,23 +26,7 @@ export function RawItem({ item }: { item: RawItemDetails }) {
             {item.text}
           </p>
         )}
-        {item.url && (
-          <p className="text-sm wrap-anywhere">
-            {isAllowedUrl(item.url) ? (
-              // A new tab, so that the typed text is not lost.
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded text-indigo-600 underline focus-visible:outline-2 focus-visible:outline-indigo-600"
-              >
-                {item.url}
-              </a>
-            ) : (
-              item.url
-            )}
-          </p>
-        )}
+        {item.url && <SourceUrl url={item.url} />}
       </Card>
       <section aria-label="Historia pozycji" className="space-y-2">
         <h2 className="text-base font-semibold">Historia</h2>

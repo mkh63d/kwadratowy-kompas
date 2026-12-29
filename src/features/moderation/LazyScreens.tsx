@@ -4,6 +4,7 @@ import { lazy, Suspense, type ComponentType } from "react";
 const NewEntry = lazy(() => import("./NewEntry"));
 const Queue = lazy(() => import("./Queue"));
 const EntryList = lazy(() => import("./EntryList"));
+const EntryPage = lazy(() => import("./EntryPage"));
 
 function Loaded({ Screen }: { Screen: ComponentType }) {
   return (
@@ -16,3 +17,4 @@ function Loaded({ Screen }: { Screen: ComponentType }) {
 export const LazyNewEntry = () => <Loaded Screen={NewEntry} />;
 export const LazyQueue = () => <Loaded Screen={Queue} />;
 export const LazyEntryList = () => <Loaded Screen={EntryList} />;
+export const LazyEntryPage = () => <Loaded Screen={EntryPage} />;

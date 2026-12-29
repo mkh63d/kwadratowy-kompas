@@ -5,33 +5,17 @@ import { api } from "../../../convex/_generated/api";
 import type { RawItemState } from "../../../convex/lib/enums";
 import { SubmitButton } from "../account/SubmitButton";
 import { EntryForm } from "./EntryForm";
-import type { FieldErrors } from "./entryFormModel";
+import {
+  incompleteDates,
+  useProblemFocus,
+  WAITING_MESSAGE,
+} from "./formSupport";
 import { LINK_CLASS } from "./linkClass";
 import { RawItem, type RawItemDetails } from "./RawItem";
 import { useNewEntry, type Done } from "./useNewEntry";
 
-const WAITING_MESSAGE =
-  "Brak połączenia. Zapis wciąż czeka i dokończy się po powrocie sieci. Nie zamykaj ani nie odświeżaj tej strony i nie dodawaj tego wpisu drugi raz.";
-
 const isOpen = (state: RawItemState) =>
   state === "manual" || state === "waiting_ai";
-
-// A half-typed date has an empty value, so it would be saved as no date at all.
-function incompleteDates(form: HTMLFormElement): FieldErrors {
-  const inputs = form.querySelectorAll<HTMLInputElement>(
-    'input[type="date"], input[type="time"]',
-  );
-  return Object.fromEntries(
-    [...inputs]
-      .filter((input) => input.validity.badInput)
-      .map((input) => [
-        input.name,
-        input.type === "date"
-          ? "Uzupełnij datę do końca."
-          : "Uzupełnij godzinę do końca.",
-      ]),
-  );
-}
 
 function resultText({ kind }: Done) {
   if (kind === "draft") return "Zapisano jako szkic.";
@@ -78,11 +62,7 @@ function Editor({
   const message = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (problem.message) return message.current?.focus();
-    if (Object.keys(problem.errors).length === 0) return;
-    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [problem]);
+  useProblemFocus(problem, form, message);
 
   useEffect(() => {
     if (done) result.current?.focus();
@@ -138,7 +118,7 @@ function Editor({
             className="rounded text-sm text-red-700 focus-visible:outline-2 focus-visible:outline-indigo-600"
           >
             {busy && !isWebSocketConnected ? (
-              <p>{WAITING_MESSAGE}</p>
+              <p>{WAITING_MESSAGE} i nie dodawaj tego wpisu drugi raz.</p>
             ) : (
               <>
                 {usedMeanwhile && <p>Ta pozycja została już obsłużona.</p>}

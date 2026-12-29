@@ -54,6 +54,14 @@ export const STATUS_LABELS: Record<EntryStatus, string> = {
   withdrawn: "Wycofane",
 };
 
+export const ENTRY_STATE_LABELS: Record<EntryStatus, string> = {
+  pending: "Szkic",
+  published: "Opublikowany",
+  archived: "W archiwum",
+  rejected: "Odrzucony",
+  withdrawn: "Wycofany",
+};
+
 /** A processed item has become an entry, so the queue has no section for it. */
 export type QueueState = Exclude<RawItemState, "processed">;
 
