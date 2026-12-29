@@ -388,6 +388,89 @@ describe("entry page", () => {
     expect(h1()).toHaveTextContent("Example title");
   });
 
+  it("moves the focus to the heading on retry, and back to the error if it fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.failing = true;
+    open();
+    const retry = () =>
+      userEvent.click(screen.getByRole("button", { name: "Wczytaj ponownie" }));
+    await retry();
+    expect(document.activeElement).toContainElement(screen.getByRole("alert"));
+
+    server.failing = false;
+    server.loading = true;
+    await retry();
+    expect(h1()).toHaveFocus();
+    live(() => {
+      server.failing = true;
+    });
+    expect(document.activeElement).toContainElement(screen.getByRole("alert"));
+
+    server.failing = false;
+    server.loading = false;
+    serve({});
+    await retry();
+    expect(h1()).toHaveFocus();
+  });
+
+  it("leaves focus on the heading when the next entry fails after a retry", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.failing = true;
+    const router = open();
+    server.failing = false;
+    serve({});
+    await userEvent.click(
+      screen.getByRole("button", { name: "Wczytaj ponownie" }),
+    );
+    server.failing = true;
+    await act(() => router.navigate("/w/other"));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(h1()).toHaveFocus();
+  });
+
+  it("has a facts card and its column for a link alone", () => {
+    serve({ type: "news", url: "https://example.org/" });
+    open();
+    const link = screen.getByRole("link", { name: ORGANIZER_LINK });
+    expect(link).toBeInTheDocument();
+    expect(document.querySelector("article")?.className).toContain("grid-cols");
+    expect(document.querySelector("dl")).toBeNull();
+  });
+
+  it("keeps every other date of news", () => {
+    serve({
+      type: "news",
+      startsAt: Date.UTC(2027, 2, 1, 9),
+      endsAt: Date.UTC(2027, 2, 2, 9),
+      deadline: Date.UTC(2027, 1, 1, 9),
+    });
+    open();
+    expect(terms().map((row) => row.split(":")[0])).toEqual([
+      "Początek",
+      "Koniec",
+      "Zgłoszenia do",
+    ]);
+  });
+
+  it("gives the big date its machine form", () => {
+    serve({ type: "news", publishedAt: Date.UTC(2027, 0, 2, 12) });
+    open();
+    expect(document.querySelector("article header time")).toHaveAttribute(
+      "datetime",
+      "2027-01-02T12:00:00.000Z",
+    );
+  });
+
+  it("trims the amount and drops a blank one", () => {
+    serve({ amountText: "  Example prize \n" });
+    open();
+    expect(
+      [...document.querySelectorAll("dd")].map((value) => value.textContent),
+    ).toContain("Example prize");
+    live(() => serve({ amountText: "   " }));
+    expect(terms().join()).not.toContain("Kwota");
+  });
+
   it("keeps the focus near a query that fails under it", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     serve({ url: "https://example.org/" });

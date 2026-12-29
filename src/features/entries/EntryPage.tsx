@@ -124,7 +124,10 @@ export function EntryPage() {
                 Ta strona potrzebuje połączenia z serwerem.
               </p>
             ) : (
-              <QueryBoundary resetKey={slug}>
+              <QueryBoundary
+                resetKey={slug}
+                retryTarget={() => page.current?.querySelector("h1")}
+              >
                 <EntryView slug={slug} onData={setData} />
               </QueryBoundary>
             )}
