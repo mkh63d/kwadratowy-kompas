@@ -46,6 +46,18 @@ test("home page says it needs the server in offline mode", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("the menu opens the news page, offline", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Newsy" }).click();
+  await expect(page).toHaveURL("/newsy");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Newsy" }),
+  ).toBeFocused();
+  await expect(
+    page.getByText("Ta strona potrzebuje połączenia z serwerem."),
+  ).toBeVisible();
+});
+
 test("entry page says it needs the server in offline mode", async ({
   page,
 }) => {

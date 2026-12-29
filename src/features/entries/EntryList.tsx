@@ -1,19 +1,27 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { EntryType } from "../../../convex/lib/enums";
 import { Button } from "../../components/ui/Button";
 import { EntryCard } from "./EntryCard";
-import type { OpportunityType } from "./labels";
 import { useNow } from "./useNow";
-import { useOpportunities } from "./useOpportunities";
+import { useEntryList } from "./useEntryList";
 
-export function OpportunityList({
+export type ListCopy = {
+  label: string;
+  empty: string;
+  added: (count: number) => string;
+  noMore: string;
+};
+
+export function EntryList({
   type,
-  onShowAll,
+  copy,
+  emptyAction,
 }: {
-  type: OpportunityType | undefined;
-  onShowAll: () => void;
+  type: EntryType | undefined;
+  copy: ListCopy;
+  emptyAction?: ReactNode;
 }) {
-  const { entries, busy, hasMore, lastRequest, showMore } =
-    useOpportunities(type);
+  const { entries, busy, hasMore, lastRequest, showMore } = useEntryList(type);
   const now = useNow();
   const list = useRef<HTMLUListElement>(null);
   const empty = !busy && !hasMore && entries.length === 0;
@@ -34,15 +42,13 @@ export function OpportunityList({
   let announcement = "";
   if (lastRequest) {
     announcement =
-      lastRequest.added > 0
-        ? `Wczytano kolejne okazje: ${lastRequest.added}.`
-        : "Nie ma więcej okazji.";
+      lastRequest.added > 0 ? copy.added(lastRequest.added) : copy.noMore;
   }
 
   return (
     <div className="space-y-4">
       {entries.length > 0 && (
-        <ul ref={list} aria-label="Okazje" className="space-y-4">
+        <ul ref={list} aria-label={copy.label} className="space-y-4">
           {entries.map((entry) => (
             <li key={entry.slug}>
               <EntryCard entry={entry} now={now} />
@@ -53,20 +59,10 @@ export function OpportunityList({
       {/* Stays mounted: screen readers often skip a region that appears with its text. */}
       <div role="status">
         {busy && <p>Wczytuję…</p>}
-        {empty && (
-          <p>
-            {type
-              ? "Brak okazji tego typu."
-              : "Nie ma teraz otwartych okazji. Zajrzyj wkrótce."}
-          </p>
-        )}
+        {empty && <p>{copy.empty}</p>}
         {!busy && !empty && <p className="sr-only">{announcement}</p>}
       </div>
-      {empty && type && (
-        <Button variant="secondary" onClick={onShowAll}>
-          Pokaż wszystkie
-        </Button>
-      )}
+      {empty && emptyAction}
       {entries.length > 0 && hasMore && (
         <Button
           variant="secondary"
