@@ -17,6 +17,7 @@ export function FinalAction({
   confirmLabel,
   version,
   blockedBy,
+  describedBy,
   busy,
   ready = () => true,
   onConfirm,
@@ -30,6 +31,8 @@ export function FinalAction({
   version: string;
   /** The id of the note that says why the action is off. */
   blockedBy?: string;
+  /** The id of what the confirmation is about, read out with its button. */
+  describedBy?: string;
   busy: boolean;
   ready?: () => boolean;
   onConfirm: () => void;
@@ -55,7 +58,9 @@ export function FinalAction({
     }
   }, [asked]);
 
-  const described = [warningId, blockedBy].filter(Boolean).join(" ");
+  const described = [warningId, describedBy, blockedBy]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <section

@@ -478,6 +478,20 @@ describe("the checkboxes", () => {
     expect(sent().patch).toStrictEqual({ sponsored: true });
   });
 
+  it("keeps the typed text and tick when sponsoring is switched off", async () => {
+    mocks.sponsoring = true;
+    const view = open();
+    await title();
+    change("Tytuł", "Inny");
+    tick("Sponsorowane");
+    mocks.sponsoring = false;
+    await view.live(stored());
+    expect(field("Tytuł")).toHaveValue("Inny");
+    expect(field("Sponsorowane")).toBeChecked();
+    await save();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
   it("never sends a locked noCrosspost", async () => {
     open(stored({ noCrosspost: false, noCrosspostLocked: true }));
     await title();

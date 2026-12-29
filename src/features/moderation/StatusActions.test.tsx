@@ -147,6 +147,8 @@ const ALL_ACTIONS = [
   "Archiwizuj jako odwołane",
   "Przywróć z archiwum",
   "Wycofaj wpis",
+  "Wyróżnij",
+  "Scal z wybranym wpisem",
 ];
 
 beforeEach(() => {
@@ -166,9 +168,18 @@ describe("actions by status", () => {
     ["pending", ["Opublikuj", "Odrzuć wpis"]],
     [
       "published",
-      ["Przenieś do archiwum", "Archiwizuj jako odwołane", "Wycofaj wpis"],
+      [
+        "Przenieś do archiwum",
+        "Archiwizuj jako odwołane",
+        "Wycofaj wpis",
+        "Wyróżnij",
+        "Scal z wybranym wpisem",
+      ],
     ],
-    ["archived", ["Przywróć z archiwum", "Wycofaj wpis"]],
+    [
+      "archived",
+      ["Przywróć z archiwum", "Wycofaj wpis", "Scal z wybranym wpisem"],
+    ],
     ["rejected", []],
     ["withdrawn", []],
   ] as const)(
