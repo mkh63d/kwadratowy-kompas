@@ -88,23 +88,7 @@ const PUBLIC_ENTRY = (publicEntryValidator as unknown as { json: unknown })
   .json;
 
 describe("entries.queries contract (§10.2)", () => {
-  it("upcoming and search are still stubs that return an empty list", async () => {
-    const t = convexTest(schema, modules);
-    await expect(
-      t.query(api.entries.queries.upcoming, UPCOMING_ARGS),
-    ).resolves.toStrictEqual([]);
-    await expect(
-      t.query(api.entries.queries.upcoming, { limit: 5 }),
-    ).resolves.toStrictEqual([]);
-    await expect(
-      t.query(api.entries.queries.search, SEARCH_ARGS),
-    ).resolves.toStrictEqual([]);
-    await expect(
-      t.query(api.entries.queries.search, { query: "grant", limit: 5 }),
-    ).resolves.toStrictEqual([]);
-  });
-
-  it("accepts every argument of list and getBySlug", async () => {
+  it("accepts every argument of each query", async () => {
     const t = convexTest(schema, modules);
     await expect(
       t.query(api.entries.queries.list, LIST_ARGS),
@@ -112,6 +96,12 @@ describe("entries.queries contract (§10.2)", () => {
     await expect(
       t.query(api.entries.queries.getBySlug, GET_ARGS),
     ).resolves.toBeNull();
+    await expect(
+      t.query(api.entries.queries.upcoming, UPCOMING_ARGS),
+    ).resolves.toStrictEqual([]);
+    await expect(
+      t.query(api.entries.queries.search, SEARCH_ARGS),
+    ).resolves.toStrictEqual([]);
   });
 
   it("rejects a non-boolean includeSiteOnly", async () => {
@@ -267,7 +257,13 @@ async function bulk(
   { t }: App,
   count: number,
   prefix: string,
-  row: { type: "konkurs" | "news"; sortAt: number; deadline?: number },
+  row: {
+    type: "konkurs" | "news";
+    sortAt: number;
+    deadline?: number;
+    startsAt?: number;
+    sponsored?: boolean;
+  },
 ) {
   await t.run(async (ctx) => {
     for (let i = 0; i < count; i++) {
@@ -280,7 +276,7 @@ async function bulk(
         status: "published",
         publishedAt: NOW,
         tags: [],
-        sponsored: false,
+        sponsored: row.sponsored ?? false,
         sourceKey: "manual",
         attributionSourceKeys: [],
         noCrosspost: false,
@@ -733,4 +729,347 @@ describe("list paging", () => {
       expect(second.page.map((entry) => entry.slug)).toStrictEqual(["c", "d"]);
     },
   );
+});
+
+type UpcomingArgs = FunctionArgs<Queries["upcoming"]>;
+type SearchArgs = FunctionArgs<Queries["search"]>;
+
+async function coming({ t }: App, args: Partial<UpcomingArgs> = {}) {
+  const found = await t.query(api.entries.queries.upcoming, {
+    limit: 20,
+    ...args,
+  });
+  return found.map((entry) => entry.slug);
+}
+
+async function hits({ t }: App, query: string, args: Partial<SearchArgs> = {}) {
+  const found = await t.query(api.entries.queries.search, {
+    query,
+    limit: 20,
+    ...args,
+  });
+  return found.map((entry) => entry.slug);
+}
+
+// Search results come in relevance order, so they are compared as sets.
+async function hitSet(app: App, query: string, args?: Partial<SearchArgs>) {
+  return (await hits(app, query, args)).toSorted();
+}
+
+const startingIn = (days: number): Partial<NewEntry> => ({
+  type: "event",
+  startsAt: NOW + days * DAY,
+});
+
+describe("what upcoming and search show", () => {
+  it("never returns unpublished, archived or merged entries", async () => {
+    const app = await setup();
+    const { by } = app;
+    const more = { ...startingIn(1), organizer: "Meetup" };
+    const target = await publish(app, "live", more);
+    await add(app, "pending", more);
+    const rejected = await add(app, "rejected", more);
+    await act(app, (ctx) => rejectEntry(ctx, rejected, { by }));
+    const withdrawn = await publish(app, "withdrawn", more);
+    await act(app, (ctx) => withdrawEntry(ctx, withdrawn, "error"));
+    const merged = await publish(app, "merged", more);
+    await act(app, (ctx) => mergeEntry(ctx, merged, target, { by }));
+    const archived = await publish(app, "archived", more);
+    await act(app, (ctx) => archiveEntry(ctx, archived, "cancelled"));
+    // A merge takes the duplicate out of `published`; the field alone must hide it too.
+    const marked = await publish(app, "marked", more);
+    await app.t.run((ctx) => ctx.db.patch(marked, { mergedInto: target }));
+
+    await expect(coming(app)).resolves.toStrictEqual(["live"]);
+    await expect(hits(app, "meetup")).resolves.toStrictEqual(["live"]);
+  });
+
+  it("leaves ended entries out", async () => {
+    const app = await setup();
+    const more = { organizer: "Meetup" };
+    await publish(app, "closed", {
+      ...more,
+      startsAt: NOW + DAY,
+      deadline: NOW - HOUR,
+    });
+    await publish(app, "over", {
+      ...more,
+      type: "event",
+      startsAt: NOW - 2 * DAY,
+      endsAt: NOW - DAY,
+    });
+    await publish(app, "open", { ...more, startsAt: NOW + DAY });
+
+    await expect(coming(app)).resolves.toStrictEqual(["open"]);
+    await expect(hits(app, "meetup")).resolves.toStrictEqual(["open"]);
+  });
+
+  it("returns site-only news only with includeSiteOnly", async () => {
+    const app = await setup();
+    await publish(app, "internal", {
+      type: "news",
+      sourceKey: "example-news",
+      organizer: "Meetup",
+      startsAt: NOW + DAY,
+    });
+
+    for (const includeSiteOnly of [undefined, false]) {
+      await expect(coming(app, { includeSiteOnly })).resolves.toStrictEqual([]);
+      await expect(
+        hits(app, "meetup", { includeSiteOnly }),
+      ).resolves.toStrictEqual([]);
+    }
+    await expect(coming(app, { includeSiteOnly: true })).resolves.toStrictEqual(
+      ["internal"],
+    );
+    await expect(
+      hits(app, "meetup", { includeSiteOnly: true }),
+    ).resolves.toStrictEqual(["internal"]);
+  });
+
+  it("shows a sponsored entry only while sponsoring is on", async () => {
+    const app = await setup();
+    const turn = (enabled: boolean) =>
+      app.t.run(async (ctx) => {
+        await setSwitch(ctx, { key: "sponsoring", enabled });
+      });
+    await turn(true);
+    await publish(app, "paid", {
+      ...startingIn(1),
+      organizer: "Meetup",
+      sponsored: true,
+    });
+
+    await expect(coming(app)).resolves.toStrictEqual(["paid"]);
+    await expect(hits(app, "meetup")).resolves.toStrictEqual(["paid"]);
+    await turn(false);
+    await expect(coming(app)).resolves.toStrictEqual([]);
+    await expect(hits(app, "meetup")).resolves.toStrictEqual([]);
+  });
+
+  it("returns whole PublicEntry objects, with the promo switch applied", async () => {
+    const app = await setup();
+    await publish(app, "promoted", {
+      ...startingIn(1),
+      organizer: "Meetup",
+      sourceKey: "example-promo",
+    });
+    const read = async () => [
+      ...(await app.t.query(api.entries.queries.upcoming, { limit: 1 })),
+      ...(await app.t.query(api.entries.queries.search, {
+        query: "meetup",
+        limit: 1,
+      })),
+    ];
+    const full = await bySlug(app, "promoted");
+
+    await expect(read()).resolves.toStrictEqual([full, full]);
+    await app.t.run(async (ctx) => {
+      await setSwitch(ctx, {
+        key: "promo.source:example-promo",
+        enabled: false,
+      });
+    });
+    const off = await read();
+    expect(off.map((entry) => entry.promos)).toStrictEqual([[], []]);
+  });
+});
+
+describe("upcoming", () => {
+  it("returns the soonest first, without entries that have started or have no start", async () => {
+    const app = await setup();
+    await publish(app, "later", startingIn(9));
+    await publish(app, "soon", startingIn(2));
+    await publish(app, "now", { type: "hackathon", startsAt: NOW + HOUR });
+    await publish(app, "under-way", {
+      type: "event",
+      startsAt: NOW + HOUR - 1,
+      endsAt: NOW + DAY,
+    });
+    await publish(app, "no-start", { type: "event", deadline: NOW + DAY });
+
+    vi.setSystemTime(NOW + HOUR);
+    await expect(coming(app)).resolves.toStrictEqual(["now", "soon", "later"]);
+  });
+
+  it("takes every type that has a start, and narrows by type before the limit", async () => {
+    const app = await setup();
+    await publish(app, "call-opens", { startsAt: NOW + DAY });
+    await publish(app, "meetup", startingIn(2));
+    await publish(app, "course", {
+      type: "szkolenie",
+      startsAt: NOW + 3 * DAY,
+    });
+
+    await expect(coming(app)).resolves.toStrictEqual([
+      "call-opens",
+      "meetup",
+      "course",
+    ]);
+    await expect(
+      coming(app, { type: "szkolenie", limit: 1 }),
+    ).resolves.toStrictEqual(["course"]);
+  });
+
+  it("reads on past hidden rows until the limit is reached", async () => {
+    const app = await setup();
+    await bulk(app, 30, "paid", {
+      type: "konkurs",
+      sortAt: NOW + DAY,
+      startsAt: NOW + HOUR,
+      sponsored: true,
+    });
+    await publish(app, "first", startingIn(1));
+    await publish(app, "second", startingIn(2));
+    await publish(app, "third", startingIn(3));
+
+    await expect(coming(app, { limit: 2 })).resolves.toStrictEqual([
+      "first",
+      "second",
+    ]);
+  });
+
+  it.each([
+    [1023, ["open"]],
+    [1024, []],
+  ])(
+    "scans at most 1024 rows in one call: after %d rows of another type it returns %j",
+    async (count, expected) => {
+      const app = await setup();
+      await bulk(app, count, "other", {
+        type: "konkurs",
+        sortAt: NOW + DAY,
+        startsAt: NOW + HOUR,
+      });
+      await publish(app, "open", startingIn(1));
+
+      await expect(coming(app, { type: "event" })).resolves.toStrictEqual(
+        expected,
+      );
+    },
+  );
+});
+
+describe("search", () => {
+  it.each([
+    "lodz",
+    "LODZ",
+    "łódź",
+    "ŁÓDŹ",
+    "Łódź".normalize("NFD"),
+    "lod",
+    "Łód",
+    "  lodz  ",
+  ])("finds a title with Łódź by %j", async (query) => {
+    const app = await setup();
+    await publish(app, "Targi Łódź");
+    await publish(app, "Targi Kraków");
+
+    await expect(hits(app, query)).resolves.toStrictEqual(["targi-lodz"]);
+  });
+
+  it("looks in the title, summary, organizer and tags", async () => {
+    const app = await setup();
+    await publish(app, "alfa");
+    await publish(app, "second", { summary: "alfa" });
+    await publish(app, "third", { organizer: "Alfa" });
+    await publish(app, "fourth", { tags: ["alfa"] });
+    await publish(app, "fifth", { body: "alfa" });
+
+    await expect(hitSet(app, "alfa")).resolves.toStrictEqual([
+      "alfa",
+      "fourth",
+      "second",
+      "third",
+    ]);
+  });
+
+  it("includes news, and type narrows the result", async () => {
+    const app = await setup();
+    await publish(app, "call", { organizer: "Meetup" });
+    await publish(app, "story", { type: "news", organizer: "Meetup" });
+
+    await expect(hitSet(app, "meetup")).resolves.toStrictEqual([
+      "call",
+      "story",
+    ]);
+    await expect(hits(app, "meetup", { type: "news" })).resolves.toStrictEqual([
+      "story",
+    ]);
+    await expect(hits(app, "meetup", { type: "event" })).resolves.toStrictEqual(
+      [],
+    );
+  });
+
+  it.each(["", "   ", "\n\t"])("returns nothing for %j", async (query) => {
+    const app = await setup();
+    await publish(app, "call");
+
+    await expect(hits(app, query)).resolves.toStrictEqual([]);
+  });
+
+  it("cuts the trimmed query to 200 characters", async () => {
+    const app = await setup();
+    await publish(app, "grant");
+    const filler = (length: number) => `${"z".repeat(length - 1)} `;
+
+    await expect(hits(app, `${filler(195)}grant`)).resolves.toStrictEqual([
+      "grant",
+    ]);
+    await expect(
+      hits(app, `${" ".repeat(300)}${filler(195)}grant`),
+    ).resolves.toStrictEqual(["grant"]);
+    await expect(hits(app, `${filler(201)}grant`)).resolves.toStrictEqual([]);
+  });
+
+  it("reads on past hidden rows until the data ends", async () => {
+    const app = await setup();
+    await bulk(app, 30, "paid", {
+      type: "konkurs",
+      sortAt: NOW + DAY,
+      sponsored: true,
+    });
+    await publish(app, "paid for by nobody");
+
+    await expect(hits(app, "paid")).resolves.toStrictEqual([
+      "paid-for-by-nobody",
+    ]);
+  });
+
+  it("stops at the scan limit instead of failing", async () => {
+    const app = await setup();
+    await bulk(app, 1024, "paid", {
+      type: "konkurs",
+      sortAt: NOW + DAY,
+      sponsored: true,
+    });
+
+    await expect(hits(app, "paid")).resolves.toStrictEqual([]);
+  });
+});
+
+describe.each(["upcoming", "search"] as const)("%s limit", (name) => {
+  it.each([
+    [1000, 20],
+    [Infinity, 20],
+    [20, 20],
+    [2.7, 2],
+    [0, 1],
+    [-5, 1],
+    [-Infinity, 1],
+    [NaN, 1],
+  ])("turns %d into at most %d entries", async (limit, size) => {
+    const app = await setup();
+    await bulk(app, 25, "row", {
+      type: "konkurs",
+      sortAt: NOW + DAY,
+      startsAt: NOW + DAY,
+    });
+
+    const found =
+      name === "upcoming"
+        ? await coming(app, { limit })
+        : await hits(app, "row", { limit });
+    expect(found).toHaveLength(size);
+  });
 });
