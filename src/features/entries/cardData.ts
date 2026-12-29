@@ -1,6 +1,7 @@
 import { entryTiming, isEventType } from "../../../convex/lib/entryDates";
 import type { PublicEntry } from "../../../convex/lib/publicEntry";
 import {
+  formatDate,
   formatDateRange,
   formatDateTime,
   toWarsawInput,
@@ -45,6 +46,36 @@ export function mainDate(entry: PublicEntry): EntryDate {
   };
 }
 
+/** Every date of an entry, for its page. */
+export function datesOf(entry: PublicEntry): (EntryDate & { label: string })[] {
+  const signup = isEventType(entry.type) ? "Zapisy do" : "Zgłoszenia do";
+  const dated = (
+    [
+      ["Początek", entry.startsAt, "start"],
+      ["Koniec", entry.endsAt, "end"],
+      [signup, entry.deadline, "end"],
+    ] as const
+  ).flatMap(([label, timestamp, boundary]) =>
+    timestamp === undefined
+      ? []
+      : [
+          {
+            label,
+            text: formatDateTime(timestamp, boundary),
+            dateTime: machineDate(timestamp, boundary),
+          },
+        ],
+  );
+  return [
+    ...dated,
+    {
+      label: "Opublikowano",
+      text: formatDate(entry.publishedAt),
+      dateTime: new Date(entry.publishedAt).toISOString(),
+    },
+  ];
+}
+
 export function amountOf(entry: PublicEntry): string | undefined {
   if (entry.amountText) return entry.amountText;
   return entry.amountMaxPln
@@ -53,7 +84,9 @@ export function amountOf(entry: PublicEntry): string | undefined {
 }
 
 export function labelsOf(entry: PublicEntry, now: number): string[] {
-  const timing = entryTiming(entry, now);
+  // A cancelled event must not read as under way or open for sign-up.
+  const cancelled = entry.archived && entry.archiveReason === "cancelled";
+  const timing = cancelled ? null : entryTiming(entry, now);
   return [
     timing && TIMING_LABELS[timing],
     entry.featured && "Wyróżnione",

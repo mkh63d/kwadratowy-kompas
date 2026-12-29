@@ -95,6 +95,15 @@ describe("labelsOf", () => {
     expect(labelsOf(event, now)).toEqual(labels);
   });
 
+  it("gives a cancelled entry no timing label", () => {
+    const cancelled = {
+      ...event,
+      archived: true,
+      archiveReason: "cancelled" as const,
+    };
+    expect(labelsOf(cancelled, start)).toEqual([]);
+  });
+
   it("adds the featured and sponsored labels", () => {
     expect(labelsOf(entry({ featured: true, sponsored: true }), start)).toEqual(
       ["Wyróżnione", "Sponsorowane"],
