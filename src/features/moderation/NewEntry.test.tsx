@@ -1,0 +1,413 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { ConvexError } from "convex/values";
+import { StrictMode } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EntryFields } from "../../../convex/moderation/contract";
+import { buildRoutes, collectFeatures } from "../../app/router";
+import moderation from "./feature";
+import type { RawItemDetails } from "./RawItem";
+
+type Call = (args: unknown) => Promise<unknown>;
+
+const mocks = vi.hoisted(() => ({
+  role: "moderator",
+  item: undefined as RawItemDetails | null | undefined,
+  sponsoring: false,
+  connected: true,
+  create: vi.fn<(args: unknown) => Promise<unknown>>(),
+  dismiss: vi.fn<(args: unknown) => Promise<unknown>>(),
+  itemQueried: vi.fn(),
+}));
+
+vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useQuery: (query: FunctionReference<"query">, args: unknown) => {
+    switch (getFunctionName(query)) {
+      case "accounts/queries:me":
+        return { role: mocks.role };
+      case "switches/queries:publicState":
+        return { sponsoring: mocks.sponsoring };
+      default:
+        mocks.itemQueried(args);
+        return mocks.item;
+    }
+  },
+  useMutation: (mutation: FunctionReference<"mutation">): Call =>
+    getFunctionName(mutation) === "moderation/mutations:createEntry"
+      ? mocks.create
+      : mocks.dismiss,
+  useQueries: () => ({ ping: { ok: true } }),
+  useConvexConnectionState: () => ({ isWebSocketConnected: mocks.connected }),
+}));
+vi.mock("../../routes/HomePage", () => ({
+  HomePage: () => <h1>Home page</h1>,
+}));
+
+const CONFLICT =
+  "Ktoś zmienił ten wpis w międzyczasie. Skopiuj swoje zmiany i odśwież stronę.";
+const GENERAL = "Coś poszło nie tak. Spróbuj ponownie.";
+const ENDED = "Daty tego wpisu już minęły. Popraw je, żeby opublikować.";
+
+const rawItem = (patch: Partial<RawItemDetails> = {}) =>
+  ({
+    _id: "raw1",
+    state: "manual",
+    sourceName: "example-scraper",
+    excerpt: "Nabór <b>trwa</b>",
+    text: "Nabór <b>trwa</b>\n<img src=x onerror=alert(1)>",
+    url: "https://example.org/nabor",
+    receivedAt: Date.UTC(2026, 11, 1, 12),
+    erased: false,
+    noCrosspostLocked: false,
+    history: [
+      {
+        action: "reopen",
+        at: Date.UTC(2026, 11, 2, 12),
+        byEmail: "mod@example.org",
+      },
+    ],
+    ...patch,
+  }) as RawItemDetails;
+
+function open(path = "/panel/wpisy/nowy") {
+  const features = collectFeatures({
+    "../features/moderation/feature.tsx": { default: moderation },
+  });
+  const router = createMemoryRouter(buildRoutes(features, false), {
+    initialEntries: [path],
+  });
+  const tree = () => (
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>
+  );
+  const view = render(tree());
+  return {
+    router,
+    refresh: () =>
+      act(() => router.navigate(path, { replace: true, state: Math.random() })),
+    ...view,
+  };
+}
+
+const openRaw = () => open("/panel/wpisy/nowy?surowa=raw1");
+const field = (label: string) => screen.getByLabelText(label);
+const button = (name: string) => screen.getByRole("button", { name });
+const title = () => screen.findByLabelText("Tytuł");
+
+async function fill(user = userEvent.setup()) {
+  await title();
+  await user.selectOptions(field("Rodzaj"), "Konkurs");
+  await user.type(field("Tytuł"), "Nabór");
+  await user.type(field("Streszczenie"), "Krótko");
+  return user;
+}
+
+const appError = (code: string) => new ConvexError({ code, message: "hidden" });
+
+beforeEach(() => {
+  vi.stubEnv("VITE_CONVEX_URL", "https://example.convex.cloud");
+  mocks.role = "moderator";
+  mocks.item = undefined;
+  mocks.sponsoring = false;
+  mocks.connected = true;
+  mocks.create.mockResolvedValue({ entryId: "e1", slug: "nabor" });
+  mocks.dismiss.mockResolvedValue(null);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetAllMocks();
+});
+
+describe("/panel/wpisy/nowy", () => {
+  it("is closed to a reader, who loads no form and asks nothing", () => {
+    mocks.role = "user";
+    openRaw();
+    expect(screen.getByRole("main")).toHaveTextContent(
+      "Potrzebna rola: moderator.",
+    );
+    expect(mocks.itemQueried).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Tytuł")).not.toBeInTheDocument();
+  });
+
+  it("publishes and links to the public page", async () => {
+    open();
+    const user = await fill();
+    await user.click(button("Opublikuj"));
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
+      fields: { type: "konkurs", title: "Nabór", summary: "Krótko" },
+      publish: true,
+      rawItemId: undefined,
+    });
+    expect(
+      screen.getByRole("link", { name: "Zobacz na stronie" }),
+    ).toHaveAttribute("href", "/w/nabor");
+    expect(screen.getByText(/Opublikowano\./)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Tytuł")).not.toBeInTheDocument();
+    expect(document.activeElement).toHaveTextContent("Opublikowano.");
+    expect(
+      screen.queryByRole("button", { name: "Odrzuć pozycję" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("saves a draft", async () => {
+    open();
+    const user = await fill();
+    await user.click(button("Zapisz jako szkic"));
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ publish: false }),
+    );
+    expect(screen.getByText("Zapisano jako szkic.")).toBeInTheDocument();
+  });
+
+  it("saves nothing on Enter", async () => {
+    open();
+    const user = await fill();
+    await user.type(field("Tytuł"), "{Enter}");
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("focuses the first bad field and keeps the text", async () => {
+    open();
+    const user = userEvent.setup();
+    await title();
+    await user.type(field("Streszczenie"), "Krótko");
+    await user.selectOptions(field("Rodzaj"), "Konkurs");
+    await user.click(button("Opublikuj"));
+    expect(field("Tytuł")).toHaveFocus();
+    expect(field("Tytuł")).toHaveAccessibleDescription("Podaj tytuł.");
+    expect(field("Streszczenie")).toHaveValue("Krótko");
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("does not cut a long text while it is typed", async () => {
+    open();
+    expect(await title()).not.toHaveAttribute("maxlength");
+  });
+
+  it("does not save a half-typed date as no date", async () => {
+    open();
+    const user = await fill();
+    Object.defineProperty(field("Termin zapisów lub zgłoszeń"), "validity", {
+      value: { badInput: true },
+    });
+    await user.click(button("Opublikuj"));
+    expect(field("Termin zapisów lub zgłoszeń")).toHaveFocus();
+    expect(screen.getByText("Uzupełnij datę do końca.")).toBeInTheDocument();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("shows the filled-in end and the hint about a missing start", async () => {
+    open();
+    await title();
+    const user = userEvent.setup();
+    await user.selectOptions(field("Rodzaj"), "Wydarzenie");
+    fireEvent.change(field("Termin zapisów lub zgłoszeń"), {
+      target: { value: "2027-05-01" },
+    });
+    expect(field("Termin zapisów lub zgłoszeń")).toHaveAccessibleDescription(
+      "Bez daty rozpoczęcia wydarzenie zniknie z listy po terminie zapisów.",
+    );
+    fireEvent.change(field("Data rozpoczęcia"), {
+      target: { value: "2027-05-10" },
+    });
+    expect(field("Data zakończenia")).toHaveValue("2027-05-10");
+    expect(screen.queryByText(/zniknie z listy/)).not.toBeInTheDocument();
+  });
+
+  it("does not send an ended entry for publication, but saves it as a draft", async () => {
+    open();
+    const user = await fill();
+    fireEvent.change(field("Termin zapisów lub zgłoszeń"), {
+      target: { value: "2020-05-01" },
+    });
+    await user.click(button("Opublikuj"));
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(field("Termin zapisów lub zgłoszeń")).toHaveFocus();
+    expect(screen.getByText(ENDED)).toBeInTheDocument();
+    await user.click(button("Zapisz jako szkic"));
+    expect(mocks.create).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["conflict", CONFLICT],
+    [
+      "forbidden",
+      "Nie masz uprawnień do tej strony. Potrzebna rola: moderator.",
+    ],
+    ["invalid", GENERAL],
+    ["switch_off", GENERAL],
+    ["unknown", GENERAL],
+  ])("keeps the text after %s", async (code, message) => {
+    mocks.create.mockRejectedValue(appError(code));
+    open();
+    const user = await fill();
+    await user.click(button("Opublikuj"));
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByText("hidden")).not.toBeInTheDocument();
+    expect(field("Tytuł")).toHaveValue("Nabór");
+    expect(field("Tytuł")).toBeEnabled();
+    expect(document.activeElement).toHaveTextContent(message);
+  });
+
+  it("creates one entry on a double click and locks the form meanwhile", async () => {
+    let finish: (value: unknown) => void = () => {};
+    mocks.create.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    open();
+    const user = await fill();
+    await user.dblClick(button("Opublikuj"));
+    await user.click(button("Zapisz jako szkic"));
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(field("Tytuł")).toBeDisabled();
+    expect(button("Opublikuj")).toHaveAttribute("aria-busy", "true");
+    await act(() => Promise.resolve(finish({ entryId: "e1", slug: "nabor" })));
+    expect(screen.getByText(/Opublikowano\./)).toBeInTheDocument();
+  });
+
+  it("warns against creating it twice while a save waits for the connection", async () => {
+    mocks.create.mockReturnValue(new Promise(() => {}));
+    const { refresh } = open();
+    const user = await fill();
+    await user.click(button("Opublikuj"));
+    expect(screen.queryByText(/Brak połączenia/)).not.toBeInTheDocument();
+    mocks.connected = false;
+    await refresh();
+    expect(
+      screen.getByText(/nie dodawaj tego wpisu drugi raz/),
+    ).toBeInTheDocument();
+  });
+
+  it("offers the sponsored checkbox only while sponsoring is on", async () => {
+    const view = open();
+    await title();
+    expect(screen.queryByLabelText("Sponsorowane")).not.toBeInTheDocument();
+    mocks.sponsoring = true;
+    await view.refresh();
+    expect(field("Sponsorowane")).not.toBeChecked();
+  });
+});
+
+describe("/panel/wpisy/nowy?surowa=", () => {
+  it("shows the raw text as plain text, then its history, then the form", async () => {
+    mocks.item = rawItem();
+    const { container } = openRaw();
+    await title();
+    expect(screen.getByText(/<img src=x onerror=alert/)).toBeInTheDocument();
+    expect(container.querySelector("img, b")).toBeNull();
+    expect(screen.getByText(/example-scraper/)).toHaveTextContent("otrzymano");
+    const link = screen.getByRole("link", {
+      name: "https://example.org/nabor",
+    });
+    expect(link).toHaveAttribute("target", "_blank");
+    const history = screen.getByRole("region", { name: "Historia pozycji" });
+    expect(history).toHaveTextContent("Przywrócono pozycję do kolejki");
+    expect(history).toHaveTextContent("mod@example.org");
+    expect(
+      history.compareDocumentPosition(field("Tytuł")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(field("Link do strony organizatora")).toHaveValue(
+      "https://example.org/nabor",
+    );
+    for (const label of ["Tytuł", "Streszczenie", "Treść"]) {
+      expect(field(label)).toHaveValue("");
+    }
+  });
+
+  it.each(["http://example.org/x", "javascript:alert(1)"])(
+    "neither links nor prefills %s",
+    async (url) => {
+      mocks.item = rawItem({ url });
+      openRaw();
+      await title();
+      expect(screen.getByText(url)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: url })).not.toBeInTheDocument();
+      expect(field("Link do strony organizatora")).toHaveValue("");
+    },
+  );
+
+  it("creates the entry from a waiting item", async () => {
+    mocks.item = rawItem({ state: "waiting_ai", url: undefined });
+    openRaw();
+    const user = await fill();
+    await user.click(button("Opublikuj"));
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ rawItemId: "raw1", publish: true }),
+    );
+  });
+
+  it("shows a locked noCrosspost as checked and never sends it", async () => {
+    mocks.item = rawItem({ noCrosspostLocked: true });
+    openRaw();
+    const user = await fill();
+    const box = field("Nie przekazuj dalej na inne serwery Discord");
+    expect(box).toBeChecked();
+    expect(box).toBeDisabled();
+    await user.click(button("Opublikuj"));
+    const [sent] = mocks.create.mock.lastCall as [{ fields: EntryFields }];
+    expect(sent.fields.noCrosspost).toBeUndefined();
+  });
+
+  it("keeps the typed text when someone else uses the item", async () => {
+    mocks.item = rawItem();
+    mocks.create.mockRejectedValue(appError("conflict"));
+    const { refresh } = openRaw();
+    const user = await fill();
+    mocks.item = rawItem({ state: "processed" });
+    await refresh();
+    expect(
+      screen.getByText("Ta pozycja została już obsłużona."),
+    ).toBeInTheDocument();
+    await user.click(button("Opublikuj"));
+    expect(screen.getByText(CONFLICT)).toBeInTheDocument();
+    expect(field("Tytuł")).toHaveValue("Nabór");
+  });
+
+  it("dismisses the item once", async () => {
+    mocks.item = rawItem();
+    openRaw();
+    await title();
+    await userEvent.setup().dblClick(button("Odrzuć pozycję"));
+    expect(mocks.dismiss).toHaveBeenCalledExactlyOnceWith({
+      rawItemId: "raw1",
+    });
+    expect(screen.getByText("Pozycja odrzucona.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Tytuł")).not.toBeInTheDocument();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed dismissal", async () => {
+    mocks.item = rawItem();
+    mocks.dismiss.mockRejectedValue(appError("conflict"));
+    openRaw();
+    await title();
+    await userEvent.setup().click(button("Odrzuć pozycję"));
+    expect(screen.getByText(CONFLICT)).toBeInTheDocument();
+  });
+
+  it.each([
+    [undefined, "Wczytuję…"],
+    [null, "Nie ma takiej pozycji."],
+    [rawItem({ state: "processed" }), "Ta pozycja została już obsłużona."],
+    [rawItem({ state: "discarded" }), "Ta pozycja jest odrzucona."],
+  ])("shows no form for %#", async (item, message) => {
+    mocks.item = item;
+    openRaw();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Tytuł")).not.toBeInTheDocument();
+  });
+
+  it("says that an erased item has no text", async () => {
+    mocks.item = rawItem({ erased: true, text: "", url: undefined });
+    openRaw();
+    await title();
+    const main = within(screen.getByRole("main"));
+    expect(
+      main.getByText("Treść tej pozycji została usunięta."),
+    ).toBeInTheDocument();
+  });
+});
