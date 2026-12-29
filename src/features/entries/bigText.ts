@@ -12,10 +12,10 @@ const WIDTHS: [RegExp, number][] = [
   [/[\s1ijlłIJ.,:;'’|!\-/()]/u, 0.35],
   [/[ftr]/u, 0.41],
   [/[mwMW%@]/u, 1],
-  [/[\p{Ll}\p{Nd}–]/u, 0.63],
+  [/[\p{Ll}\p{Nd}–]/u, 0.64],
   [/[\p{Lu}+€&?"„”]/u, 0.77],
 ];
-const WIDEST_EM = 1.3;
+const WIDEST_EM = 1.34;
 
 function widthOf(text: string): number {
   return [...text].reduce(

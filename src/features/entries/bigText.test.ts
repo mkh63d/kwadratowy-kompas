@@ -64,13 +64,13 @@ describe("bigText", () => {
   it.each([
     ["1ijlłIJ", 7 * 0.35],
     [".,:;'’|!-/()", 12 * 0.35],
-    ["a 1", 0.63 + 0.35 + 0.35],
+    ["a 1", 0.64 + 0.35 + 0.35],
     ["ftr", 3 * 0.41],
     ["mwMW%@", 6],
-    ["aąż0–", 5 * 0.63],
+    ["aąż0–", 5 * 0.64],
     ["AŁŻ+€&?", 7 * 0.77],
     ['"„”', 3 * 0.77],
-    ["#=…—😀", 5 * 1.3],
+    ["#=…—😀", 5 * 1.34],
   ])("adds up the width of %s", (text, em) => {
     expect(bigText(text).em).toBeCloseTo(em);
   });
@@ -85,7 +85,7 @@ describe("bigText", () => {
     expect(bigText("aaaa aaaa aaaa aaaa").em).toBe(7.5);
     // The number and "zł" are one part, because the space between is non-breaking.
     expect(bigText("nagroda 200000000000 zł").em).toBeCloseTo(
-      12 * 0.63 + 0.35 + 0.63 + 0.35,
+      12 * 0.64 + 0.35 + 0.64 + 0.35,
     );
   });
 
