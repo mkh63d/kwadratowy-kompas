@@ -3,8 +3,12 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 const PAUSE_MS = 300;
 
-/** Marks the history entry that starting a search added. */
-type SearchState = { startedSearch?: boolean } | null;
+export type SearchState = {
+  /** Set on the history entry that starting a search added. */
+  startedSearch?: boolean;
+  /** Set by the type filter, which must not discard text not yet searched. */
+  keepText?: boolean;
+} | null;
 
 /**
  * The text of the search field, kept in step with `?q=`. A search adds one history
@@ -17,17 +21,24 @@ export function useSearchText() {
   const query = (params.get("q") ?? "").trim();
   const [field, setField] = useState({
     text: query,
-    seen: query,
+    query,
+    key: location.key,
     leaving: false,
   });
 
   // The address also changes under the field, by Back, Forward or a link.
-  if (field.seen !== query) {
+  if (field.key !== location.key) {
+    const filtered =
+      (location.state as SearchState)?.keepText && query === field.query;
     // After our own step back, what was typed since must survive.
-    const keep = query === field.text.trim() || (field.leaving && query === "");
+    const keep =
+      filtered ||
+      query === field.text.trim() ||
+      (field.leaving && query === "");
     setField({
       text: keep ? field.text : query,
-      seen: query,
+      query,
+      key: location.key,
       leaving: false,
     });
   }

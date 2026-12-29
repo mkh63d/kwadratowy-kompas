@@ -317,4 +317,86 @@ describe("search on the home page", () => {
     await type("kod");
     expect(titles()).toEqual(["Kod A", "Kod B"]);
   });
+
+  it("keeps Back working after the current type was pressed again", async () => {
+    const router = await open();
+    await type("kod");
+    await setup().click(typeLink("Wszystkie"));
+    await setup().click(screen.getByRole("button", { name: "Wyczyść" }));
+    await wait(0);
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname).toBe("/before");
+  });
+
+  it("stays on the new type when a search is cleared there", async () => {
+    const router = await open();
+    await type("kod");
+    await setup().click(typeLink("Konkurs"));
+    await setup().clear(field());
+    await wait(0);
+    expect(router.state.location.search).toBe("?typ=konkurs");
+  });
+
+  it("keeps the chosen type when a search starts", async () => {
+    const router = await open("/?typ=konkurs");
+    await type("kod");
+    expect(router.state.location.search).toBe("?typ=konkurs&q=kod");
+  });
+
+  it("steps back over a search typed with two pauses", async () => {
+    const router = await open();
+    await type("ko");
+    await type("d");
+    await setup().clear(field());
+    await wait(0);
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname).toBe("/before");
+  });
+
+  it("keeps a space at the end through a pause", async () => {
+    const router = await open();
+    await type("kod ");
+    expect(field()).toHaveValue("kod ");
+    expect(router.state.location.search).toBe("?q=kod");
+  });
+
+  it("announces the count of the new type", async () => {
+    server.answers.set("kod", [
+      ...found("Kod A", "Kod B"),
+      entry({ slug: "h", title: "Kod H", type: "hackathon" }),
+    ]);
+    await open();
+    await type("kod");
+    expect(status()).toHaveTextContent("Znalezione wyniki: 3.");
+    await setup().click(typeLink("Hackathon"));
+    await wait(0);
+    expect(status()).toHaveTextContent("Znalezione wyniki: 1.");
+  });
+
+  it("does not submit the form", async () => {
+    await open();
+    expect(fireEvent.submit(screen.getByRole("search"))).toBe(false);
+  });
+
+  it("drops a pending search when Start is pressed", async () => {
+    const router = await open();
+    await setup().type(field(), "kod");
+    await setup().click(screen.getByRole("link", { name: "Start" }));
+    await wait(1000);
+    expect(field()).toHaveValue("");
+    expect(router.state.location.search).toBe("");
+    expect(server.search).not.toHaveBeenCalled();
+  });
+
+  it.each(["Konkurs", "Wszystkie"])(
+    "keeps a pending search when the type %s is pressed",
+    async (name) => {
+      const router = await open();
+      await setup().type(field(), "kod");
+      await setup().click(typeLink(name));
+      await wait(300);
+      expect(field()).toHaveValue("kod");
+      expect(router.state.location.search).toContain("q=kod");
+    },
+  );
 });
