@@ -28,6 +28,7 @@
 
 /* `static`: tokens stay in the CSS even when only inline styles read them. */
 @theme static {
+  --color-*: initial;
   --color-canvas: #101014;
   --color-card: #1f2027;
   --color-card-hover: #282a33;
@@ -93,11 +94,19 @@
 
 @layer base {
   html {
-    /* Light until no screen depends on white surfaces; beats the dark `meta`. */
-    color-scheme: light;
-    scroll-padding-top: calc(var(--header-height) + 1rem);
+    color-scheme: dark;
+    background-color: var(--color-canvas);
+    color: var(--color-fg);
+    scroll-padding-top: calc(
+      var(--header-height) + var(--sticky-status-height, 0px) + 1rem
+    );
     font-weight: 500;
     line-height: 1.45;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-fg);
+    outline-offset: 3px;
   }
 
   [data-accent="blue"] {
@@ -140,4 +149,5 @@
 
 @utility link-block {
   @apply link inline-block min-h-11 py-3;
+  max-width: 100%;
 }

@@ -16,7 +16,7 @@ export function SwitchList({
   noteOf?: (key: string) => string | undefined;
 }) {
   return (
-    <ul className="divide-y divide-slate-200">
+    <ul className="divide-line divide-y">
       {rows.map((row) => (
         <SwitchRow
           key={row.key}

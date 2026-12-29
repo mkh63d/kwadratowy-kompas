@@ -44,8 +44,8 @@ export function SessionsPanel({
               : " Jeśli chcesz od razu odebrać dostęp do panelu, najpierw obniż rolę.")}
         </p>
       </div>
-      <div role="status" className="text-sm text-red-700">
-        {failure && <p>{failure}</p>}
+      <div role="status" className="text-sm">
+        {failure && <p className="error-text">{failure}</p>}
       </div>
       <div ref={buttons} className="flex flex-wrap gap-2">
         <SubmitButton

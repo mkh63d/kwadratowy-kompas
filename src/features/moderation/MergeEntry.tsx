@@ -5,6 +5,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { Field } from "../../components/ui/Field";
 import { Input } from "../../components/ui/Input";
 import { mainDate } from "../entries/cardData";
+import { CHOICE_CLASS, CHOICE_LABEL_CLASS } from "./choiceClass";
 import { TYPE_LABELS } from "../entries/labels";
 import { useNow } from "../entries/useNow";
 import type { StoredEntry } from "./editEntryModel";
@@ -64,7 +65,7 @@ function Choice({
     <li>
       {/* The list can change between the clicks of a double click. */}
       <label
-        className="flex items-start gap-2 text-sm wrap-anywhere"
+        className={`items-start py-1 wrap-anywhere ${CHOICE_LABEL_CLASS}`}
         onClick={(event) => {
           if (event.detail > 1) event.preventDefault();
         }}
@@ -75,11 +76,11 @@ function Choice({
           checked={checked}
           disabled={disabled}
           onChange={onChoose}
-          className="mt-0.5 size-4 shrink-0 accent-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+          className={CHOICE_CLASS}
         />
         <span className="min-w-0">
           <span className="block font-medium">{row.title}</span>{" "}
-          <span className="block text-slate-600">{detailsOf(row)}</span>
+          <span className="text-muted block">{detailsOf(row)}</span>
         </span>
       </label>
     </li>
@@ -184,7 +185,7 @@ export function MergeEntry({
           }}
         />
       </Field>
-      <p role="status" className="text-sm text-slate-600">
+      <p role="status" className="text-muted text-sm">
         {searchStatus(text.trim(), query !== text.trim(), rows?.length)}
       </p>
       {listed.length > 0 && (
@@ -224,7 +225,7 @@ export function MergeEntry({
               otwarty.
             </p>
             {lost && (
-              <p className="text-amber-800">
+              <p className="on-paper rounded-field border px-3 py-2">
                 Uwaga: wybrany wpis {HIDDEN_REASONS[lost]}. Po scaleniu na
                 stronie nie będzie tego, co jest na niej teraz.
               </p>

@@ -164,11 +164,11 @@ export function StatusActions({
 
   let message: ReactNode = null;
   if (busy && !isWebSocketConnected) {
-    message = <p className="text-red-700">{WAITING_MESSAGE}.</p>;
+    message = <p className="error-text">{WAITING_MESSAGE}.</p>;
   } else if (feedback) {
     message = (
       <>
-        <p className={feedback.tone === "error" ? "text-red-700" : undefined}>
+        <p className={feedback.tone === "error" ? "error-text" : undefined}>
           {feedback.text}
           {feedback.tone === "done" && entry.status === "published" && (
             <>
@@ -198,7 +198,7 @@ export function StatusActions({
         ref={region}
         role="status"
         tabIndex={-1}
-        className="rounded text-sm wrap-anywhere focus-visible:outline-2 focus-visible:outline-indigo-600"
+        className="rounded text-sm wrap-anywhere"
       >
         {message}
       </div>

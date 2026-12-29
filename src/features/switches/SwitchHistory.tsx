@@ -21,7 +21,7 @@ function Change({ row, name }: { row: HistoryRow; name: string }) {
       <p className="font-medium">
         {name}: {row.to ? "włączono" : "wyłączono"}
       </p>
-      <p className="text-slate-600">
+      <p className="text-muted">
         <Moment at={row.at} />
         {row.byEmail && `, ${row.byEmail}`}
       </p>

@@ -102,12 +102,7 @@ export function PagedList<Item extends { _id: string }>({
         if (next && !event.currentTarget.contains(next)) focused.current = null;
       }}
     >
-      <div
-        ref={message}
-        role="status"
-        tabIndex={-1}
-        className="rounded focus-visible:outline-2 focus-visible:outline-indigo-600"
-      >
+      <div ref={message} role="status" tabIndex={-1} className="rounded">
         {loading && <p>Wczytuję…</p>}
         {results.length === 0 && status === "Exhausted" && empty}
       </div>
@@ -118,7 +113,7 @@ export function PagedList<Item extends { _id: string }>({
               key={item._id}
               tabIndex={-1}
               onFocus={() => (focused.current = item._id)}
-              className="rounded-lg focus-visible:outline-2 focus-visible:outline-indigo-600"
+              className="rounded-card"
             >
               <Card className="space-y-2 wrap-anywhere">{children(item)}</Card>
             </li>

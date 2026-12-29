@@ -16,6 +16,7 @@ import { Field } from "../../components/ui/Field";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { Textarea } from "../../components/ui/Textarea";
+import { CHOICE_CLASS, CHOICE_LABEL_CLASS } from "./choiceClass";
 import {
   showsMissingStartHint,
   type FieldErrors,
@@ -43,10 +44,10 @@ function Checkbox({
   const errorId = useId();
   return (
     <div className="space-y-2">
-      <label className="flex items-start gap-2 text-sm">
+      <label className={`items-center ${CHOICE_LABEL_CLASS}`}>
         <input
           type="checkbox"
-          className="mt-0.5 size-4 accent-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+          className={CHOICE_CLASS}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           {...props}
@@ -54,7 +55,7 @@ function Checkbox({
         {label}
       </label>
       {error && (
-        <p id={errorId} className="text-sm text-red-700">
+        <p id={errorId} className="error-text text-sm">
           {error}
         </p>
       )}

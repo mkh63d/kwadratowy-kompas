@@ -4,6 +4,7 @@ import { api } from "../../../convex/_generated/api";
 import { Field } from "../../components/ui/Field";
 import { Input } from "../../components/ui/Input";
 import { SubmitButton } from "../account/SubmitButton";
+import { CHOICE_CLASS, CHOICE_LABEL_CLASS } from "../moderation/choiceClass";
 import { once } from "../moderation/once";
 import {
   BACKLOG_CHOICES,
@@ -73,7 +74,7 @@ export function ChangePanel({
       onKeyDown={(event) => {
         if (event.key === "Escape") state.close();
       }}
-      className="space-y-4 rounded focus-visible:outline-2 focus-visible:outline-indigo-600"
+      className="space-y-4 rounded"
     >
       {switchKey === "registration" && target && (
         <p className={WARNING_CLASS}>
@@ -92,9 +93,13 @@ export function ChangePanel({
           </legend>
           <p aria-live="polite">{describeBacklog(backlog)}</p>
           {BACKLOG_CHOICES[scope].map((choice) => (
-            <label key={choice.mode} className="flex gap-2">
+            <label
+              key={choice.mode}
+              className={`items-start py-1 ${CHOICE_LABEL_CLASS}`}
+            >
               <input
                 type="radio"
+                className={CHOICE_CLASS}
                 name={`${id}-mode`}
                 checked={mode === choice.mode}
                 onChange={() => {
@@ -105,12 +110,12 @@ export function ChangePanel({
               />
               <span>
                 <span className="block font-medium">{choice.label}</span>
-                <span className="block text-slate-600">{choice.hint}</span>
+                <span className="text-muted block">{choice.hint}</span>
               </span>
             </label>
           ))}
           {unchosen && (
-            <p id={errorId} role="alert" className="text-red-700">
+            <p id={errorId} role="alert" className="error-text">
               {CHOOSE_MESSAGE}
             </p>
           )}
@@ -127,8 +132,8 @@ export function ChangePanel({
           onChange={(event) => setReason(event.target.value)}
         />
       </Field>
-      <div role="status" className="text-sm text-red-700">
-        {state.error && <p>{state.error}</p>}
+      <div role="status" className="text-sm">
+        {state.error && <p className="error-text">{state.error}</p>}
       </div>
       <div className="flex flex-wrap gap-2">
         <SubmitButton

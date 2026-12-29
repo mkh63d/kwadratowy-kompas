@@ -15,7 +15,7 @@ export function RawItem({ item }: { item: RawItemDetails }) {
     <>
       <Card className="space-y-2">
         <h2 className="text-base font-semibold">Treść źródłowa</h2>
-        <p className="text-sm wrap-break-word text-slate-600">
+        <p className="text-muted text-sm wrap-break-word">
           {item.sourceName}
           <ItemDate item={item} />
         </p>

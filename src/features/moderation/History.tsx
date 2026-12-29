@@ -13,7 +13,7 @@ export function History({
   }[];
 }) {
   if (rows.length === 0) {
-    return <p className="text-sm text-slate-600">Nie ma jeszcze historii.</p>;
+    return <p className="text-muted text-sm">Nie ma jeszcze historii.</p>;
   }
   return (
     <ul className="space-y-2 text-sm wrap-break-word">

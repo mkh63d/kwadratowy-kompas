@@ -20,7 +20,7 @@ const KINDS: Record<Source["kind"], string> = {
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="inline text-slate-600">{label}: </dt>
+      <dt className="text-muted inline">{label}: </dt>
       <dd className="inline">{children}</dd>
     </div>
   );
@@ -44,9 +44,7 @@ export function SourceCard({
       <h3 className="text-base font-semibold">{source.name}</h3>
       <dl className="space-y-2 text-sm">
         <Fact label="Rodzaj źródła">{KINDS[source.kind]}</Fact>
-        {source.kind !== "scraper" ? (
-          <div>Ten rodzaj źródła nie zgłasza przebiegów.</div>
-        ) : lastRunAt === undefined ? (
+        {source.kind !== "scraper" ? null : lastRunAt === undefined ? (
           <Fact label="Ostatni przebieg">jeszcze nie uruchomione</Fact>
         ) : (
           <>
@@ -67,12 +65,15 @@ export function SourceCard({
         )}
         {lastError && (
           <Fact label="Ostatni błąd">
-            <span className="whitespace-pre-wrap text-red-700">
+            <span className="error-text inline-block whitespace-pre-wrap">
               {lastError}
             </span>
           </Fact>
         )}
       </dl>
+      {source.kind !== "scraper" && (
+        <p className="text-sm">Ten rodzaj źródła nie zgłasza przebiegów.</p>
+      )}
       <SwitchList
         rows={switchesOfSource(switches, source.key)}
         sources={sources}

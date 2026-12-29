@@ -8,7 +8,8 @@ const root = path.resolve(import.meta.dirname, "..");
 const read = (file: string) => readFileSync(path.join(root, file), "utf8");
 
 const css = read("src/index.css");
-const theme = /@theme[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+const themeBlock = /@theme[^{]*\{([^}]*)\}/.exec(css);
+const theme = themeBlock?.[1] ?? "";
 const colors = new Map(
   [...theme.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map((match) => [
     match[1]!,
@@ -58,7 +59,7 @@ const textPairs = [
 ];
 // Control borders and the focus outline.
 const borderPairs = [
-  ...on(["control"], dark),
+  ...on(["control"], [...dark, "paper"]),
   ...on(["fg"], [...dark, "raised"]),
   ...on(["ink"], ["paper", ...accents]),
 ];
@@ -78,6 +79,110 @@ describe("colour tokens", () => {
     expect([...colors.keys()].filter((name) => !checked.has(name))).toEqual(
       decorative,
     );
+  });
+});
+
+describe("theme", () => {
+  it("drops the default palette before it names a colour", () => {
+    expect(theme.trim().startsWith("--color-*: initial;")).toBe(true);
+  });
+
+  it("overrides no colour token outside the block, except the accent", () => {
+    const rest = css.replace(themeBlock![0], "");
+    expect(rest.match(/--color-[\w*-]+:[^;]+/g)).toEqual([
+      "--color-accent: var(--color-blue)",
+      "--color-accent: var(--color-yellow)",
+    ]);
+  });
+
+  it("is dark on the root, with a light focus outline", () => {
+    const html = /\n {2}html \{([^}]*)\}/.exec(css)?.[1];
+    expect(html).toContain("color-scheme: dark;");
+    expect(html).toContain("background-color: var(--color-canvas);");
+    expect(html).toContain("color: var(--color-fg);");
+    expect(css).not.toContain("color-scheme: light");
+    expect(css).toMatch(
+      /\n {2}:focus-visible \{\s*outline: 3px solid var\(--color-fg\);/,
+    );
+  });
+
+  it("keeps a standalone link inside its column", () => {
+    expect(css).toMatch(/@utility link-block \{[^}]*max-width: 100%;/);
+  });
+});
+
+const PALETTE =
+  "slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+const UTILITY =
+  "bg|text|border(?:-[trblxyse])?|outline|ring|ring-offset|inset-ring|shadow|inset-shadow|drop-shadow|text-shadow|accent|caret|fill|stroke|divide|decoration|placeholder|from|via|to";
+const NAMED = "white|black|red|green|blue|yellow|orange|purple|pink|gray|grey";
+const OLD_COLOUR = new RegExp(
+  [
+    // Variants, such as `hover:` or `aria-[current=page]:`, are part of the name.
+    "(?:[^\\s\"'`]*:)?!?(?<![\\w-])",
+    "(?:",
+    `(?:${UTILITY})-`,
+    "(?:",
+    `(?:(?:${PALETTE})-\\d{2,3}|white|black)(?![\\w-])`,
+    `|\\[(?:color:|(?:${NAMED})\\]|[^\\]\\s"']*?(?:#[\\da-fA-F]{3}|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\())[^\\]\\s]*\\]?`,
+    ")",
+    "|\\[(?:color|background|background-color|border-color|outline-color):[^\\]\\s]*\\]",
+    ")",
+    "(?:/[\\w.%\\[\\]-]+)?!?",
+  ].join(""),
+  "g",
+);
+const oldColours = (text: string) => text.match(OLD_COLOUR) ?? [];
+
+describe("old palette", () => {
+  it.each([
+    "text-slate-600",
+    "bg-white",
+    "text-black",
+    "hover:bg-red-50",
+    "aria-[current=page]:text-slate-900",
+    "focus-visible:outline-indigo-600",
+    "border-t-amber-300",
+    "divide-slate-200",
+    "accent-indigo-600",
+    "bg-black/50",
+    "!text-red-700",
+    "text-[#333]",
+    "bg-[rgb(0,0,0)]",
+    "shadow-[0_0_0_1px_#000]",
+    "border-[red]",
+    "[color:red]",
+  ])("finds %s", (name) => {
+    expect(oldColours(`const A = \`p-2 ${name} \${b}\`;`)).toEqual([name]);
+  });
+
+  it.each([
+    "text-muted",
+    "bg-canvas",
+    "text-lime",
+    "border-transparent",
+    "outline-[Highlight]",
+    "border-[GrayText]",
+    "text-[min(0.875rem,4vw)]",
+    "border-l-9",
+    "transition-colors",
+    "whitespace-pre-wrap",
+  ])("allows %s", (name) => {
+    expect(oldColours(`className="${name}"`)).toEqual([]);
+  });
+
+  it("is used nowhere under src/", () => {
+    const found = readdirSync(path.join(root, "src"), {
+      recursive: true,
+      encoding: "utf8",
+    })
+      .filter((file) => /\.(tsx?|css)$/.test(file) && !/\.test\./.test(file))
+      .flatMap((file) =>
+        oldColours(read(path.join("src", file))).map(
+          (name) => `src/${file.replaceAll("\\", "/")}: ${name}`,
+        ),
+      );
+    expect(found).toEqual([]);
   });
 });
 
@@ -118,6 +223,20 @@ describe("font files", () => {
 
   it("ship with their licence", () => {
     expect(read("public/fonts/OFL.txt")).toContain("SIL OPEN FONT LICENSE");
+  });
+});
+
+describe("font preloads", () => {
+  it("are anonymous font requests, so that the CSS reuses them", () => {
+    const preloads = (read("index.html").match(/<link[^>]*>/g) ?? []).filter(
+      (tag) => tag.includes('rel="preload"'),
+    );
+    expect(preloads).toHaveLength(2);
+    for (const tag of preloads) {
+      expect(tag).toContain('as="font"');
+      expect(tag).toContain('type="font/woff2"');
+      expect(tag).toMatch(/\scrossorigin[\s=]/);
+    }
   });
 });
 

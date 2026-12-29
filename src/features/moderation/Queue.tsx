@@ -15,6 +15,7 @@ import { DISCARD_LABELS, QUEUE_LABELS, type QueueState } from "./labels";
 import { LINK_CLASS } from "./linkClass";
 import { PAGE_SIZE, PagedList } from "./PagedList";
 import { useRowActions } from "./useRowActions";
+import { StickyStatus } from "./StickyStatus";
 import { viewFrom } from "./viewFrom";
 import { ViewLinks } from "./ViewLinks";
 
@@ -41,7 +42,7 @@ function RawRow({ item, actions }: { item: Row; actions: Actions }) {
   };
   return (
     <>
-      <p className="text-sm text-slate-600">
+      <p className="text-muted text-sm">
         {item.sourceName}
         <ItemDate item={item} />
         {item.discardReason && ` · ${DISCARD_LABELS[item.discardReason]}`}
@@ -159,24 +160,23 @@ export default function Queue() {
       />
       <h2 className="text-xl font-semibold">{QUEUE_LABELS[state]}</h2>
       {state === "waiting_ai" && (
-        <p className="text-sm text-slate-600">
+        <p className="text-muted text-sm">
           AI jest wyłączone albo jeszcze nie skończyło. Możesz opisać te pozycje
           ręcznie.
         </p>
       )}
-      {/* Sticky: the row that was acted on may be far down the page. */}
-      <div role="status" className="sticky top-0 bg-white text-sm">
+      <StickyStatus>
         {failures.map(([id, text]) => (
-          <p key={id} className="py-2 text-red-700">
+          <p key={id} className="error-text">
             {text}
           </p>
         ))}
         {waiting ? (
-          <p className="py-2 text-red-700">{WAITING_MESSAGE}</p>
+          <p className="error-text">{WAITING_MESSAGE}</p>
         ) : (
           done && <p className="py-2">{done}</p>
         )}
-      </div>
+      </StickyStatus>
       <Section key={state} state={state} actions={actions} isOwn={isOwn} />
     </div>
   );

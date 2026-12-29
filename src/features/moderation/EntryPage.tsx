@@ -35,7 +35,7 @@ function SourceItem({ item }: { item: NonNullable<StoredEntry["rawItem"]> }) {
   return (
     <Card className="space-y-2">
       <h2 className="text-base font-semibold">Pozycja źródłowa</h2>
-      <p className="text-sm wrap-break-word text-slate-600">
+      <p className="text-muted text-sm wrap-break-word">
         {item.sourceName}
         <ItemDate item={item} />
       </p>
@@ -54,7 +54,7 @@ function SourceItem({ item }: { item: NonNullable<StoredEntry["rawItem"]> }) {
 function Summary({ entry }: { entry: StoredEntry }) {
   return (
     <div className="space-y-2 text-sm wrap-anywhere">
-      <p className="text-slate-600">
+      <p className="text-muted">
         {ENTRY_STATE_LABELS[entry.status]} · {entry.sourceName} · ostatnia
         zmiana:{" "}
         <time dateTime={new Date(entry.updatedAt).toISOString()}>
@@ -78,7 +78,7 @@ function EntryHistory({ rows }: { rows: StoredEntry["history"] }) {
       <h2 className="text-base font-semibold">Historia</h2>
       <History rows={rows} />
       {cut && (
-        <p className="text-sm text-slate-600">
+        <p className="text-muted text-sm">
           Pokazano tylko {rows.length} najnowszych zmian.
         </p>
       )}
@@ -136,7 +136,7 @@ function Editor({ entry }: { entry: StoredEntry }) {
         ref={note}
         role="status"
         tabIndex={-1}
-        className="space-y-2 rounded text-sm wrap-anywhere focus-visible:outline-2 focus-visible:outline-indigo-600"
+        className="space-y-2 rounded text-sm wrap-anywhere"
       >
         {closedNote && <p>{closedNote}</p>}
         {entry.mergedInto && (
@@ -175,14 +175,14 @@ function Editor({ entry }: { entry: StoredEntry }) {
           ref={message}
           role="status"
           tabIndex={-1}
-          className="rounded text-sm focus-visible:outline-2 focus-visible:outline-indigo-600"
+          className="rounded text-sm"
         >
           {busy && !isWebSocketConnected ? (
-            <p className="text-red-700">{WAITING_MESSAGE}.</p>
+            <p className="error-text">{WAITING_MESSAGE}.</p>
           ) : (
             <>
               {problem.message && (
-                <p className="text-red-700">{problem.message}</p>
+                <p className="error-text">{problem.message}</p>
               )}
               {notice && <p>{notice}</p>}
             </>

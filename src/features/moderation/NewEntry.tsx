@@ -30,7 +30,7 @@ function Result({ done }: { done: Done }) {
         {done.kind === "published" && (
           <>
             {" "}
-            <Link to={`/w/${done.slug}`} className={LINK_CLASS}>
+            <Link to={`/w/${done.slug}`} className="link">
               Zobacz na stronie
             </Link>
           </>
@@ -84,12 +84,7 @@ function Editor({
   return (
     <div className="space-y-4">
       {/* Both regions stay mounted: screen readers often skip one that appears with its text. */}
-      <div
-        ref={result}
-        role="status"
-        tabIndex={-1}
-        className="rounded focus-visible:outline-2 focus-visible:outline-indigo-600"
-      >
+      <div ref={result} role="status" tabIndex={-1} className="rounded">
         {done && <Result done={done} />}
       </div>
       {!done && (
@@ -115,14 +110,22 @@ function Editor({
             ref={message}
             role="status"
             tabIndex={-1}
-            className="rounded text-sm text-red-700 focus-visible:outline-2 focus-visible:outline-indigo-600"
+            className="rounded text-sm"
           >
             {busy && !isWebSocketConnected ? (
-              <p>{WAITING_MESSAGE} i nie dodawaj tego wpisu drugi raz.</p>
+              <p className="error-text">
+                {WAITING_MESSAGE} i nie dodawaj tego wpisu drugi raz.
+              </p>
             ) : (
               <>
-                {usedMeanwhile && <p>Ta pozycja została już obsłużona.</p>}
-                {problem.message && <p>{problem.message}</p>}
+                {usedMeanwhile && (
+                  <p className="error-text">
+                    Ta pozycja została już obsłużona.
+                  </p>
+                )}
+                {problem.message && (
+                  <p className="error-text">{problem.message}</p>
+                )}
               </>
             )}
           </div>
