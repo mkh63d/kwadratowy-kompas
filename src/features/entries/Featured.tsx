@@ -1,7 +1,7 @@
 import { usePaginatedQuery } from "convex/react";
 import { Component, useEffect, useId, type ReactNode } from "react";
 import { api } from "../../../convex/_generated/api";
-import { EntryCard } from "./EntryCard";
+import { FeaturedCard } from "./FeaturedCard";
 import type { OpportunityType } from "./labels";
 import { useNow } from "./useNow";
 
@@ -41,23 +41,32 @@ function Section({ type }: { type: OpportunityType | undefined }) {
   const now = useNow();
   const heading = useId();
   const short = results.length < LIMIT;
+  const shown = results.slice(0, LIMIT);
 
   // The server filters after reading a page, so one can be short or empty.
   useEffect(() => {
     if (short && status === "CanLoadMore") loadMore(PAGE_SIZE);
   }, [short, status, loadMore]);
 
-  if (results.length === 0) return null;
+  if (shown.length === 0) return null;
   return (
-    <section aria-labelledby={heading} className="space-y-4">
-      <h2 id={heading} className="text-xl font-bold">
+    <section aria-labelledby={heading}>
+      <h2 id={heading} className="sr-only">
         Wyróżnione
       </h2>
-      <ul aria-label="Wyróżnione okazje" className="space-y-4">
-        {results.slice(0, LIMIT).map((entry) => (
-          <li key={entry.slug}>
-            <EntryCard entry={entry} now={now} headingLevel={3} />
-          </li>
+      {/* From `md`, as many equal columns as there are cards. */}
+      <ul
+        aria-label="Wyróżnione okazje"
+        className="gap-cards narrow:grid-cols-1 grid grid-cols-2 md:auto-cols-fr md:grid-flow-col md:grid-cols-none"
+      >
+        {shown.map((entry, index) => (
+          <FeaturedCard
+            key={entry.slug}
+            entry={entry}
+            now={now}
+            // A lone second card would leave half a row empty.
+            wide={index === 0 || shown.length === 2}
+          />
         ))}
       </ul>
     </section>

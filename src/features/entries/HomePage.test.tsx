@@ -675,6 +675,29 @@ describe("home page", () => {
       expect(sectionHeadings()).toEqual(["Wszystkie okazje"]);
     });
 
+    const cards = () =>
+      [...screen.getByRole("list", { name: "Wyróżnione okazje" }).children].map(
+        (card) => card.classList.contains("col-span-full"),
+      );
+
+    it.each([
+      [1, [true]],
+      [2, [true, true]],
+      [3, [true, false, false]],
+      [5, [true, false, false]],
+    ])("lays out %i featured entries", async (count, wide) => {
+      server.featured = [entries(count)];
+      open();
+      await settle();
+      expect(featured()).toEqual(
+        entries(Math.min(count, 3)).map((item) => item.title),
+      );
+      expect(cards()).toEqual(wide);
+      expect(screen.getByRole("heading", { name: "Wyróżnione" })).toHaveClass(
+        "sr-only",
+      );
+    });
+
     it("reads on over short pages and shows at most 3", async () => {
       server.featured = [[], entries(2), [], entries(2, 3), entries(1, 5)];
       open();
