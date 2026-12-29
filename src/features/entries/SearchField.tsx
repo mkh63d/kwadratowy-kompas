@@ -17,7 +17,11 @@ export function SearchField({
   };
 
   return (
-    <form role="search" onSubmit={(event) => event.preventDefault()}>
+    <form
+      role="search"
+      className="md:max-w-xl"
+      onSubmit={(event) => event.preventDefault()}
+    >
       <Field label="Szukaj">
         <div className="flex flex-wrap gap-2">
           <Input
