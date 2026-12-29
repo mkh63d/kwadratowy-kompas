@@ -1,0 +1,430 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { StrictMode, useState } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PublicEntry } from "../../../convex/lib/publicEntry";
+import { buildRoutes } from "../../app/router";
+import { entry } from "./testEntry";
+
+type Args = {
+  type?: string;
+  excludeNews?: boolean;
+  includeSiteOnly?: boolean;
+};
+
+const server = vi.hoisted(() => ({
+  pages: [] as unknown[][],
+  failing: false,
+  hold: false,
+  release: undefined as (() => void) | undefined,
+  hook: vi.fn(),
+  args: vi.fn(),
+  loadMore: vi.fn(),
+}));
+
+// Stands in for the paginated hook: every `loadMore` delivers the next server page.
+vi.mock("convex/react", () => ({
+  useQueries: () => ({ ping: { ok: true } }),
+  useConvexConnectionState: () => ({ isWebSocketConnected: true }),
+  usePaginatedQuery: (
+    query: FunctionReference<"query">,
+    args: Args,
+    options: { initialNumItems: number },
+  ) => {
+    server.hook();
+    server.args(getFunctionName(query), args, options);
+    if (server.failing) throw new Error("internal detail");
+    const [state, setState] = useState({
+      type: args.type,
+      loaded: 1,
+      loading: false,
+      arrived: !server.hold,
+    });
+    if (state.type !== args.type) {
+      setState({ ...state, type: args.type, loaded: 1, loading: false });
+    }
+    const pages = server.pages as PublicEntry[][];
+    const first = !state.arrived;
+    if (first)
+      server.release = () => setState((s) => ({ ...s, arrived: true }));
+    const results = pages
+      .slice(0, state.loaded)
+      .flat()
+      .filter((item) => !args.type || item.type === args.type);
+    const status = first
+      ? "LoadingFirstPage"
+      : state.loading
+        ? "LoadingMore"
+        : state.loaded >= pages.length
+          ? "Exhausted"
+          : "CanLoadMore";
+    const loadMore = (numItems: number) => {
+      server.loadMore(numItems);
+      const arrive = () =>
+        setState((s) => ({ ...s, loaded: s.loaded + 1, loading: false }));
+      setState((s) => ({ ...s, loading: true }));
+      if (server.hold) server.release = arrive;
+      else queueMicrotask(arrive);
+    };
+    return { results: first ? [] : results, status, loadMore };
+  },
+}));
+
+function entries(count: number, from = 1, type: PublicEntry["type"] = "event") {
+  return Array.from({ length: count }, (_, index) =>
+    entry({
+      slug: `e${from + index}`,
+      title: `Entry ${from + index}`,
+      type,
+    }),
+  );
+}
+
+function open(path = "/", { offline = false } = {}) {
+  vi.stubEnv("VITE_CONVEX_URL", offline ? "" : "https://example.convex.cloud");
+  const router = createMemoryRouter(buildRoutes([], offline), {
+    initialEntries: [path],
+  });
+  render(
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>,
+  );
+  return router;
+}
+
+const titles = () =>
+  screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+const moreButton = () => screen.queryByRole("button", { name: "Pokaż więcej" });
+const filter = () => screen.getByRole("navigation", { name: "Typ okazji" });
+const current = () =>
+  within(filter())
+    .getAllByRole("link")
+    .filter((link) => link.getAttribute("aria-current") === "page")
+    .map((link) => link.textContent);
+const h1 = () =>
+  screen.getByRole("heading", { level: 1, name: "Kwadratowy Kompas" });
+const settle = () => act(async () => {});
+
+describe("home page", () => {
+  beforeEach(() => {
+    server.pages = [[]];
+    server.failing = false;
+    server.hold = false;
+    server.release = undefined;
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("says it needs the server when offline, without a Convex hook", () => {
+    open("/", { offline: true });
+    expect(h1()).toBeInTheDocument();
+    expect(
+      screen.getByText("Ta strona potrzebuje połączenia z serwerem."),
+    ).toBeInTheDocument();
+    expect(server.hook).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("navigation", { name: "Typ okazji" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks for opportunities, site-only ones included", async () => {
+    server.pages = [entries(2)];
+    open();
+    await settle();
+    expect(server.args).toHaveBeenCalledWith(
+      "entries/queries:list",
+      { type: undefined, excludeNews: true, includeSiteOnly: true },
+      { initialNumItems: 20 },
+    );
+    expect(titles()).toEqual(["Entry 1", "Entry 2"]);
+    expect(screen.getByRole("link", { name: "Entry 1" })).toHaveAttribute(
+      "href",
+      "/w/e1",
+    );
+    expect(moreButton()).not.toBeInTheDocument();
+  });
+
+  it("shows a loading text before the first page", () => {
+    server.hold = true;
+    open();
+    expect(h1()).toBeInTheDocument();
+    expect(screen.getByText("Wczytuję…")).toBeInTheDocument();
+    expect(screen.queryByText(/Nie ma teraz/)).not.toBeInTheDocument();
+  });
+
+  it("keeps loading over empty pages and says nothing before the end", async () => {
+    server.hold = true;
+    server.pages = [[], [], [], [], entries(1)];
+    open();
+    act(() => server.release?.());
+    for (let page = 0; page < 4; page += 1) {
+      expect(screen.getByText("Wczytuję…")).toBeInTheDocument();
+      expect(screen.queryByText(/Nie ma teraz/)).not.toBeInTheDocument();
+      act(() => server.release?.());
+    }
+    await settle();
+    expect(titles()).toEqual(["Entry 1"]);
+    expect(screen.queryByText("Wczytuję…")).not.toBeInTheDocument();
+  });
+
+  it("says the list is empty only once it ended", async () => {
+    server.pages = [[], [], []];
+    open();
+    await settle();
+    expect(
+      screen.getByText("Nie ma teraz otwartych okazji. Zajrzyj wkrótce."),
+    ).toBeInTheDocument();
+    expect(server.loadMore).toHaveBeenCalledTimes(2);
+    expect(
+      screen.queryByRole("button", { name: "Pokaż wszystkie" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("fills a short page up to 20 and does not load the whole list", async () => {
+    server.pages = [
+      entries(3),
+      [],
+      entries(17, 4),
+      entries(20, 21),
+      entries(20, 41),
+    ];
+    open();
+    await settle();
+    expect(titles()).toHaveLength(20);
+    expect(server.loadMore).toHaveBeenCalledTimes(2);
+    expect(moreButton()).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("loads 20 more on request, keeps the focus and announces the number", async () => {
+    server.pages = [entries(20), [], entries(8, 21), entries(12, 29), []];
+    open();
+    await settle();
+    expect(server.loadMore).not.toHaveBeenCalled();
+    await userEvent.click(moreButton()!);
+    await settle();
+    expect(titles()).toHaveLength(40);
+    expect(server.loadMore).toHaveBeenCalledTimes(3);
+    expect(moreButton()).toHaveFocus();
+    expect(
+      screen.getByText("Wczytano kolejne okazje: 20."),
+    ).toBeInTheDocument();
+  });
+
+  it("marks the button busy and ignores a second press while loading", async () => {
+    server.hold = true;
+    server.pages = [entries(20), entries(20, 21), entries(1, 41)];
+    open();
+    act(() => server.release?.());
+    await userEvent.click(moreButton()!);
+    expect(moreButton()).toHaveAttribute("aria-busy", "true");
+    expect(moreButton()).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(moreButton()!);
+    expect(server.loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("focuses the first new entry when the button is gone", async () => {
+    server.pages = [entries(20), entries(2, 21)];
+    open();
+    await settle();
+    await userEvent.click(moreButton()!);
+    await settle();
+    expect(moreButton()).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Entry 21" })).toHaveFocus();
+    expect(screen.getByText("Wczytano kolejne okazje: 2.")).toBeInTheDocument();
+  });
+
+  it("does not move the focus when the reader has moved on", async () => {
+    server.hold = true;
+    server.pages = [entries(20), entries(2, 21)];
+    open();
+    act(() => server.release?.());
+    await userEvent.click(moreButton()!);
+    const link = screen.getByRole("link", { name: "Kod źródłowy" });
+    act(() => link.focus());
+    act(() => server.release?.());
+    await settle();
+    expect(moreButton()).not.toBeInTheDocument();
+    expect(link).toHaveFocus();
+  });
+
+  it("says so when the last request brought nothing", async () => {
+    server.pages = [entries(20), []];
+    open();
+    await settle();
+    await userEvent.click(moreButton()!);
+    await settle();
+    expect(screen.getByText("Nie ma więcej okazji.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Entry 20" })).toHaveFocus();
+  });
+
+  it("follows the type in the address, Back and Forward included", async () => {
+    server.pages = [[...entries(1), ...entries(1, 2, "konkurs")]];
+    const router = open("/?typ=konkurs");
+    await settle();
+    expect(titles()).toEqual(["Entry 2"]);
+    expect(current()).toEqual(["Konkurs"]);
+
+    await userEvent.click(
+      within(filter()).getByRole("link", { name: "Wydarzenie" }),
+    );
+    expect(router.state.location.search).toBe("?typ=event");
+    expect(titles()).toEqual(["Entry 1"]);
+    expect(
+      within(filter()).getByRole("link", { name: "Wydarzenie" }),
+    ).toHaveFocus();
+
+    await act(() => router.navigate(-1));
+    expect(titles()).toEqual(["Entry 2"]);
+    expect(current()).toEqual(["Konkurs"]);
+    await act(() => router.navigate(1));
+    expect(titles()).toEqual(["Entry 1"]);
+    expect(current()).toEqual(["Wydarzenie"]);
+  });
+
+  it.each([
+    ["/?typ=nothing", undefined],
+    ["/?typ=news", undefined],
+    ["/?typ=", undefined],
+    ["/?typ=konkurs&typ=event", "konkurs"],
+  ])("reads the type of %s", async (path, type) => {
+    open(path);
+    await settle();
+    expect(server.args).toHaveBeenLastCalledWith(
+      "entries/queries:list",
+      expect.objectContaining({ type }),
+      expect.anything(),
+    );
+    expect(current()).toEqual([type ? "Konkurs" : "Wszystkie"]);
+  });
+
+  it("offers no news filter", () => {
+    open();
+    expect(
+      within(filter())
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual([
+      "Wszystkie",
+      "Dofinansowanie",
+      "Konkurs",
+      "Hackathon",
+      "Szkolenie",
+      "Wydarzenie",
+      "Ogłoszenie",
+    ]);
+  });
+
+  it("offers all types when a type has nothing", async () => {
+    server.pages = [entries(1)];
+    const router = open("/?typ=konkurs");
+    await settle();
+    expect(screen.getByText("Brak okazji tego typu.")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Pokaż wszystkie" }),
+    );
+    expect(router.state.location.search).toBe("");
+    expect(titles()).toEqual(["Entry 1"]);
+    expect(
+      within(filter()).getByRole("link", { name: "Wszystkie" }),
+    ).toHaveFocus();
+  });
+
+  it("forgets the extra pages when the type changes", async () => {
+    server.pages = [entries(20), entries(20, 21), entries(20, 41)];
+    open();
+    await settle();
+    await userEvent.click(moreButton()!);
+    await settle();
+    server.loadMore.mockClear();
+    await userEvent.click(
+      within(filter()).getByRole("link", { name: "Wydarzenie" }),
+    );
+    await settle();
+    expect(titles()).toHaveLength(20);
+    expect(server.loadMore).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Wczytano/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the heading, menu and footer when the query fails, and retries", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.failing = true;
+    open();
+    expect(h1()).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Coś poszło nie tak. Spróbuj ponownie.",
+    );
+    expect(screen.queryByText("internal detail")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Kod źródłowy" }),
+    ).toBeInTheDocument();
+
+    server.failing = false;
+    server.pages = [entries(1)];
+    await userEvent.click(
+      screen.getByRole("button", { name: "Wczytaj ponownie" }),
+    );
+    await settle();
+    expect(titles()).toEqual(["Entry 1"]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("tries again after a failure when the type changes", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.failing = true;
+    open();
+    server.failing = false;
+    server.pages = [entries(1)];
+    await userEvent.click(
+      within(filter()).getByRole("link", { name: "Wydarzenie" }),
+    );
+    await settle();
+    expect(titles()).toEqual(["Entry 1"]);
+  });
+
+  it("relabels an entry that ends while the page is open", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2027, 2, 1, 12, 0));
+    server.pages = [
+      [
+        entry({
+          type: "event",
+          startsAt: Date.UTC(2027, 2, 1, 11, 0),
+          endsAt: Date.UTC(2027, 2, 1, 12, 0, 10),
+        }),
+      ],
+    ];
+    open();
+    expect(screen.getByText("Trwa")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(screen.getByText("Zakończone")).toBeInTheDocument();
+  });
+
+  it("shows entry text as plain text", async () => {
+    server.pages = [
+      [
+        entry({
+          title: "<img src=x onerror=alert(1)>",
+          summary: "<b>bold</b>",
+          organizer: "A".repeat(200),
+        }),
+      ],
+    ];
+    open();
+    await settle();
+    expect(titles()).toEqual(["<img src=x onerror=alert(1)>"]);
+    expect(screen.getByText("<b>bold</b>")).toBeInTheDocument();
+    expect(document.querySelector("img, b")).toBeNull();
+    expect(screen.getByText("A".repeat(200)).closest("li > div")).toHaveClass(
+      "wrap-break-word",
+    );
+  });
+});
