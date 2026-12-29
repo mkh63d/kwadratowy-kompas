@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 export function ExternalLink({
   url,
   describedBy,
+  className,
   children,
 }: {
   url: URL;
   describedBy?: string;
+  className: string;
   children: ReactNode;
 }) {
   return (
@@ -14,7 +16,7 @@ export function ExternalLink({
       href={url.href}
       rel="noopener noreferrer nofollow"
       aria-describedby={describedBy}
-      className="rounded text-indigo-600 underline focus-visible:outline-2 focus-visible:outline-indigo-600"
+      className={className}
     >
       {children}
       <span aria-hidden="true"> ↗</span>

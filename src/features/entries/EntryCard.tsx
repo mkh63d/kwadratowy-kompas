@@ -39,18 +39,15 @@ export function EntryCard({
   const labels = labelsOf(entry, now);
   return (
     <Card className="space-y-2 wrap-break-word">
-      <p className="text-sm text-slate-600">{TYPE_LABELS[entry.type]}</p>
+      <p className="text-muted text-sm">{TYPE_LABELS[entry.type]}</p>
       <Title className="text-xl font-bold">
-        <Link
-          to={`/w/${entry.slug}`}
-          className="rounded text-indigo-600 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-600"
-        >
+        <Link to={`/w/${entry.slug}`} className="link-block max-w-full">
           {entry.title}
         </Link>
       </Title>
       <p>{entry.summary}</p>
       {entry.organizer && (
-        <p className="text-sm text-slate-600">{entry.organizer}</p>
+        <p className="text-muted text-sm">{entry.organizer}</p>
       )}
       <p className="text-sm font-medium">
         <CardDate entry={entry} />
@@ -59,7 +56,10 @@ export function EntryCard({
       {labels.length > 0 && (
         <ul aria-label="Oznaczenia" className="flex flex-wrap gap-2 text-sm">
           {labels.map((label) => (
-            <li key={label} className="rounded-md bg-slate-100 px-2">
+            <li
+              key={label}
+              className="border-control rounded-xl border px-2 font-bold"
+            >
               {label}
             </li>
           ))}

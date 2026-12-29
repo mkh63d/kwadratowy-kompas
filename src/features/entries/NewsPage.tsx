@@ -12,7 +12,7 @@ const COPY: ListCopy = {
 
 export function NewsPage() {
   return (
-    <section className="space-y-4">
+    <section className="mx-auto max-w-3xl space-y-4">
       <PageHeading title="Newsy" />
       {getEnv().convexUrl === undefined ? (
         <p>Ta strona potrzebuje połączenia z serwerem.</p>

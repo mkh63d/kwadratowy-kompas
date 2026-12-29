@@ -26,11 +26,14 @@ export function EntryDetails({
       : entry.location || (entry.isOnline ? "Online" : undefined);
   return (
     <article className="space-y-4 wrap-break-word">
-      <p className="text-sm text-slate-600">{TYPE_LABELS[entry.type]}</p>
+      <p className="text-muted text-sm">{TYPE_LABELS[entry.type]}</p>
       {labels.length > 0 && (
         <ul aria-label="Oznaczenia" className="flex flex-wrap gap-2 text-sm">
           {labels.map((label) => (
-            <li key={label} className="rounded-md bg-slate-100 px-2">
+            <li
+              key={label}
+              className="border-control rounded-xl border px-2 font-bold"
+            >
               {label}
             </li>
           ))}
@@ -38,7 +41,7 @@ export function EntryDetails({
       )}
       <p className="text-lg">{entry.summary}</p>
       {entry.organizer && (
-        <p className="text-sm text-slate-600">{entry.organizer}</p>
+        <p className="text-muted text-sm">{entry.organizer}</p>
       )}
       {!undatedNews && (
         <p className="font-medium">
@@ -70,17 +73,21 @@ export function EntryDetails({
       {organizerUrl && (
         <div>
           <p>
-            <ExternalLink url={organizerUrl} describedBy={hostId}>
+            <ExternalLink
+              url={organizerUrl}
+              describedBy={hostId}
+              className="link-block max-w-full"
+            >
               Przejdź do strony organizatora
             </ExternalLink>
           </p>
-          <p id={hostId} className="text-sm text-slate-600">
+          <p id={hostId} className="text-muted text-sm">
             Link prowadzi poza serwis: {organizerUrl.hostname}
           </p>
         </div>
       )}
       {entry.attributions.length > 0 && (
-        <div className="space-y-1 border-t border-slate-200 pt-4 text-sm text-slate-600">
+        <div className="border-line text-muted space-y-1 border-t pt-4 text-sm">
           {entry.attributions.map(({ name, url }, index) => {
             const sourceUrl = httpsUrl(url);
             // Two sources may share a name; their lines must not repeat.
@@ -95,7 +102,9 @@ export function EntryDetails({
                 <p>
                   Źródło:{" "}
                   {sourceUrl ? (
-                    <ExternalLink url={sourceUrl}>{name}</ExternalLink>
+                    <ExternalLink url={sourceUrl} className="link">
+                      {name}
+                    </ExternalLink>
                   ) : (
                     name
                   )}

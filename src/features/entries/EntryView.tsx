@@ -66,17 +66,14 @@ export function EntryView({
         {entry === undefined && <p>Wczytuję…</p>}
         {entry === null && <p>Ten wpis jest niedostępny.</p>}
         {entry?.archived && (
-          <p className="rounded-md border border-amber-300 bg-amber-100 px-4 py-2 text-amber-900">
+          <p className="on-paper rounded-field border px-4 py-2">
             {ARCHIVE_NOTICES[entry.archiveReason ?? "manual"]}
           </p>
         )}
       </div>
       {entry === null && (
         <p>
-          <Link
-            to="/"
-            className="rounded text-indigo-600 underline focus-visible:outline-2 focus-visible:outline-indigo-600"
-          >
+          <Link to="/" className="link-block">
             Zobacz aktualne okazje
           </Link>
         </p>

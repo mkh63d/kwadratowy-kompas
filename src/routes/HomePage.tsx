@@ -10,7 +10,7 @@ const SUBSCRIPTIONS = [
 
 export function HomePage() {
   return (
-    <section className="space-y-4">
+    <section className="mx-auto max-w-3xl space-y-4">
       <PageHeading title="Kwadratowy Kompas" />
       {getEnv().convexUrl === undefined ? (
         <p>Ta strona potrzebuje połączenia z serwerem.</p>
@@ -19,11 +19,7 @@ export function HomePage() {
           <Opportunities />
           <p className="flex flex-wrap gap-4">
             {SUBSCRIPTIONS.map(({ href, label }) => (
-              <a
-                key={href}
-                href={href}
-                className="rounded text-indigo-600 underline focus-visible:outline-2 focus-visible:outline-indigo-600"
-              >
+              <a key={href} href={href} className="link-block max-w-full">
                 {label}
               </a>
             ))}

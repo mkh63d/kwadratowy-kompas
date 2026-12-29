@@ -70,7 +70,6 @@ export function EntryList({
           variant="secondary"
           aria-busy={busy}
           aria-disabled={busy}
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           onClick={showMore}
         >
           Pokaż więcej

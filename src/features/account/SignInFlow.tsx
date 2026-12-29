@@ -482,9 +482,13 @@ export function SignInFlow() {
         ref={region}
         role="status"
         tabIndex={-1}
-        className={`rounded text-sm focus-visible:outline-2 focus-visible:outline-indigo-600 ${notice?.isError ? "text-red-700" : "text-slate-600"}`}
+        className="text-muted rounded text-sm"
       >
-        {notice && <p>{notice.text}</p>}
+        {notice && (
+          <p className={notice.isError ? "error-text" : undefined}>
+            {notice.text}
+          </p>
+        )}
       </div>
       <div ref={container}>
         {(step.name === "signIn" || step.name === "signUp") && (
