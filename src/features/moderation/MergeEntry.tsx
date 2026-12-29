@@ -62,7 +62,13 @@ function Choice({
 }) {
   return (
     <li>
-      <label className="flex items-start gap-2 text-sm wrap-anywhere">
+      {/* The list can change between the clicks of a double click. */}
+      <label
+        className="flex items-start gap-2 text-sm wrap-anywhere"
+        onClick={(event) => {
+          if (event.detail > 1) event.preventDefault();
+        }}
+      >
         <input
           type="radio"
           name={name}
@@ -135,11 +141,14 @@ export function MergeEntry({
       ? target
       : undefined;
   const lost = usable && lostByMerge(entry, usable, sponsoring, now);
-  // The chosen one stays on screen when a new search no longer finds it.
-  const listed: Row[] =
-    usable && !rows?.some((row) => row._id === usable._id)
-      ? [usable, ...(rows ?? [])]
-      : (rows ?? []);
+  // The chosen one stays on screen when a new search no longer finds it. It goes last, and
+  // waits for the results, so that no row moves from under the pointer.
+  const searching = !!text.trim() && !rows;
+  const kept =
+    usable && !searching && !rows?.some((row) => row._id === usable._id)
+      ? [usable]
+      : [];
+  const listed: Row[] = [...(rows ?? []), ...kept];
 
   return (
     <FinalAction

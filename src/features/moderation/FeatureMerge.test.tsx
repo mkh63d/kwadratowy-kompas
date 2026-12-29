@@ -304,6 +304,15 @@ describe("featuring", () => {
     expect(button("Wyróżnij")).toHaveFocus();
   });
 
+  // A focused control that stays would get the focus back from React itself.
+  it("takes no focus when someone else ends it and nothing has it", async () => {
+    const view = open(stored({ featuredUntil: LATER }));
+    await loaded();
+    (document.activeElement as HTMLElement).blur();
+    await view.live(stored({ updatedAt: 2000 }));
+    expect(document.body).toHaveFocus();
+  });
+
   it.each([
     ["invalid", PAST_MESSAGE],
     ["conflict", /Ktoś zmienił ten wpis w międzyczasie/],
@@ -627,11 +636,50 @@ describe("choosing between entries with one title", () => {
     change(SEARCH, "inne");
     await screen.findByText("Znalezione wpisy: 1.");
     expect(radios()).toHaveLength(2);
-    expect(radios()[0]).toBeChecked();
-    expect(radios()[0]).toHaveAccessibleName(/1 października 2090/);
+    expect(radios()[1]).toBeChecked();
+    expect(radios()[1]).toHaveAccessibleName(/1 października 2090/);
     change(SEARCH, "");
     expect(radios()).toHaveLength(1);
     expect(radios()[0]).toBeChecked();
+  });
+
+  it("moves no row when another one is chosen", async () => {
+    open();
+    await loaded();
+    await findTwins(spring, autumn);
+    await user().click(radios()[1]!);
+    const winter = twin("e4", { deadline: at("2090-12-01") });
+    mocks.found = [spring, winter];
+    mocks.targets.set(winter._id, winter);
+    change(SEARCH, "inne");
+    await screen.findByRole("radio", { name: /1 grudnia/ });
+    const [first, second] = radios();
+    await user().dblClick(second!);
+    expect(radios()[0]).toBe(first);
+    expect(radios()[1]).toBe(second);
+    expect(second).toBeChecked();
+  });
+
+  it("ignores the second click of a double click on another row", async () => {
+    open();
+    await loaded();
+    await findTwins(spring, autumn);
+    await user().click(radios()[0]!);
+    fireEvent.click(radios()[1]!.closest("label")!, { detail: 2 });
+    expect(radios()[0]).toBeChecked();
+    expect(radios()[1]).not.toBeChecked();
+  });
+
+  it("shows no row to click until the answer is there", async () => {
+    open();
+    await loaded();
+    await findTwins(spring, autumn);
+    await user().click(radios()[1]!);
+    mocks.found = undefined;
+    change(SEARCH, "inne");
+    await act(() => new Promise((done) => setTimeout(done, 350)));
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.getByText(/^Zostaje/)).toHaveTextContent("października");
   });
 
   it("takes the confirmation back when another row is chosen", async () => {
