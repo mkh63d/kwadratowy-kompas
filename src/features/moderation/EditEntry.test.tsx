@@ -196,9 +196,11 @@ describe("/panel/wpisy/:entryId", () => {
     expect(screen.getByRole("main")).toHaveTextContent(
       "Opublikowany · example-scraper",
     );
-    expect(
-      screen.getByRole("link", { name: "Zobacz na stronie" }),
-    ).toHaveAttribute("href", "/w/nabor");
+    const link = screen.getByRole("link", {
+      name: /^Zobacz na stronie ?\(otwiera się w nowej karcie\)$/,
+    });
+    expect(link).toHaveAttribute("href", "/w/nabor");
+    expect(link).toHaveAttribute("target", "_blank");
   });
 });
 
@@ -335,7 +337,8 @@ describe("live data", () => {
     expect(field("Tytuł")).toHaveValue("Cudzy");
     change("Streszczenie", "Moje");
     await save();
-    expect(sent()).toMatchObject({
+    expect(sent()).toStrictEqual({
+      entryId: "e1",
       expectedUpdatedAt: 2000,
       patch: { summary: "Moje" },
     });
@@ -349,7 +352,8 @@ describe("live data", () => {
     await view.live(stored({ title: "Cudzy", updatedAt: 2000 }));
     expect(field("Tytuł")).toHaveValue("Nabór");
     await save();
-    expect(sent()).toMatchObject({
+    expect(sent()).toStrictEqual({
+      entryId: "e1",
       expectedUpdatedAt: 1000,
       patch: { summary: "Moje" },
     });
@@ -549,7 +553,7 @@ describe("an entry that is over", () => {
       screen.queryByRole("button", { name: "Zapisz zmiany" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: "Zobacz na stronie" }),
+      screen.queryByRole("link", { name: /Zobacz na stronie/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -570,10 +574,11 @@ describe("an entry that is over", () => {
       }),
     );
     await title();
-    expect(screen.getByRole("link", { name: "Ten właściwy" })).toHaveAttribute(
-      "href",
-      "/panel/wpisy/e9",
-    );
+    const link = screen.getByRole("link", {
+      name: /^Ten właściwy ?\(otwiera się w nowej karcie\)$/,
+    });
+    expect(link).toHaveAttribute("href", "/panel/wpisy/e9");
+    expect(link).toHaveAttribute("target", "_blank");
   });
 
   it("takes the focus from a form that someone else closed", async () => {
@@ -629,5 +634,200 @@ describe("the source item", () => {
     expect(
       screen.getByText("Treść tej pozycji została usunięta."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("a one-day event", () => {
+  const oneDay = stored({
+    type: "event",
+    startsAt: warsaw(10, 0),
+    endsAt: warsaw(10, 23, 59),
+  });
+
+  it.each([5, 15])("moves its end with the start to %i March", async (day) => {
+    open(oneDay);
+    await title();
+    change("Data rozpoczęcia", `2027-03-${String(day).padStart(2, "0")}`);
+    await save();
+    expect(sent().patch).toStrictEqual({
+      startsAt: warsaw(day, 0),
+      endsAt: warsaw(day, 23, 59),
+    });
+  });
+
+  it("drops the end of the day once the start gets a time", async () => {
+    open(oneDay);
+    await title();
+    change("Godzina rozpoczęcia", "18:00");
+    expect(field("Data zakończenia")).toHaveValue("");
+    await save();
+    expect(sent().patch).toStrictEqual({
+      startsAt: warsaw(10, 18),
+      endsAt: null,
+    });
+  });
+
+  it("sends nothing when untouched", async () => {
+    open(oneDay);
+    await title();
+    await save();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an end on a later day", { endsAt: warsaw(12, 23, 59) }],
+    ["an end with a time", { endsAt: warsaw(10, 18) }],
+    ["a call", { type: "konkurs" as const }],
+  ])("is not what %s is", async (_, patch) => {
+    open(stored({ ...oneDay, ...patch }));
+    await title();
+    change("Data rozpoczęcia", "2027-03-05");
+    await save();
+    expect(sent().patch).toStrictEqual({ startsAt: warsaw(5, 0) });
+  });
+});
+
+describe("the version a save starts from", () => {
+  it("stays after typing on past someone else's change", async () => {
+    const view = open();
+    await title();
+    change("Streszczenie", "Moje");
+    await view.live(stored({ title: "Cudzy", updatedAt: 2000 }));
+    change("Streszczenie", "Moje dalej");
+    await save();
+    expect(sent().expectedUpdatedAt).toBe(1000);
+  });
+
+  it("stays for a second save after a conflict", async () => {
+    mocks.update.mockRejectedValue(appError("conflict"));
+    const view = open();
+    await title();
+    change("Streszczenie", "Moje");
+    await view.live(stored({ title: "Cudzy", updatedAt: 2000 }));
+    await save();
+    await save();
+    expect(mocks.update).toHaveBeenCalledTimes(2);
+    expect(sent().expectedUpdatedAt).toBe(1000);
+  });
+
+  it("is also the one unchanged dates are checked against", async () => {
+    const view = open(
+      stored({
+        type: "event",
+        startsAt: Date.UTC(2027, 9, 31, 0, 50),
+        endsAt: Date.UTC(2027, 9, 31, 1, 10),
+      }),
+    );
+    await title();
+    change("Tytuł", "Inny");
+    await view.live(stored({ type: "event", updatedAt: 2000 }));
+    await save();
+    expect(sent().patch).toStrictEqual({ title: "Inny" });
+  });
+
+  it("keeps the sponsored tick that someone else removed", async () => {
+    const view = open(stored({ sponsored: true }));
+    await title();
+    change("Tytuł", "Inny");
+    await view.live(stored({ updatedAt: 2000 }));
+    await save();
+    expect(sent().patch).toStrictEqual({ title: "Inny" });
+  });
+});
+
+describe("start and end", () => {
+  const timed = stored({
+    type: "event",
+    startsAt: warsaw(1, 10),
+    endsAt: warsaw(2, 12),
+  });
+
+  it.each([
+    ["Data rozpoczęcia", "2027-03-02", { startsAt: warsaw(2, 10) }],
+    ["Godzina rozpoczęcia", "11:00", { startsAt: warsaw(1, 11) }],
+    ["Data zakończenia", "2027-03-03", { endsAt: warsaw(3, 12) }],
+    ["Godzina zakończenia", "13:00", { endsAt: warsaw(2, 13) }],
+  ])("saves a change of %s", async (label, value, patch) => {
+    open(timed);
+    await title();
+    change(label, value);
+    await save();
+    expect(sent().patch).toStrictEqual(patch);
+  });
+
+  it("hides only the time that stands for no time", async () => {
+    open(stored({ startsAt: warsaw(1, 23, 59), endsAt: warsaw(2, 0) }));
+    await title();
+    expect(field("Godzina rozpoczęcia")).toHaveValue("23:59");
+    expect(field("Godzina zakończenia")).toHaveValue("00:00");
+  });
+});
+
+describe("line breaks", () => {
+  it.each(["Streszczenie", "Treść"])(
+    "are no change in %s once retyped",
+    async (label) => {
+      open(stored({ summary: "Raz\r\nDwa", body: "Raz\r\nDwa" }));
+      await title();
+      change(label, "Inne");
+      change(label, "Raz\nDwa");
+      await save();
+      expect(mocks.update).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("what is left behind", () => {
+  const clearHalfTyped = (label: string) =>
+    Object.defineProperty(field(label), "validity", {
+      value: { badInput: false },
+    });
+
+  it("sends nothing when a half-typed date was cleared without a key", async () => {
+    open(stored({ type: "event", startsAt: warsaw(1, 0) }));
+    await title();
+    halfType("Termin zapisów lub zgłoszeń");
+    clearHalfTyped("Termin zapisów lub zgłoszeń");
+    await save();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(statusOf(NOTHING)).toBeInTheDocument();
+  });
+
+  it("removes the note of an earlier save attempt", async () => {
+    open();
+    await title();
+    await save();
+    halfType("Data rozpoczęcia");
+    await save();
+    expect(screen.queryByText(NOTHING)).not.toBeInTheDocument();
+  });
+
+  it("removes the old message while saving again", async () => {
+    mocks.update.mockRejectedValueOnce(appError("conflict"));
+    mocks.update.mockReturnValue(new Promise(() => {}));
+    open();
+    await title();
+    change("Tytuł", "Inny");
+    await save();
+    await save();
+    expect(screen.queryByText(CONFLICT)).not.toBeInTheDocument();
+  });
+
+  it("removes a field error once the change is taken back", async () => {
+    open();
+    await title();
+    change("Tytuł", "");
+    await save();
+    change("Tytuł", "Nabór");
+    expect(field("Tytuł")).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("leaves the focus where it is when the form closes", async () => {
+    const view = open();
+    await title();
+    const elsewhere = screen.getByRole("link", { name: "Wpisy" });
+    elsewhere.focus();
+    await view.live(stored({ status: "rejected", updatedAt: 2000 }));
+    expect(elsewhere).toHaveFocus();
   });
 });

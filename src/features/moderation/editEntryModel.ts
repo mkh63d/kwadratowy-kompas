@@ -4,8 +4,13 @@ import type {
   EntryFields,
   EntryFieldsPatch,
 } from "../../../convex/moderation/contract";
+import { isEventType } from "../../../convex/lib/entryDates";
 import { stageValidator } from "../../../convex/lib/enums";
-import { toWarsawInput, type DateBoundary } from "../../lib/dates";
+import {
+  impliedEventEnd,
+  toWarsawInput,
+  type DateBoundary,
+} from "../../lib/dates";
 import {
   changedFields,
   type FieldName,
@@ -23,6 +28,15 @@ function dateInput(at: number | undefined, boundary: DateBoundary) {
     : toWarsawInput(at, boundary);
 }
 
+// A textarea reports LF only, so another line break would read as a change once retyped.
+const lines = (text: string) => text.replace(/\r\n?/g, "\n");
+
+// Stored entries carry no mark for it, and such an end has to keep following the start.
+function hasImpliedEnd({ type, startsAt, endsAt }: StoredEntry) {
+  if (!isEventType(type) || startsAt === undefined) return false;
+  return endsAt !== undefined && endsAt === impliedEventEnd(startsAt);
+}
+
 export function fromEntry(entry: StoredEntry): FormValues {
   const start = dateInput(entry.startsAt, "start");
   const end = dateInput(entry.endsAt, "end");
@@ -30,9 +44,8 @@ export function fromEntry(entry: StoredEntry): FormValues {
   return {
     type: entry.type,
     title: entry.title,
-    summary: entry.summary,
-    // A textarea reports LF only, so CRLF would read as a change once retyped.
-    body: entry.body?.replace(/\r\n/g, "\n") ?? "",
+    summary: lines(entry.summary),
+    body: lines(entry.body ?? ""),
     organizer: entry.organizer ?? "",
     location: entry.location ?? "",
     isOnline: entry.isOnline ?? false,
@@ -53,7 +66,7 @@ export function fromEntry(entry: StoredEntry): FormValues {
     deadlineTime: deadline.time,
     sponsored: entry.sponsored,
     noCrosspost: entry.noCrosspost,
-    endImplied: false,
+    endImplied: hasImpliedEnd(entry),
   };
 }
 

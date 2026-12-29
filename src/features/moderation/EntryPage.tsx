@@ -1,5 +1,5 @@
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../../../convex/_generated/api";
 import { Card } from "../../components/ui/Card";
@@ -44,6 +44,16 @@ function SourceItem({ item }: { item: NonNullable<StoredEntry["rawItem"]> }) {
   );
 }
 
+// A new tab, so that the typed text is not lost.
+function NewTabLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link to={to} target="_blank" rel="noreferrer" className={LINK_CLASS}>
+      {children}
+      <span className="sr-only"> (otwiera się w nowej karcie)</span>
+    </Link>
+  );
+}
+
 function Summary({ entry }: { entry: StoredEntry }) {
   return (
     <div className="space-y-2 text-sm wrap-anywhere">
@@ -56,9 +66,7 @@ function Summary({ entry }: { entry: StoredEntry }) {
       </p>
       {(entry.status === "published" || entry.status === "archived") && (
         <p>
-          <Link to={`/w/${entry.slug}`} className={LINK_CLASS}>
-            Zobacz na stronie
-          </Link>
+          <NewTabLink to={`/w/${entry.slug}`}>Zobacz na stronie</NewTabLink>
         </p>
       )}
     </div>
@@ -107,12 +115,9 @@ function Editor({ entry }: { entry: StoredEntry }) {
         {entry.mergedInto && (
           <p>
             Scalono z wpisem:{" "}
-            <Link
-              to={`/panel/wpisy/${entry.mergedInto._id}`}
-              className={LINK_CLASS}
-            >
+            <NewTabLink to={`/panel/wpisy/${entry.mergedInto._id}`}>
               {entry.mergedInto.title}
-            </Link>
+            </NewTabLink>
           </p>
         )}
       </div>

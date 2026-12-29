@@ -61,7 +61,8 @@ export function useEditEntry(entry: StoredEntry) {
     if (busy) return;
     setNotice(null);
     // The date-only rule must not turn an untouched form into a change.
-    if (draft === null && isEmpty(incomplete)) return nothingToSave();
+    const untouched = changedFields(fromEntry(from), values).length === 0;
+    if (untouched && isEmpty(incomplete)) return nothingToSave();
     const ready = applyDateOnlyRule(values, incomplete);
     setDraft({ from, values: ready });
     const checked = toEntryFields(ready, {
