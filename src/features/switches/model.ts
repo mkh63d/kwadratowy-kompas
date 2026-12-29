@@ -135,6 +135,20 @@ export function groupSwitches(switches: SwitchState[]) {
   ];
 }
 
+// Fetching and reporting runs is for scrapers; items arrive from outside only from them and WhatsApp.
+export function noEffectNote(
+  key: string,
+  kind: Source["kind"],
+): string | undefined {
+  const { pattern } = split(key);
+  if (pattern === "scraping.source" && kind !== "scraper") {
+    return "Tu nic nie zmienia: automatycznie pobierane są tylko strony WWW.";
+  }
+  if (pattern === "ingest.source" && (kind === "manual" || kind === "form")) {
+    return "Tu nic nie zmienia: z zewnątrz przychodzą tylko pozycje z WhatsApp i stron WWW.";
+  }
+}
+
 export function switchesOfSource(switches: SwitchState[], sourceKey: string) {
   return switches.filter((row) => {
     const { pattern, id } = split(row.key);

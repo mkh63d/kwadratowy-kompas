@@ -7,11 +7,13 @@ export function SwitchList({
   sources,
   heading,
   state,
+  noteOf,
 }: {
   rows: SwitchState[];
   sources: Source[];
   heading: "h3" | "h4";
   state: SwitchChange;
+  noteOf?: (key: string) => string | undefined;
 }) {
   return (
     <ul className="divide-y divide-slate-200">
@@ -22,6 +24,7 @@ export function SwitchList({
           {...describeSwitch(row.key, sources)}
           heading={heading}
           state={state}
+          extraNote={noteOf?.(row.key)}
         />
       ))}
     </ul>

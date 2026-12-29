@@ -42,6 +42,11 @@ export function ChangePanel({
   const counting = scope !== null && backlog === undefined;
   const asks = scope !== null && backlog !== undefined && backlog.count > 0;
   const { busy } = state;
+  // A question that comes back is a new one: the count and the cost may be far from what was seen.
+  if (!asks && (mode || unchosen)) {
+    setMode(null);
+    setUnchosen(false);
+  }
 
   // The group rather than a field, so that what stands above the fields is read first.
   useEffect(() => panel.current?.focus(), []);

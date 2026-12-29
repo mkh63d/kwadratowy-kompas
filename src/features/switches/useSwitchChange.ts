@@ -27,12 +27,13 @@ function messageFor(error: unknown, key: string) {
 }
 
 export type Change = { key: string; target: boolean };
+type Done = { text: string; about?: Change };
 
 /** One change at a time: the state shown is always the one the server sends. */
 export function useSwitchChange(switches: SwitchState[]) {
   const set = useMutation(api.switches.mutations.set);
   const [change, setChange] = useState<Change | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { busy, submit } = useSubmit();
   const { isWebSocketConnected } = useConvexConnectionState();
@@ -43,7 +44,15 @@ export function useSwitchChange(switches: SwitchState[]) {
     if (!current || current.enabled === change.target) {
       setChange(null);
       setError(null);
-      setDone(MOVED_MESSAGE);
+      setDone({ text: MOVED_MESSAGE });
+    }
+  }
+
+  // Convex updates the queries before the mutation resolves, so a difference is a later change.
+  if (done?.about && !busy) {
+    const { key, target } = done.about;
+    if (switches.find((row) => row.key === key)?.enabled !== target) {
+      setDone(null);
     }
   }
 
@@ -57,7 +66,7 @@ export function useSwitchChange(switches: SwitchState[]) {
     change,
     busy,
     error,
-    done,
+    done: done?.text ?? null,
     waiting: busy && !isWebSocketConnected,
     close,
     toggle(key: string, target: boolean) {
@@ -83,7 +92,10 @@ export function useSwitchChange(switches: SwitchState[]) {
         },
         () => {
           setChange(null);
-          setDone(`${target ? "Włączono" : "Wyłączono"}: ${name}.`);
+          setDone({
+            text: `${target ? "Włączono" : "Wyłączono"}: ${name}.`,
+            about: { key, target },
+          });
         },
         (failure) => setError(messageFor(failure, key)),
       );

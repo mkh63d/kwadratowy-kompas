@@ -18,6 +18,8 @@ import { buildRoutes, collectFeatures } from "../../app/router";
 import moderation from "../moderation/feature";
 import switchesFeature from "./feature";
 import type { AdminState, Source, SwitchState } from "./model";
+// Loaded ahead, so that no test waits for the lazy screen against its timeout.
+import "./Switches";
 
 type Backlog = { count: number; capped: boolean; estimatedCostUsd?: number };
 type Page = { results: object[]; status: PaginationStatus };
@@ -133,6 +135,9 @@ function adminState(overrides: Record<string, boolean> = {}): AdminState {
     ["promo.source:example-scraper", true],
     ["discord.channel:123", true],
     ["discord.crosspost:123", false],
+    ["scraping.source:example-chat", true],
+    ["ingest.source:example-chat", true],
+    ["promo.source:example-chat", true],
   ];
   return {
     switches: defaults.map(([key, enabled]) =>
@@ -143,6 +148,11 @@ function adminState(overrides: Record<string, boolean> = {}): AdminState {
         key: "example-scraper",
         name: "Przykładowy scraper",
         kind: "scraper",
+      } as Source,
+      {
+        key: "example-chat",
+        name: "Przykładowy czat",
+        kind: "whatsapp",
       } as Source,
     ],
   };
@@ -217,7 +227,11 @@ beforeEach(() => {
   mocks.admin = adminState();
   mocks.backlog = { count: 0, capped: false };
   mocks.history.clear();
-  mocks.set.mockResolvedValue({ backlogCount: 0 });
+  mocks.set.mockImplementation((args) => {
+    const { key, enabled } = args as { key: string; enabled: boolean };
+    update(() => patchRow(key, { enabled }));
+    return Promise.resolve({ backlogCount: 0 });
+  });
 });
 
 afterEach(() => {
@@ -424,6 +438,40 @@ describe("changing a switch", () => {
     expect(screen.queryByText(/Ktoś zmienił/)).not.toBeInTheDocument();
   });
 
+  it("announces that a switch was turned off", async () => {
+    await openScreen();
+    await userEvent.click(button("Wyłącz: Podsumowanie"));
+    await userEvent.click(button("Tak, wyłącz"));
+    expect(statusOf("Wyłączono: Podsumowanie.")).not.toBeNull();
+  });
+
+  it("drops the announcement once it is no longer true", async () => {
+    await openScreen();
+    await userEvent.click(button("Włącz: Treści sponsorowane"));
+    await userEvent.click(button("Tak, włącz"));
+    update(() => patchRow("mcp", { enabled: false }));
+    expect(statusOf("Włączono: Treści sponsorowane.")).not.toBeNull();
+    update(() => patchRow("sponsoring", { enabled: false }));
+    expect(screen.queryByText(/^Włączono:/)).not.toBeInTheDocument();
+    update(() => patchRow("sponsoring", { enabled: true }));
+    expect(screen.queryByText(/^Włączono:/)).not.toBeInTheDocument();
+  });
+
+  it("clears the old announcement when a new change starts", async () => {
+    await openScreen();
+    await userEvent.click(button("Włącz: Treści sponsorowane"));
+    await userEvent.click(button("Tak, włącz"));
+    await userEvent.click(button("Wyłącz: Podsumowanie"));
+    expect(screen.queryByText(/^Włączono:/)).not.toBeInTheDocument();
+  });
+
+  it("does not warn about new accounts when registration is turned off", async () => {
+    mocks.admin = adminState({ registration: true });
+    await openScreen();
+    await userEvent.click(button("Wyłącz: Rejestracja"));
+    expect(panel("Wyłącz: Rejestracja")).not.toHaveTextContent("Po włączeniu");
+  });
+
   it("keeps showing the server state until the server changes it", async () => {
     const request = deferred();
     mocks.set.mockReturnValue(request.promise);
@@ -573,22 +621,60 @@ describe("backlog question, with the block lifted", () => {
     });
   });
 
-  it("offers the Discord modes for a Discord switch", async () => {
+  it.each([
+    [/Wyślij też czekające/, "send"],
+    [/Porzuć czekające/, "skip"],
+  ])("sends the Discord mode %s", async (label, backlog) => {
     mocks.blocked = false;
     mocks.backlog = { count: 1000, capped: true };
     await openScreen();
     await userEvent.click(button("Włącz: Discord"));
     expect(panel("Włącz: Discord")).toHaveTextContent("Czeka: 1000+.");
     expect(panel("Włącz: Discord")).not.toHaveTextContent("koszt");
-    await userEvent.click(
-      screen.getByRole("radio", { name: /Porzuć czekające/ }),
-    );
+    await userEvent.click(screen.getByRole("radio", { name: label }));
     await userEvent.click(button("Tak, włącz"));
     expect(mocks.set).toHaveBeenCalledWith({
       key: "discord",
       enabled: true,
-      backlog: "skip",
+      backlog,
     });
+  });
+
+  it.each([
+    ["discord.channel:123", "Włącz: Kanał Discorda 123"],
+    ["discord.crosspost:123", "Włącz: Udostępnianie z kanału 123"],
+  ])("asks about the backlog of %s", async (key, name) => {
+    mocks.blocked = false;
+    mocks.admin = adminState({ [key]: false });
+    mocks.backlog = { count: 3, capped: false };
+    await openScreen();
+    await userEvent.click(button(name));
+    expect(mocks.asked).toHaveBeenCalledWith("switches/queries:backlog", {
+      key,
+    });
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+  });
+
+  it("forgets the choice when the question goes away", async () => {
+    await ask({ count: 3, capped: false });
+    await userEvent.click(
+      screen.getByRole("radio", { name: /Niech AI przeczyta/ }),
+    );
+    update(() => (mocks.backlog = { count: 0, capped: false }));
+    update(() => (mocks.backlog = { count: 200, capped: true }));
+    for (const radio of screen.getAllByRole("radio")) {
+      expect(radio).not.toBeChecked();
+    }
+    await userEvent.click(button("Tak, włącz"));
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
+
+  it("forgets the complaint when the question goes away", async () => {
+    await ask({ count: 3, capped: false });
+    await userEvent.click(button("Tak, włącz"));
+    update(() => (mocks.backlog = { count: 0, capped: false }));
+    update(() => (mocks.backlog = { count: 3, capped: false }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("follows a count that changes while the question is open", async () => {
@@ -637,6 +723,69 @@ describe("sources", () => {
       screen.getByRole("heading", { name: "Przykładowy scraper" })
         .parentElement!,
     );
+
+  const cardOf = (name: string) =>
+    within(screen.getByRole("heading", { name }).parentElement!);
+  const NO_FETCHING =
+    "Tu nic nie zmienia: automatycznie pobierane są tylko strony WWW.";
+  const NO_ARRIVALS =
+    "Tu nic nie zmienia: z zewnątrz przychodzą tylko pozycje z WhatsApp i stron WWW.";
+
+  it("gives each source only its own switches", async () => {
+    await openScreen();
+    for (const name of ["Przykładowy scraper", "Przykładowy czat"]) {
+      expect(
+        cardOf(name)
+          .getAllByRole("button")
+          .map((item) => item.textContent),
+      ).toEqual([
+        `Wyłącz: Pobieranie, ${name}`,
+        `Wyłącz: Przyjmowanie pozycji, ${name}`,
+        `Wyłącz: Notka o źródle, ${name}`,
+      ]);
+    }
+  });
+
+  it.each(["whatsapp", "manual", "form"])(
+    "shows no run facts for a %s source",
+    async (kind) => {
+      mocks.admin = {
+        ...adminState(),
+        sources: [{ key: "example-chat", name: "Przykładowy czat", kind }],
+      };
+      await openScreen();
+      const chat = cardOf("Przykładowy czat");
+      expect(
+        chat.getByText("Ten rodzaj źródła nie zgłasza przebiegów."),
+      ).toBeVisible();
+      expect(chat.queryByText(/Ostatni przebieg/)).not.toBeInTheDocument();
+      expect(
+        chat.getByRole("button", { name: /Pobieranie/ }),
+      ).toHaveAccessibleDescription(NO_FETCHING);
+      const ingest = chat.getByRole("button", { name: /Przyjmowanie/ });
+      if (kind === "whatsapp") {
+        expect(ingest).not.toHaveAccessibleDescription();
+      } else {
+        expect(ingest).toHaveAccessibleDescription(NO_ARRIVALS);
+      }
+      expect(
+        chat.getByRole("button", { name: /Notka/ }),
+      ).not.toHaveAccessibleDescription();
+    },
+  );
+
+  it("keeps a switch without effect usable, and says nothing on a scraper", async () => {
+    await openScreen();
+    expect(
+      cardOf("Przykładowy scraper").queryByText(/Tu nic nie zmienia/),
+    ).not.toBeInTheDocument();
+    await userEvent.click(button("Wyłącz: Pobieranie, Przykładowy czat"));
+    await userEvent.click(button("Tak, wyłącz"));
+    expect(mocks.set).toHaveBeenCalledWith({
+      key: "scraping.source:example-chat",
+      enabled: false,
+    });
+  });
 
   it("says that a source has never run", async () => {
     await openScreen();
@@ -708,6 +857,20 @@ describe("history", () => {
     expect(first).toHaveTextContent("Czekające (200+): tylko nowe pozycje");
     expect(second).toHaveTextContent("Pobieranie ze stron: wyłączono");
     expect(second).toHaveTextContent(/12:04$/);
+  });
+
+  it.each([
+    [999, "999"],
+    [1000, "1000+"],
+  ])("shows a Discord count of %i as %s", async (backlogCount, shown) => {
+    mocks.history.set("", {
+      status: "Exhausted",
+      results: [change("discord", AT, { backlog: "skip", backlogCount })],
+    });
+    await openScreen();
+    expect(section().getByRole("listitem")).toHaveTextContent(
+      `Czekające (${shown}): porzucić czekające`,
+    );
   });
 
   it("asks for one switch when it is chosen", async () => {

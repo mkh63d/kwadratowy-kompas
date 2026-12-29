@@ -128,7 +128,16 @@ npx convex run switches/queries:get '{"key":"mcp"}'
 
 Każda zmiana trafia do tabeli `switchLog`. Pole `reason` jest opcjonalne.
 
-**Co dziś naprawdę działa.** `registration` blokuje zakładanie kont. `scraping`, `scraping.source:*` i `ingest.source:*` są sprawdzane przez `/ingest` i `/ingest/run`, a `ai` decyduje, czy `/ingest` zleca analizę zapisanych wpisów (sama analiza to na razie pusta akcja). `sponsoring`, `promo.source:*` i `discord*` są już sprawdzane przez wspólny kod, ale żadna funkcja jeszcze z niego nie korzysta. Pozostałych (`reminders`, `digest`, `mcp`, `submitForm`) na razie nic nie słucha: ustawienie zapisuje się i tyle.
+**Co dziś naprawdę działa.**
+
+- `registration`: wyłączony blokuje zakładanie kont.
+- `sponsoring`: wyłączony nie pozwala zapisać wpisu jako sponsorowanego i ukrywa na stronie wpisy już tak oznaczone.
+- `promo.source:*`: wyłączony zdejmuje ze strony notkę o źródle pod wpisem. Podpis źródła zostaje.
+- `ingest.source:*`: wyłączony sprawia, że `/ingest` nie zapisuje niczego od tego źródła (rodzaj `whatsapp` albo `scraper`). Dla `manual` i `form` nic nie zmienia.
+- `scraping` i `scraping.source:*`: dotyczą tylko źródeł `scraper`. Wyłączone, sprawiają, że `/ingest` nie przyjmuje ich wpisów, a `/ingest/run` odpowiada, żeby nie pobierać.
+- `ai`: decyduje, czy `/ingest` zleca analizę zapisanych wpisów (sama analiza to na razie pusta akcja).
+- `discord*`: zmiany wpisów z panelu trafiają do kolejki Discorda tylko dla skonfigurowanych kanałów. Przełącznik decyduje, czy nowa pozycja czeka wstrzymana. Wysyłki jeszcze nie ma.
+- `reminders`, `digest`, `mcp`, `submitForm`: nic ich jeszcze nie słucha, ustawienie tylko się zapisuje.
 
 **Nie włączaj `discord`, dopóki nie ma wysyłki.** Nowe wiadomości trafiłyby wtedy do kolejki jako `pending`, pusta akcja by je zignorowała, a po wdrożeniu wysyłki mogłyby polecieć bez pytania.
 

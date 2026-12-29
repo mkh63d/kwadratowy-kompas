@@ -19,6 +19,7 @@ export function SwitchRow({
   description,
   heading: Heading,
   state,
+  extraNote,
 }: {
   row: SwitchState;
   name: string;
@@ -26,6 +27,7 @@ export function SwitchRow({
   description: string;
   heading: "h3" | "h4";
   state: SwitchChange;
+  extraNote?: string;
 }) {
   const noteId = useId();
   const panelId = useId();
@@ -52,7 +54,7 @@ export function SwitchRow({
       : BLOCKED_MESSAGE
     : isUnused(row.key)
       ? "Nic jeszcze nie korzysta z tego przełącznika."
-      : null;
+      : extraNote;
   const inactive = off || state.busy;
 
   return (
@@ -90,7 +92,7 @@ export function SwitchRow({
             aria-disabled={inactive}
             aria-expanded={off ? undefined : open}
             aria-controls={open ? panelId : undefined}
-            aria-describedby={blocked ? noteId : undefined}
+            aria-describedby={blocked || extraNote ? noteId : undefined}
             onClick={once(() => {
               if (!inactive) state.toggle(row.key, !row.enabled);
             })}
