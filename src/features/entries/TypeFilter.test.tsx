@@ -142,7 +142,6 @@ describe("type filter row", () => {
     fireEvent(window, new Event("resize"));
   };
   const swipe = (to: number) => {
-    fireEvent.pointerDown(row());
     scrolled = to;
   };
   const lateFont = () => {
@@ -175,17 +174,41 @@ describe("type filter row", () => {
     expect(scrolled).toBe(200);
   });
 
-  it("keeps a position moved by the wheel", () => {
+  it("keeps a swiped position through a second resize", () => {
     open("/");
-    fireEvent.wheel(row());
-    scrolled = 200;
+    swipe(200);
     resize(300);
+    resize(320);
     expect(scrolled).toBe(200);
+  });
+
+  it("does not take a press without a swipe for a move", () => {
+    open("/?typ=szkolenie");
+    fireEvent.pointerDown(row());
+    fireEvent.wheel(row());
+    resize(300);
+    expect(scrolled).toBe(500 - 300 + 32);
+  });
+
+  it("does not take the pull back of a widened row for a move", () => {
+    open("/?typ=ogloszenie");
+    // The browser cuts the position to the new end of the row.
+    width = 400;
+    scrolled = content - width;
+    fireEvent(window, new Event("resize"));
+    // 16/3 is the widened gap.
+    expect(scrolled).toBeCloseTo(700 - 400 + 24 + 16 / 3);
+  });
+
+  it("ignores a fraction of a pixel", () => {
+    open("/?typ=szkolenie");
+    scrolled += 0.5;
+    resize(300);
+    expect(scrolled).toBe(500 - 300 + 32);
   });
 
   it("places the row as on a fresh load after a width change", () => {
     open("/?typ=szkolenie");
-    scrolled = 450;
     resize(300);
     expect(scrolled).toBe(500 - 300 + 32);
   });
@@ -235,9 +258,9 @@ describe("type filter row", () => {
   it("places the row again when the web font arrives", async () => {
     const arrive = lateFont();
     open("/?typ=ogloszenie");
-    scrolled = 0;
+    width = 300;
     await arrive();
-    expect(scrolled).toBe(700 - 350 + 24);
+    expect(scrolled).toBe(700 - 300 + 32);
   });
 
   it("does not pull a swiped row back when the web font arrives", async () => {

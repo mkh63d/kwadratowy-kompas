@@ -22,17 +22,16 @@ export function TypeFilter({
   const row = useRef<HTMLDivElement>(null);
 
   const width = useRef(0);
-  // Whether the reader has scrolled the row since the type was chosen.
+  // Where the row was last put, to tell whether the reader has scrolled it since.
+  const placed = useRef(0);
   const moved = useRef(false);
-  const markMoved = () => {
-    moved.current = true;
-  };
 
   useLayoutEffect(() => {
     if (!row.current) return;
     moved.current = false;
     width.current = row.current.clientWidth;
     arrangeRow(row.current, row.current.scrollLeft, true);
+    placed.current = row.current.scrollLeft;
   }, [selected]);
 
   useEffect(() => {
@@ -40,14 +39,20 @@ export function TypeFilter({
       const element = row.current;
       if (!element) return;
       width.current = element.clientWidth;
+      const end = element.scrollWidth - element.clientWidth;
+      // A widened row pulls the position back to its new end by itself. Zoom
+      // makes positions fractional, hence the pixel of slack.
+      const expected = Math.min(placed.current, end);
+      moved.current ||= Math.abs(element.scrollLeft - expected) > 1;
       // A wrapped row has no position of the reader's to keep.
-      if (element.scrollWidth <= element.clientWidth) moved.current = false;
+      if (end <= 0) moved.current = false;
       // From the start, as on a fresh load, so that a pill is cut.
       arrangeRow(
         element,
         moved.current ? element.scrollLeft : 0,
         !moved.current,
       );
+      placed.current = element.scrollLeft;
     };
     // Phone browsers also resize when their toolbar or keyboard moves.
     const onResize = () => {
@@ -80,8 +85,6 @@ export function TypeFilter({
       <div
         ref={row}
         className={ROW}
-        onPointerDown={markMoved}
-        onWheel={markMoved}
         // Keyboard only: moving a pill under a pointer would lose the click.
         onFocus={({ currentTarget, target }) => {
           if (target.matches(":focus-visible")) {
