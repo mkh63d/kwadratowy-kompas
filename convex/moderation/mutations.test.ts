@@ -27,6 +27,7 @@ const {
   withdrawEntry,
   dismissRawItem,
   reopenRawItem,
+  setFeatured,
 } = api.moderation.mutations;
 
 const NOW = Date.UTC(2027, 0, 10, 12);
@@ -1317,4 +1318,125 @@ describe("raw item actions", () => {
       expect(await addedRows(s.t, before)).toStrictEqual([]);
     },
   );
+});
+
+describe("setFeatured", () => {
+  function feature(caller: Caller, entryId: string, until: number | null) {
+    return caller.mutation(setFeatured, { entryId, until });
+  }
+
+  it.each(["moderator", "admin"] as const)(
+    "lets a %s feature and unfeature, and logs who did it",
+    async (role) => {
+      const s = await setup();
+      const { _id } = await entryIn(s, "published");
+      const { asUser, userId } = await createUser(s.t, { role });
+      const before = await fullLog(s.t);
+
+      expect(await feature(asUser, _id, NOW + DAY)).toBeNull();
+      expect(await getEntry(s.t, _id)).toMatchObject({
+        featuredUntil: NOW + DAY,
+      });
+      expect(await feature(asUser, _id, null)).toBeNull();
+      expect(await getEntry(s.t, _id)).not.toHaveProperty("featuredUntil");
+
+      expect(await addedRows(s.t, before)).toStrictEqual([
+        { action: "feature", by: userId, entryId: _id },
+        { action: "unfeature", by: userId, entryId: _id },
+      ]);
+    },
+  );
+
+  it.each([
+    ["signed out", "unauthenticated"],
+    ["user", "forbidden"],
+  ] as const)("refuses %s with %s", async (who, code) => {
+    const s = await setup();
+    const entry = await entryIn(s, "published");
+    const caller =
+      who === "user" ? (await createUser(s.t, { role: "user" })).asUser : s.t;
+    const before = await fullLog(s.t);
+
+    expect(await appErrorCode(feature(caller, entry._id, NOW + DAY))).toBe(
+      code,
+    );
+    expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+    expect(await addedRows(s.t, before)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["a past time", -DAY],
+    ["this very moment", 0],
+    ["NaN", NaN],
+  ])("answers invalid for %s", async (_name, offset) => {
+    const s = await setup();
+    const entry = await entryIn(s, "published");
+    const before = await fullLog(s.t);
+
+    expect(
+      await appErrorCode(feature(s.moderator, entry._id, Date.now() + offset)),
+    ).toBe("invalid");
+    expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+    expect(await addedRows(s.t, before)).toStrictEqual([]);
+  });
+
+  it.each(["pending", "rejected", "archived", "withdrawn"] as const)(
+    "answers conflict for a %s entry, to feature and to unfeature",
+    async (status) => {
+      const s = await setup();
+      const entry = await entryIn(s, status);
+
+      for (const until of [Date.now() + DAY, null]) {
+        expect(await appErrorCode(feature(s.moderator, entry._id, until))).toBe(
+          "conflict",
+        );
+      }
+      expect(await getEntry(s.t, entry._id)).toStrictEqual(entry);
+    },
+  );
+
+  it("answers not_found for a mistyped, foreign or deleted id", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t);
+    const { _id: deleted } = await storedEntry(s.t);
+    await s.t.run((ctx) => ctx.db.delete(deleted));
+
+    for (const id of ["", "nonsense", rawItemId, deleted]) {
+      expect(await appErrorCode(feature(s.moderator, id, NOW + DAY))).toBe(
+        "not_found",
+      );
+    }
+  });
+
+  it("features an entry that has ended but is not archived, without listing it", async () => {
+    const s = await setup();
+    const { _id, slug } = await entryIn(s, "published", {
+      deadline: NOW + DAY,
+    });
+    vi.setSystemTime(NOW + 2 * DAY);
+
+    await feature(s.moderator, _id, NOW + 3 * DAY);
+
+    const { page } = await s.t.query(api.entries.queries.list, {
+      featured: true,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(page.map((entry) => entry.slug)).not.toContain(slug);
+    expect(await getEntry(s.t, _id)).toMatchObject({
+      featuredUntil: NOW + 3 * DAY,
+    });
+  });
+
+  it("requires `until`, so that leaving it out does not unfeature", async () => {
+    const s = await setup();
+    const { _id } = await entryIn(s, "published");
+    await feature(s.moderator, _id, NOW + DAY);
+
+    await expect(
+      s.moderator.mutation(setFeatured, { entryId: _id } as never),
+    ).rejects.toThrow(/Validator/);
+    expect(await getEntry(s.t, _id)).toMatchObject({
+      featuredUntil: NOW + DAY,
+    });
+  });
 });

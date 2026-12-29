@@ -202,6 +202,18 @@ export const withdrawEntry = moderatorMutation({
   },
 });
 
+// An ended entry that is not archived yet can be featured too: the spec refuses only a time that
+// is not in the future, and the public list leaves ended entries out anyway.
+export const setFeatured = moderatorMutation({
+  args: { entryId: v.string(), until: v.union(v.number(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { entryId, until }) => {
+    const { _id } = await requireEntry(ctx, entryId);
+    await lifecycle.setFeatured(ctx, _id, until, { by: ctx.viewer.userId });
+    return null;
+  },
+});
+
 export const dismissRawItem = moderatorMutation({
   args: { rawItemId: v.string() },
   returns: v.null(),
