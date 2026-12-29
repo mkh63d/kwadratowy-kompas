@@ -22,29 +22,104 @@ const amountFormat = new Intl.NumberFormat("pl-PL", {
 
 export type EntryDate = { text: string; dateTime?: string };
 
+type DatedEntry = Pick<
+  PublicEntry,
+  "type" | "startsAt" | "endsAt" | "deadline"
+>;
+
+const NO_TERM = "Bez terminu";
+
 function machineDate(timestamp: number, boundary: DateBoundary): string {
   const { date, time } = toWarsawInput(timestamp, boundary);
   // Without a known time the instant would name the previous day in UTC.
   return time === "" ? date : new Date(timestamp).toISOString();
 }
 
-export function mainDate(
-  entry: Pick<PublicEntry, "type" | "startsAt" | "endsAt" | "deadline">,
-): EntryDate {
+type Term = { from: number; to?: number } | { until: number } | null;
+
+function termOf(entry: DatedEntry): Term {
   const event = isEventType(entry.type);
   if (event && entry.startsAt !== undefined) {
-    return {
-      text: formatDateRange(entry.startsAt, entry.endsAt),
-      dateTime: machineDate(entry.startsAt, "start"),
-    };
+    return { from: entry.startsAt, to: entry.endsAt };
   }
   const until = event
     ? (entry.endsAt ?? entry.deadline)
     : (entry.deadline ?? entry.endsAt);
-  if (until === undefined) return { text: "Bez terminu" };
+  return until === undefined ? null : { until };
+}
+
+export function mainDate(entry: DatedEntry): EntryDate {
+  const term = termOf(entry);
+  if (!term) return { text: NO_TERM };
+  if ("from" in term) {
+    return {
+      text: formatDateRange(term.from, term.to),
+      dateTime: machineDate(term.from, "start"),
+    };
+  }
   return {
-    text: `Do ${formatDateTime(until, "end")}`,
-    dateTime: machineDate(until, "end"),
+    text: `Do ${formatDateTime(term.until, "end")}`,
+    dateTime: machineDate(term.until, "end"),
+  };
+}
+
+// The formatters take a Warsaw calendar day written as midnight UTC, so the zone
+// of the machine never takes part.
+function calendarDay(timestamp: number, boundary: DateBoundary): number {
+  return Date.parse(toWarsawInput(timestamp, boundary).date);
+}
+
+const shortMonth = new Intl.DateTimeFormat("pl-PL", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+});
+const longMonth = new Intl.DateTimeFormat("pl-PL", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "long",
+});
+
+const FAR_DAYS = 300;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function isFar(day: number, now: number): boolean {
+  return Math.abs(day - calendarDay(now, "start")) >= FAR_DAYS * DAY_MS;
+}
+
+function shortRange(from: number, to: number, now: number): string {
+  const far = isFar(from, now) || isFar(to, now);
+  const year = (day: number) =>
+    far ? ` ${new Date(day).getUTCFullYear()}` : "";
+  const last = shortMonth.format(to) + year(to);
+  if (from === to) return last;
+
+  const [first, second] = [new Date(from), new Date(to)];
+  if (first.getUTCFullYear() !== second.getUTCFullYear()) {
+    return `${shortMonth.format(from)}${year(from)} – ${last}`;
+  }
+  return first.getUTCMonth() === second.getUTCMonth()
+    ? `${first.getUTCDate()}–${last}`
+    : `${shortMonth.format(from)} – ${last}`;
+}
+
+/** The main date as the big text shows it: no time, and the year only when far off. */
+export function shortDate(entry: DatedEntry, now: number): EntryDate {
+  const term = termOf(entry);
+  if (!term) return { text: NO_TERM };
+  if ("from" in term) {
+    const from = calendarDay(term.from, "start");
+    const to = term.to === undefined ? from : calendarDay(term.to, "end");
+    return {
+      text: shortRange(from, to, now),
+      dateTime: machineDate(term.from, "start"),
+    };
+  }
+  const day = calendarDay(term.until, "end");
+  const year = isFar(day, now) ? ` ${new Date(day).getUTCFullYear()}` : "";
+  return {
+    text: `Do ${longMonth.format(day)}${year}`,
+    dateTime: machineDate(term.until, "end"),
   };
 }
 
