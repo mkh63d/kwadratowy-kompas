@@ -416,6 +416,27 @@ describe("getRawItem", () => {
     expect(answers[1]).toMatchObject({ text: "" });
   });
 
+  it("returns the last 50 history rows, newest first", async () => {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t);
+    await s.t.run(async (ctx) => {
+      for (let i = 1; i <= 55; i++) {
+        vi.setSystemTime(NOW + i);
+        await logModeration(ctx, {
+          action: "edit",
+          rawItemId,
+          fields: [`${i}`],
+        });
+      }
+    });
+
+    const item = await s.moderator.query(getRawItem, { rawItemId });
+
+    expect(item!.history.map((row) => row.fields![0])).toStrictEqual(
+      Array.from({ length: 50 }, (_, i) => `${55 - i}`),
+    );
+  });
+
   it("answers null for a mistyped, foreign or deleted id", async () => {
     const s = await setup();
     const entryId = await addEntry(s.t);
@@ -474,6 +495,24 @@ describe("listEntries", () => {
     const { page } = await entryPage(s, "rejected");
 
     expect(page.map((row) => row.title)).toStrictEqual(["Odrzucony"]);
+  });
+
+  it("marks a sponsored entry", async () => {
+    const s = await setup();
+    await entryWith(s.t, "Wpis", { sponsored: true });
+
+    const { page } = await entryPage(s, "pending");
+
+    expect(page[0]).toMatchObject({ sponsored: true });
+  });
+
+  it("shows the source key when the source is gone", async () => {
+    const s = await setup();
+    await entryWith(s.t, "Wpis", { sourceKey: "example-removed" });
+
+    const { page } = await entryPage(s, "pending");
+
+    expect(page[0]).toMatchObject({ sourceName: "example-removed" });
   });
 
   it.each(["published", "archived", "withdrawn", "pending"] as const)(
@@ -642,6 +681,19 @@ describe("getEntry", () => {
     expect(merged!.mergedInto).toStrictEqual({ _id: target, title: "Cel" });
     expect(kept).toMatchObject({ noCrosspost: true, noCrosspostLocked: true });
     expect(kept).not.toHaveProperty("mergedInto");
+  });
+
+  it("follows a chain of merges to the entry still in use", async () => {
+    const s = await setup();
+    const one = await addEntry(s.t);
+    const two = await addEntry(s.t, { title: "Drugi" });
+    const three = await addEntry(s.t, { title: "Trzeci" });
+    await s.t.run((ctx) => mergeEntry(ctx, one, two, { by: s.userId }));
+    await s.t.run((ctx) => mergeEntry(ctx, two, three, { by: s.userId }));
+
+    const entry = await s.moderator.query(getEntry, { entryId: one });
+
+    expect(entry!.mergedInto).toStrictEqual({ _id: three, title: "Trzeci" });
   });
 
   it("locks by the own source, not by a choice of the moderator", async () => {

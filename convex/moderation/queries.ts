@@ -149,6 +149,17 @@ async function rawItemHistory(ctx: QueryCtx, rawItemId: Id<"rawItems">) {
 }
 
 // The sources `patchEntry` looks at: a merge adds a restricting duplicate's source to the list.
+// Merges can chain (A→B, then B→C), and only the last entry is still in use.
+async function mergeTargetOf(ctx: QueryCtx, entry: Doc<"entries">) {
+  let target: Doc<"entries"> | null = null;
+  let next = entry.mergedInto;
+  while (next !== undefined) {
+    target = await ctx.db.get(next);
+    next = target?.mergedInto;
+  }
+  return target;
+}
+
 async function isNoCrosspostLocked(ctx: QueryCtx, entry: Doc<"entries">) {
   for (const key of new Set([
     entry.sourceKey,
@@ -263,10 +274,7 @@ export const getEntry = moderatorQuery({
     const id = ctx.db.normalizeId("entries", entryId);
     const entry = id === null ? null : await ctx.db.get(id);
     if (entry === null) return null;
-    const target =
-      entry.mergedInto === undefined
-        ? null
-        : await ctx.db.get(entry.mergedInto);
+    const target = await mergeTargetOf(ctx, entry);
     const item =
       entry.rawItemId === undefined ? null : await ctx.db.get(entry.rawItemId);
     return {
