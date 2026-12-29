@@ -16,10 +16,12 @@ export function EntryList({
   type,
   copy,
   emptyAction,
+  headingLevel,
 }: {
   type: EntryType | undefined;
   copy: ListCopy;
   emptyAction?: ReactNode;
+  headingLevel?: 2 | 3;
 }) {
   const { entries, busy, hasMore, lastRequest, showMore } = useEntryList(type);
   const now = useNow();
@@ -35,7 +37,7 @@ export function EntryList({
     if (from === undefined || hasMore) return;
     // The button is gone. Focus is on an ancestor of the list unless the reader moved on.
     if (!document.activeElement?.contains(list.current)) return;
-    const links = list.current?.querySelectorAll<HTMLElement>("h2 a");
+    const links = list.current?.querySelectorAll<HTMLElement>(":is(h2, h3) a");
     links?.[Math.min(from, links.length - 1)]?.focus();
   }, [from, hasMore]);
 
@@ -51,7 +53,7 @@ export function EntryList({
         <ul ref={list} aria-label={copy.label} className="space-y-4">
           {entries.map((entry) => (
             <li key={entry.slug}>
-              <EntryCard entry={entry} now={now} />
+              <EntryCard entry={entry} now={now} headingLevel={headingLevel} />
             </li>
           ))}
         </ul>

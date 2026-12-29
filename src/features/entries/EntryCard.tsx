@@ -25,20 +25,29 @@ function CardDate({ entry }: { entry: PublicEntry }) {
   );
 }
 
-export function EntryCard({ entry, now }: { entry: PublicEntry; now: number }) {
+export function EntryCard({
+  entry,
+  now,
+  headingLevel = 2,
+}: {
+  entry: PublicEntry;
+  now: number;
+  headingLevel?: 2 | 3;
+}) {
+  const Title = `h${headingLevel}` as const;
   const amount = amountOf(entry);
   const labels = labelsOf(entry, now);
   return (
     <Card className="space-y-2 wrap-break-word">
       <p className="text-sm text-slate-600">{TYPE_LABELS[entry.type]}</p>
-      <h2 className="text-xl font-bold">
+      <Title className="text-xl font-bold">
         <Link
           to={`/w/${entry.slug}`}
           className="rounded text-indigo-600 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-600"
         >
           {entry.title}
         </Link>
-      </h2>
+      </Title>
       <p>{entry.summary}</p>
       {entry.organizer && (
         <p className="text-sm text-slate-600">{entry.organizer}</p>
