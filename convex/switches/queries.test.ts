@@ -584,6 +584,23 @@ describe("history", () => {
     }
   });
 
+  // A time in the index range would change the query and make the cursor invalid.
+  it("lists a change dated after the current time", async () => {
+    const s = await setup();
+    await s.t.run((ctx) =>
+      ctx.db.insert("switchLog", {
+        key: "mcp",
+        from: true,
+        to: false,
+        at: NOW + 60_000,
+      }),
+    );
+
+    for (const key of [undefined, "mcp"]) {
+      expect((await page(s, { key })).page).toHaveLength(1);
+    }
+  });
+
   it("goes on from the cursor until the end", async () => {
     const s = await setup();
     await set(s, "mcp", false);
