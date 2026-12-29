@@ -37,6 +37,16 @@ type Row = Pick<
   | "sourceName"
 >;
 
+/** What tells apart entries that share a title. */
+function detailsOf(row: Row) {
+  return [
+    ENTRY_STATE_LABELS[row.status],
+    TYPE_LABELS[row.type],
+    mainDate(row).text,
+    row.sourceName,
+  ].join(" · ");
+}
+
 function Choice({
   row,
   checked,
@@ -63,10 +73,7 @@ function Choice({
         />
         <span className="min-w-0">
           <span className="block font-medium">{row.title}</span>{" "}
-          <span className="block text-slate-600">
-            {ENTRY_STATE_LABELS[row.status]} · {TYPE_LABELS[row.type]} ·{" "}
-            {mainDate(row).text} · {row.sourceName}
-          </span>
+          <span className="block text-slate-600">{detailsOf(row)}</span>
         </span>
       </label>
     </li>
@@ -127,7 +134,12 @@ export function MergeEntry({
     !target.mergedInto
       ? target
       : undefined;
-  const lost = usable && lostByMerge(entry.status, usable, sponsoring, now);
+  const lost = usable && lostByMerge(entry, usable, sponsoring, now);
+  // The chosen one stays on screen when a new search no longer finds it.
+  const listed: Row[] =
+    usable && !rows?.some((row) => row._id === usable._id)
+      ? [usable, ...(rows ?? [])]
+      : (rows ?? []);
 
   return (
     <FinalAction
@@ -166,11 +178,11 @@ export function MergeEntry({
       <p role="status" className="text-sm text-slate-600">
         {searchStatus(text.trim(), query !== text.trim(), rows?.length)}
       </p>
-      {rows && rows.length > 0 && (
+      {listed.length > 0 && (
         <fieldset>
           <legend className="sr-only">Wpis, który zostaje</legend>
           <ul className="space-y-2">
-            {rows.map((row) => (
+            {listed.map((row) => (
               <Choice
                 key={row._id}
                 row={row}
@@ -193,12 +205,15 @@ export function MergeEntry({
         {usable && (
           <div id={summaryId} className="space-y-2">
             <p>
-              Zostaje: „{usable.title}” ({ENTRY_STATE_LABELS[usable.status]}).{" "}
+              Zostaje: „{usable.title}” ({detailsOf(usable)}).{" "}
               <NewTabLink to={`/panel/wpisy/${usable._id}`}>
                 Otwórz ten wpis
               </NewTabLink>
             </p>
-            <p>Znika: „{entry.title}” (ten, który masz otwarty).</p>
+            <p>
+              Znika: „{entry.title}” ({detailsOf(entry)}), czyli ten, który masz
+              otwarty.
+            </p>
             {lost && (
               <p className="text-amber-800">
                 Uwaga: wybrany wpis {HIDDEN_REASONS[lost]}. Po scaleniu na

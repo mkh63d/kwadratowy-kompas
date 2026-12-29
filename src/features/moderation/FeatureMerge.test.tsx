@@ -246,6 +246,15 @@ describe("featuring", () => {
     expect(mocks.call).not.toHaveBeenCalled();
   });
 
+  it("takes the date error away while the person types", async () => {
+    open();
+    await loaded();
+    await press("Wyróżnij");
+    change(DATE, "2090-05-10");
+    expect(field(DATE)).not.toHaveAccessibleDescription("Podaj datę.");
+    expect(field(DATE)).not.toHaveAttribute("aria-invalid", "true");
+  });
+
   it("does not take a half-typed date for an empty one", async () => {
     open();
     await loaded();
@@ -569,5 +578,203 @@ describe("merging", () => {
     await press(MERGE);
     await user().dblClick(button(CONFIRM));
     expect(mocks.call).toHaveBeenCalledOnce();
+  });
+});
+
+const twin = (id: string, patch: Partial<StoredEntry> = {}) =>
+  other({ _id: id as StoredEntry["_id"], ...patch });
+const radios = () => screen.getAllByRole("radio");
+
+async function findTwins(first: StoredEntry, second: StoredEntry) {
+  mocks.found = [first, second];
+  mocks.targets.set(first._id, first);
+  mocks.targets.set(second._id, second);
+  change(SEARCH, "nabór");
+  await screen.findByText("Znalezione wpisy: 2.");
+}
+
+describe("choosing between entries with one title", () => {
+  const spring = twin("e2");
+  const autumn = twin("e3", {
+    deadline: at("2090-10-01"),
+    sourceName: "example-second",
+  });
+
+  it("merges into the chosen row and says which one it is", async () => {
+    open(stored({ deadline: at("2090-03-01") }));
+    await loaded();
+    await findTwins(spring, autumn);
+    await user().click(radios()[1]!);
+    expect(screen.getByText(/^Zostaje/)).toHaveTextContent(
+      "(Opublikowany · Konkurs · Do 1 października 2090 · example-second)",
+    );
+    expect(screen.getByText(/^Znika/)).toHaveTextContent(
+      "(Opublikowany · Konkurs · Do 1 marca 2090 · example-scraper)",
+    );
+    await merge();
+    expect(mocks.call).toHaveBeenCalledExactlyOnceWith("mergeEntries", {
+      duplicateId: "e1",
+      targetId: "e3",
+    });
+  });
+
+  it("keeps the chosen row when a new search does not find it", async () => {
+    open();
+    await loaded();
+    await findTwins(spring, autumn);
+    await user().click(radios()[1]!);
+    mocks.found = [spring];
+    change(SEARCH, "inne");
+    await screen.findByText("Znalezione wpisy: 1.");
+    expect(radios()).toHaveLength(2);
+    expect(radios()[0]).toBeChecked();
+    expect(radios()[0]).toHaveAccessibleName(/1 października 2090/);
+    change(SEARCH, "");
+    expect(radios()).toHaveLength(1);
+    expect(radios()[0]).toBeChecked();
+  });
+
+  it("takes the confirmation back when another row is chosen", async () => {
+    open();
+    await loaded();
+    await findTwins(spring, autumn);
+    await user().click(radios()[0]!);
+    await press(MERGE);
+    await user().click(radios()[1]!);
+    expect(queryButton(CONFIRM)).not.toBeInTheDocument();
+  });
+});
+
+describe("a change during the confirmation", () => {
+  async function ask(target = other()) {
+    const view = open();
+    await loaded();
+    await choose(target);
+    await press(MERGE);
+    expect(button(CONFIRM)).toBeInTheDocument();
+    return view;
+  }
+
+  it("to the open entry takes it back", async () => {
+    const view = await ask();
+    await view.live(stored({ updatedAt: 2000 }));
+    expect(queryButton(CONFIRM)).not.toBeInTheDocument();
+  });
+
+  it("to the target takes it back", async () => {
+    const view = await ask();
+    mocks.targets.set("e2", other({ title: "Inny", updatedAt: 2000 }));
+    await view.refresh();
+    expect(queryButton(CONFIRM)).not.toBeInTheDocument();
+  });
+
+  it("to what the merge would lose takes it back", async () => {
+    mocks.sponsoring = true;
+    const view = await ask(other({ sponsored: true }));
+    mocks.sponsoring = false;
+    await view.refresh();
+    expect(queryButton(CONFIRM)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["rejected", { status: "rejected" }],
+    ["merged", { mergedInto: { _id: "e9", title: "Trzeci" } }],
+  ])("that leaves a %s target drops it", async (_, patch) => {
+    const view = await ask();
+    mocks.targets.set("e2", other(patch as Partial<StoredEntry>));
+    await view.refresh();
+    expect(screen.getByText(/nie można już użyć/)).toBeInTheDocument();
+    expect(queryButton(CONFIRM)).not.toBeInTheDocument();
+  });
+});
+
+describe("a duplicate that gave the public less", () => {
+  it.each([
+    ["hidden as sponsored", { sponsored: true }, { status: "pending" }],
+    [
+      "archived and hidden as sponsored",
+      { status: "archived", sponsored: true },
+      { status: "pending" },
+    ],
+    [
+      "published but ended",
+      { deadline: at("2020-01-01") },
+      { status: "archived" },
+    ],
+  ] as const)("does not warn when it is %s", async (_, duplicate, target) => {
+    open(stored(duplicate));
+    await loaded();
+    await choose(other(target));
+    expect(screen.getByText(/^Zostaje/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Uwaga/)).not.toBeInTheDocument();
+  });
+});
+
+describe("after a merge", () => {
+  async function mergeThen(
+    after: Partial<StoredEntry>,
+    duplicate: Partial<StoredEntry> = {},
+  ) {
+    const view = open(stored(duplicate));
+    await loaded();
+    await choose();
+    await press(MERGE);
+    const answer = answerWith(
+      view,
+      stored({ ...duplicate, status: "withdrawn", updatedAt: 2000 }),
+    );
+    await press(CONFIRM);
+    mocks.targets.set("e2", other(after));
+    await answer();
+    return statusOf("Scalono wpisy.") as HTMLElement;
+  }
+
+  const third = twin("e9", { title: "Trzeci" });
+  const movedOn = {
+    status: "withdrawn",
+    mergedInto: { _id: third._id, title: third.title },
+  } as const;
+
+  it("names the public entry the target was merged into", async () => {
+    mocks.targets.set("e9", third);
+    const region = await mergeThen(movedOn);
+    expect(region).toHaveTextContent("scalono potem z innym");
+    expect(region).not.toHaveTextContent("Uwaga");
+    expect(
+      within(region).getByRole("link", { name: /Otwórz „Trzeci”/ }),
+    ).toHaveAttribute("href", "/panel/wpisy/e9");
+  });
+
+  it("warns when that entry is not public", async () => {
+    mocks.targets.set("e9", { ...third, status: "pending" });
+    const region = await mergeThen(movedOn);
+    expect(region).toHaveTextContent("jest szkicem");
+    expect(
+      within(region).getByRole("link", { name: /Otwórz „Trzeci”/ }),
+    ).toHaveAttribute("href", "/panel/wpisy/e9");
+  });
+
+  it("says that the target was withdrawn", async () => {
+    const region = await mergeThen({ status: "withdrawn" });
+    expect(region).toHaveTextContent("został odrzucony albo wycofany");
+  });
+
+  it("does not warn about a sponsored target while sponsoring is on", async () => {
+    mocks.sponsoring = true;
+    const region = await mergeThen({ sponsored: true });
+    expect(region).not.toHaveTextContent("Uwaga");
+  });
+
+  it("warns about a sponsored target while sponsoring is off", async () => {
+    const region = await mergeThen({ sponsored: true });
+    expect(region).toHaveTextContent("jest sponsorowany");
+  });
+
+  it("does not warn when an archived duplicate keeps a page", async () => {
+    const region = await mergeThen(
+      { status: "archived" },
+      { status: "archived" },
+    );
+    expect(region).not.toHaveTextContent("Uwaga");
   });
 });

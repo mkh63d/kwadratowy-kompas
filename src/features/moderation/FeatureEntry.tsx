@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Card } from "../../components/ui/Card";
 import { Field } from "../../components/ui/Field";
 import { Input } from "../../components/ui/Input";
@@ -11,6 +11,7 @@ import {
   PAST_FEATURE_MESSAGE,
 } from "./entryFormModel";
 import { incompleteDates } from "./formSupport";
+import { KeepsFocus } from "./KeepsFocus";
 import { once } from "./once";
 
 type Errors = { featuredDate?: string; featuredTime?: string };
@@ -33,29 +34,6 @@ function readUntil(
     return { errors: { featuredDate: PAST_FEATURE_MESSAGE } };
   }
   return { until: parsed.timestamp };
-}
-
-/** Ending, expiry or another person removes this button; the focus must not go with it. */
-function EndButton({
-  onRemovedWithFocus,
-  ...props
-}: Omit<Parameters<typeof SubmitButton>[0], "children"> & {
-  onRemovedWithFocus: () => void;
-}) {
-  const box = useRef<HTMLSpanElement>(null);
-
-  useLayoutEffect(() => {
-    const own = box.current!;
-    return () => {
-      if (own.contains(document.activeElement)) onRemovedWithFocus();
-    };
-  }, [onRemovedWithFocus]);
-
-  return (
-    <span ref={box}>
-      <SubmitButton {...props}>Zakończ wyróżnienie</SubmitButton>
-    </span>
-  );
 }
 
 export function FeatureEntry({
@@ -161,17 +139,20 @@ export function FeatureEntry({
             {active ? "Zmień termin wyróżnienia" : "Wyróżnij"}
           </SubmitButton>
           {active && (
-            <EndButton
-              onRemovedWithFocus={focusFirstButton}
-              type="button"
-              variant="secondary"
-              busy={busy}
-              aria-disabled={off}
-              aria-describedby={blockedBy}
-              onClick={once(() => {
-                if (!off) onEnd();
-              })}
-            />
+            <KeepsFocus onRemovedWithFocus={focusFirstButton}>
+              <SubmitButton
+                type="button"
+                variant="secondary"
+                busy={busy}
+                aria-disabled={off}
+                aria-describedby={blockedBy}
+                onClick={once(() => {
+                  if (!off) onEnd();
+                })}
+              >
+                Zakończ wyróżnienie
+              </SubmitButton>
+            </KeepsFocus>
           )}
         </div>
       </Card>

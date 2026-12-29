@@ -1,10 +1,8 @@
 import { hasEnded } from "../../../convex/lib/entryDates";
 import type { StoredEntry } from "./editEntryModel";
 
-type Target = Pick<
-  StoredEntry,
-  "status" | "type" | "startsAt" | "endsAt" | "deadline" | "sponsored"
->;
+export type Shown = Pick<StoredEntry, "status" | "type" | "sponsored"> &
+  Partial<Pick<StoredEntry, "startsAt" | "endsAt" | "deadline">>;
 
 export type Hidden = "pending" | "archived" | "gone" | "sponsored" | "ended";
 
@@ -16,31 +14,39 @@ export const HIDDEN_REASONS: Record<Hidden, string> = {
   ended: "ma już minione daty",
 };
 
-function hiddenOf(
-  target: Target,
-  sponsoring: boolean,
-  now: number,
-): Hidden | undefined {
-  if (target.status === "rejected" || target.status === "withdrawn") {
-    return "gone";
-  }
-  if (target.sponsored && !sponsoring) return "sponsored";
-  if (target.status !== "published") return target.status;
-  return hasEnded(target, now) ? "ended" : undefined;
+/** Mirrors `convex/lib/visibility.ts`, which the frontend cannot import; a test compares them. */
+export function presenceOf(entry: Shown, sponsoring: boolean, now: number) {
+  const visible = !entry.sponsored || sponsoring;
+  const published = entry.status === "published";
+  return {
+    listed: visible && published && !hasEnded(entry, now),
+    page: visible && (published || entry.status === "archived"),
+  };
 }
 
-/**
- * Why a merge leaves the public with less than it had: a published duplicate was on the list,
- * an archived one only had its page, which an archived or ended target still offers.
- */
-export function lostByMerge(
-  duplicate: StoredEntry["status"],
-  target: Target,
+function hiddenOf(
+  entry: Shown,
   sponsoring: boolean,
   now: number,
 ): Hidden | undefined {
-  const hidden = hiddenOf(target, sponsoring, now);
-  if (duplicate === "published") return hidden;
-  if (duplicate !== "archived") return undefined;
-  return hidden === "archived" || hidden === "ended" ? undefined : hidden;
+  if (entry.status === "rejected" || entry.status === "withdrawn") {
+    return "gone";
+  }
+  if (entry.sponsored && !sponsoring) return "sponsored";
+  if (entry.status !== "published") return entry.status;
+  return hasEnded(entry, now) ? "ended" : undefined;
+}
+
+/** Why a merge leaves the public with less than the duplicate gave them. */
+export function lostByMerge(
+  duplicate: Shown,
+  target: Shown,
+  sponsoring: boolean,
+  now: number,
+): Hidden | undefined {
+  const before = presenceOf(duplicate, sponsoring, now);
+  const after = presenceOf(target, sponsoring, now);
+  const loses =
+    (before.listed && !after.listed) || (before.page && !after.page);
+  return loses ? hiddenOf(target, sponsoring, now) : undefined;
 }

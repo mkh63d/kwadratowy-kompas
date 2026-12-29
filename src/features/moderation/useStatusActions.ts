@@ -14,6 +14,7 @@ import { useSubmit } from "../account/useSubmit";
 import type { StoredEntry } from "./editEntryModel";
 import { PAST_FEATURE_MESSAGE } from "./entryFormModel";
 import { serverMessage } from "./formSupport";
+import type { Merged } from "./MergeOutcome";
 
 export type StatusAction =
   | { kind: "publish" | "restore" | "reject" | "unfeature" }
@@ -36,13 +37,13 @@ export type Feedback =
       tone: "done";
       status: EntryStatus;
       text: string;
-      merged?: { targetId: Id<"entries">; from: EntryStatus };
+      merged?: Merged;
     }
   | { tone: "error" | "info"; text: string };
 
 function resultOf(
   action: StatusAction,
-  from: EntryStatus,
+  duplicate: StoredEntry,
 ): Omit<Extract<Feedback, { tone: "done" }>, "tone"> {
   switch (action.kind) {
     case "publish":
@@ -66,7 +67,8 @@ function resultOf(
       return {
         status: "withdrawn",
         text: "Scalono wpisy.",
-        merged: { targetId: action.targetId, from },
+        // As it was before the merge withdrew it.
+        merged: { targetId: action.targetId, duplicate },
       };
   }
 }
@@ -126,7 +128,7 @@ export function useStatusActions(
     if (publishes && hasEnded(entry, Date.now())) return form.showEnded();
     void submit(
       () => call(action),
-      () => setFeedback({ tone: "done", ...resultOf(action, entry.status) }),
+      () => setFeedback({ tone: "done", ...resultOf(action, entry) }),
       (error) => {
         // The server refuses these only for an ended entry, whatever the clock here says.
         if (errorCodeOf(error) === "invalid" && publishes) {
