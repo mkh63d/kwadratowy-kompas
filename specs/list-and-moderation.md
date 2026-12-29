@@ -267,6 +267,8 @@ Common order: index → `isListed` (or `isViewable`) → not ended (§3.1) → s
   be in the index range: Convex accepts a cursor only for exactly the same query.
 - The server always sets `maximumRowsRead: 200` itself and ignores the client's value. A page can thus be
   short or empty while `isDone` is `false`; clients keep loading (L7).
+- The 200-row limit applies when a page is first read, not when it is read again up to a known end
+  (`endCursor`).
 
 ### 4.2 Crons (`convex/entries/crons.ts`, internalMutation)
 
