@@ -4,7 +4,7 @@ Kwadratowy Kompas ma zbierać w jednym miejscu to, co dzieje się w Łodzi: dofi
 
 ## Stan projektu
 
-Repozytorium jest na etapie szkieletu. Działa strona główna i strona 404, warstwa dostawców AI w backendzie (mock i adapter zgodny z OpenAI) oraz narzędzia zespołu: testy, CI i ścieżki pracy. W backendzie działają też logowanie e-mailem, role i przełączniki, na razie bez ekranów. Zbierania wpisów, moderacji ani wdrożenia pod docelowym adresem jeszcze nie ma. Plan i specyfikacje kolejnych etapów są w katalogu [specs/](specs/).
+Działa lista okazji na stronie głównej i strona wpisu, logowanie e-mailem oraz panel moderacji: ręczne dodawanie, edycja, publikacja i wycofywanie wpisów. Backend przyjmuje surowe wiadomości przez `/ingest`, ma role i przełączniki (te na razie bez ekranów) oraz warstwę dostawców AI (mock i adapter zgodny z OpenAI). Analizy AI, strony z newsami, wyszukiwarki, RSS i iCal ani wdrożenia pod docelowym adresem jeszcze nie ma. Plan i specyfikacje kolejnych etapów są w katalogu [specs/](specs/).
 
 ## Spis treści
 
