@@ -35,3 +35,25 @@ test("account page says it needs the server in offline mode", async ({
     page.getByText("Ta strona potrzebuje połączenia z serwerem."),
   ).toBeVisible();
 });
+
+test("home page says it needs the server in offline mode", async ({ page }) => {
+  await page.goto("/?typ=konkurs");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Kwadratowy Kompas" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Ta strona potrzebuje połączenia z serwerem."),
+  ).toBeVisible();
+});
+
+test("entry page says it needs the server in offline mode", async ({
+  page,
+}) => {
+  await page.goto("/w/x");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Wpis" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Ta strona potrzebuje połączenia z serwerem."),
+  ).toBeVisible();
+});
