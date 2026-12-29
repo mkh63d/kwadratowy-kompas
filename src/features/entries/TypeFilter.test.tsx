@@ -224,6 +224,15 @@ describe("type filter row", () => {
     expect(scrolled).toBe(700 - 350 + 24);
   });
 
+  it("places the row afresh after a resize once a new type is chosen", async () => {
+    const router = open("/");
+    swipe(200);
+    resize(320);
+    await act(() => router.navigate("/?typ=ogloszenie"));
+    resize(250);
+    expect(scrolled).toBe(700 - 250 + 24);
+  });
+
   it("forgets the swipe when the type changes", async () => {
     const router = open("/");
     swipe(200);
