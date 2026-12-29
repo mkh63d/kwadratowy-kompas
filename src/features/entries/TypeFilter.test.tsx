@@ -26,6 +26,7 @@ function rect(left: number, width: number) {
 
 let scrolled = 0;
 let width = 300;
+let content = 700;
 
 function open(path: string) {
   const router = createMemoryRouter([{ path: "/", Component: Filter }], {
@@ -40,8 +41,8 @@ function open(path: string) {
       />
     );
   }
-  render(<RouterProvider router={router} />);
-  return router;
+  const view = render(<RouterProvider router={router} />);
+  return Object.assign(router, { view });
 }
 
 const pill = (name: string) => screen.getByRole("link", { name });
@@ -54,10 +55,13 @@ describe("type filter row", () => {
   beforeEach(() => {
     scrolled = 0;
     width = 350;
+    content = 700;
     vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(
       () => width,
     );
-    vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(700);
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(
+      () => content,
+    );
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
       function (this: HTMLElement) {
         const index = LABELS.indexOf(this.textContent ?? "");
@@ -75,6 +79,7 @@ describe("type filter row", () => {
   });
 
   afterEach(() => {
+    Reflect.deleteProperty(document, "fonts");
     vi.restoreAllMocks();
   });
 
@@ -129,5 +134,161 @@ describe("type filter row", () => {
     width = 300;
     fireEvent(window, new Event("resize"));
     expect(gap().style.columnGap).toBe("8px");
+  });
+
+  const row = () => gap();
+  const resize = (size: number) => {
+    width = size;
+    fireEvent(window, new Event("resize"));
+  };
+  const swipe = (to: number) => {
+    fireEvent.pointerDown(row());
+    scrolled = to;
+  };
+  const lateFont = () => {
+    let arrive = () => {};
+    const ready = new Promise<void>((done) => {
+      arrive = done;
+    });
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { ready },
+    });
+    return () =>
+      act(async () => {
+        arrive();
+        await ready;
+      });
+  };
+
+  it("leaves the row alone when only the height changes", () => {
+    open("/");
+    scrolled = 123;
+    resize(350);
+    expect(scrolled).toBe(123);
+  });
+
+  it("keeps a swiped position when the width changes", () => {
+    open("/");
+    swipe(200);
+    resize(300);
+    expect(scrolled).toBe(200);
+  });
+
+  it("keeps a position moved by the wheel", () => {
+    open("/");
+    fireEvent.wheel(row());
+    scrolled = 200;
+    resize(300);
+    expect(scrolled).toBe(200);
+  });
+
+  it("places the row as on a fresh load after a width change", () => {
+    open("/?typ=szkolenie");
+    scrolled = 450;
+    resize(300);
+    expect(scrolled).toBe(500 - 300 + 32);
+  });
+
+  it("forgets the swipe once the row is wrapped", () => {
+    open("/?typ=ogloszenie");
+    swipe(200);
+    content = 800;
+    resize(800);
+    content = 700;
+    scrolled = 0;
+    resize(350);
+    expect(scrolled).toBe(700 - 350 + 24);
+  });
+
+  it("forgets the swipe when the type changes", async () => {
+    const router = open("/");
+    swipe(200);
+    await act(() => router.navigate("/?typ=ogloszenie"));
+    expect(scrolled).toBe(700 - 350 + 24);
+    resize(300);
+    expect(scrolled).toBe(700 - 300 + 32);
+  });
+
+  it("does not move the row when something else in the address changes", async () => {
+    const router = open("/");
+    swipe(200);
+    await act(() => router.navigate("/?q=plakat"));
+    expect(scrolled).toBe(200);
+  });
+
+  it.each([
+    ["resize", () => resize(300)],
+    ["Back", null],
+  ])("keeps a keyboard-focused pill in view on %s", async (_, change) => {
+    const router = open("/");
+    await act(() => router.navigate("/?typ=ogloszenie"));
+    act(() => pill("Konkurs").focus());
+    scrolled = 0;
+    if (change) change();
+    else await act(() => router.navigate(-1));
+    // "Konkurs" spans 200-300 px of the content.
+    expect(scrolled).toBeLessThanOrEqual(200);
+    expect(scrolled + width).toBeGreaterThanOrEqual(300);
+  });
+
+  it("places the row again when the web font arrives", async () => {
+    const arrive = lateFont();
+    open("/?typ=ogloszenie");
+    scrolled = 0;
+    await arrive();
+    expect(scrolled).toBe(700 - 350 + 24);
+  });
+
+  it("does not pull a swiped row back when the web font arrives", async () => {
+    const arrive = lateFont();
+    open("/?typ=ogloszenie");
+    swipe(100);
+    await arrive();
+    expect(scrolled).toBe(100);
+  });
+
+  it("removes its resize listener", () => {
+    const added = vi.spyOn(window, "addEventListener");
+    const removed = vi.spyOn(window, "removeEventListener");
+    const view = open("/").view;
+    const listener = added.mock.calls.find(([type]) => type === "resize")?.[1];
+    view.unmount();
+    expect(removed).toHaveBeenCalledWith("resize", listener);
+  });
+
+  it.each([
+    ["a pill is cut just enough", 284],
+    ["only one pill shows", 100],
+  ])("leaves the gap alone when %s", (_, size) => {
+    width = size;
+    open("/");
+    expect(gap().style.columnGap).toBe("");
+  });
+
+  it("leaves the gap alone when everything fits", () => {
+    width = 300;
+    content = 300;
+    open("/");
+    expect(gap().style.columnGap).toBe("");
+  });
+
+  it("drops the widened gap when it is no longer needed", () => {
+    width = 300;
+    open("/");
+    resize(350);
+    expect(gap().style.columnGap).toBe("");
+  });
+
+  it("counts the widened gap into the part left in sight", () => {
+    width = 300;
+    open("/?typ=ogloszenie");
+    expect(scrolled).toBe(700 - 300 + 32);
+  });
+
+  it("shows the start of a pill wider than the row", () => {
+    width = 90;
+    open("/?typ=event");
+    expect(scrolled).toBe(500 - 24);
   });
 });

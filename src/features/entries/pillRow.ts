@@ -33,3 +33,17 @@ export function revealInRow(row: HTMLElement, pill: Element) {
   if (before < 0) row.scrollLeft += before;
   else if (after > 0) row.scrollLeft += Math.min(after, before);
 }
+
+// A pill focused from the keyboard wins over the current one.
+export function arrangeRow(
+  row: HTMLElement,
+  from: number,
+  showCurrent: boolean,
+) {
+  cutAPill(row);
+  row.scrollLeft = from;
+  const pill =
+    row.querySelector(":focus-visible") ??
+    (showCurrent ? row.querySelector('[aria-current="page"]') : null);
+  if (pill) revealInRow(row, pill);
+}

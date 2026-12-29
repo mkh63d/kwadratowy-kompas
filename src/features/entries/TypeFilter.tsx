@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, type Ref } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { MENU_LINK_CLASS } from "../../app/menuLinkClass";
 import { OPPORTUNITY_TYPES, TYPE_LABELS, type OpportunityType } from "./labels";
-import { cutAPill, revealInRow } from "./pillRow";
+import { arrangeRow, revealInRow } from "./pillRow";
 import type { SearchState } from "./useSearchText";
 
 // The padding leaves room for the focus outline, which a scrolling box clips.
@@ -21,23 +21,43 @@ export function TypeFilter({
   const location = useLocation();
   const row = useRef<HTMLDivElement>(null);
 
+  const width = useRef(0);
+  // Whether the reader has scrolled the row since the type was chosen.
+  const moved = useRef(false);
+  const markMoved = () => {
+    moved.current = true;
+  };
+
   useLayoutEffect(() => {
-    let stale = false;
-    const arrange = () => {
-      if (stale || !row.current) return;
-      cutAPill(row.current);
-      const pill = row.current.querySelector('[aria-current="page"]');
-      if (pill) revealInRow(row.current, pill);
-    };
-    arrange();
-    // The web font changes the width of the pills when it arrives.
-    void document.fonts?.ready.then(arrange);
-    window.addEventListener("resize", arrange);
-    return () => {
-      stale = true;
-      window.removeEventListener("resize", arrange);
-    };
+    if (!row.current) return;
+    moved.current = false;
+    width.current = row.current.clientWidth;
+    arrangeRow(row.current, row.current.scrollLeft, true);
   }, [selected]);
+
+  useEffect(() => {
+    const rearrange = () => {
+      const element = row.current;
+      if (!element) return;
+      width.current = element.clientWidth;
+      // A wrapped row has no position of the reader's to keep.
+      if (element.scrollWidth <= element.clientWidth) moved.current = false;
+      // From the start, as on a fresh load, so that a pill is cut.
+      arrangeRow(
+        element,
+        moved.current ? element.scrollLeft : 0,
+        !moved.current,
+      );
+    };
+    // Phone browsers also resize when their toolbar or keyboard moves.
+    const onResize = () => {
+      if (row.current?.clientWidth !== width.current) rearrange();
+    };
+    // The web font changes the width of the pills when it arrives.
+    void document.fonts?.ready.then(rearrange);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const linkTo = (type: OpportunityType | undefined) => {
     // The other parameters, such as the search text, stay.
     const next = new URLSearchParams(params);
@@ -60,6 +80,8 @@ export function TypeFilter({
       <div
         ref={row}
         className={ROW}
+        onPointerDown={markMoved}
+        onWheel={markMoved}
         // Keyboard only: moving a pill under a pointer would lose the click.
         onFocus={({ currentTarget, target }) => {
           if (target.matches(":focus-visible")) {
