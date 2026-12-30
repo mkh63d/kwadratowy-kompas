@@ -45,8 +45,9 @@ function NewsCard({
           place === "row" ? "md:hidden" : ""
         }`}
       >
+        {/* In forced colours the backplate of a tighter line paints over the card's border. */}
         <span
-          className={`text-[length:min(6rem,30vw)] leading-[0.8] font-extrabold tracking-[-0.05em] ${
+          className={`text-[length:min(6rem,30vw)] leading-[0.8] font-extrabold tracking-[-0.05em] forced-colors:leading-none ${
             place === "first"
               ? "desk:text-[10.5rem] md:text-[8rem]"
               : "md:text-[3.5rem]"

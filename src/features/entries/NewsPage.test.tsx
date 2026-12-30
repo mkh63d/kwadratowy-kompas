@@ -208,6 +208,14 @@ describe("news page", () => {
     }
   });
 
+  it("gives the large day a full line in forced colours", async () => {
+    server.pages = [news(1)];
+    await open();
+    expect(
+      document.querySelector('li p[aria-hidden="true"] > span'),
+    ).toHaveClass("forced-colors:leading-none");
+  });
+
   it("keeps the focus on its news when one is added on top", async () => {
     server.pages = [news(3)];
     await open();
