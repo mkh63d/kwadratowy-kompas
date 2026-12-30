@@ -391,7 +391,8 @@ date and place (unless online) for events; the deadline for calls. News needs no
 **Summary**, above the form: one status sentence in a `role="status"` region that is mounted from the start, and **outside** that region two
 lists, "Do sprawdzenia" and "Do uzupełnienia". Each list item is a button that moves focus to its field. The lists shrink as the person works.
 "Uzupełnij puste pola", "Wypełnij przez AI" and "Spróbuj ponownie" disappear after a click, so focus then moves to the status sentence.
-A refusal of the button goes when `fill.status` or `canFill` changes after it was shown. Once someone else has used the
+A refusal of the button goes when `fill.status` or `canFill` changes after it was shown, or when a newer result
+comes. Once someone else has used the
 item, the summary says nothing: no status sentence, no refusal, no button and no lists.
 
 ### 6.3 Source text within reach

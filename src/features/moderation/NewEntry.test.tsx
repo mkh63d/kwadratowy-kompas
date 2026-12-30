@@ -1439,6 +1439,17 @@ describe("the summary above the form", () => {
     ]);
   });
 
+  it("says that the button filled nothing after an earlier result did", async () => {
+    const view = await show({ state: "manual", fill: filled(FOUND) });
+    expect(said()).toEqual([taken(5)]);
+    await userEvent.type(field("Organizator"), "Mój");
+    await arrive(view, { fill: filled(FOUND, [], 2) });
+    await userEvent.click(button("Uzupełnij puste pola"));
+    expect(said()).toEqual([
+      "AI nie dodało żadnego pola. Wypełnij formularz ręcznie.",
+    ]);
+  });
+
   it("says that a request waits for the connection, until it is back", async () => {
     mocks.ask.mockReturnValue(new Promise(() => {}));
     const view = await show({ state: "manual", canFill: true });
