@@ -3,8 +3,10 @@ import { internalAction } from "../_generated/server";
 import { parseAIConfig } from "../ai/config";
 import { getProvider } from "../ai/index";
 import { AIProviderError } from "../ai/types";
+import { suggestionValidator } from "../ingest/tables";
 import { appError } from "../lib/errors";
 import { extractionRequest } from "./prompt";
+import { toSuggestion } from "./suggestion";
 
 // Convex provides process.env, but convex/tsconfig.json loads no Node types.
 declare const process: { env: Record<string, string | undefined> };
@@ -32,6 +34,7 @@ const previewResult = v.union(
   v.object({
     ok: v.literal(true),
     reply: v.any(),
+    suggestion: suggestionValidator,
     usage: v.optional(
       v.object({
         inputTokens: v.optional(v.number()),
@@ -52,7 +55,7 @@ const previewResult = v.union(
 export const preview = internalAction({
   args: { text: v.optional(v.string()), receivedAt: v.optional(v.number()) },
   returns: previewResult,
-  handler: async (_ctx, { text = SAMPLE_TEXT }) => {
+  handler: async (_ctx, { text = SAMPLE_TEXT, receivedAt }) => {
     if (text.length > MAX_TEXT_LENGTH) {
       appError("invalid", `text is longer than ${MAX_TEXT_LENGTH} characters`);
     }
@@ -62,11 +65,16 @@ export const preview = internalAction({
       const { data, usage } = await provider.generateStructuredOutput(
         extractionRequest(text),
       );
+      const ms = Date.now() - startedAt;
       return {
         ok: true as const,
         reply: wellFormed(data),
+        suggestion: toSuggestion(data, {
+          text,
+          referenceAt: receivedAt ?? startedAt,
+        }),
         ...(usage && { usage }),
-        ms: Date.now() - startedAt,
+        ms,
       };
     } catch (error) {
       // Only AIProviderError messages are known to hold no key, prompt or reply.
