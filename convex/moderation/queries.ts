@@ -3,7 +3,7 @@ import {
   paginationResultValidator,
   type PaginationOptions,
 } from "convex/server";
-import { v } from "convex/values";
+import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { clampLimit, searchTerm } from "../entries/queries";
@@ -18,8 +18,12 @@ import {
   stageValidator,
   withdrawReasonValidator,
 } from "../lib/enums";
+import type { AppErrorCode } from "../lib/errors";
 import { moderatorQuery } from "../lib/functions";
+import { hasLiveClaim } from "../lib/rawItems";
 import { getSourceByKey } from "../lib/sources";
+import { isEnabled } from "../lib/switches";
+import { suggestionValidator } from "../ingest/tables";
 import { isErased } from "./erased";
 
 const MAX_RAW_PAGE_SIZE = 20;
@@ -59,6 +63,27 @@ const rawItemRowFields = {
   erased: v.boolean(),
 };
 const rawItemRow = v.object(rawItemRowFields);
+const queueRow = v.object({ ...rawItemRowFields, filled: v.boolean() });
+
+const fillValidator = v.union(
+  v.object({
+    status: v.union(
+      v.literal("off"),
+      v.literal("waiting"),
+      v.literal("running"),
+      v.literal("none"),
+    ),
+  }),
+  v.object({
+    status: v.literal("filled"),
+    at: v.number(),
+    fields: suggestionValidator.fields.fields,
+    doubts: suggestionValidator.fields.doubts,
+    unsureRelevant: v.boolean(),
+    test: v.boolean(),
+  }),
+  v.object({ status: v.literal("failed"), errorCode: v.string() }),
+);
 
 const historyRow = v.object({
   action: moderationActionValidator,
@@ -104,6 +129,55 @@ async function toRawItemRow(ctx: QueryCtx, item: Doc<"rawItems">) {
     discardReason: item.discardReason,
     erased,
   };
+}
+
+function suggestionOf(item: Doc<"rawItems">) {
+  return isErased(item) ? undefined : item.suggestion;
+}
+
+function fillOf(
+  item: Doc<"rawItems">,
+  aiOn: boolean,
+  now: number,
+): Infer<typeof fillValidator> {
+  if (isErased(item)) return { status: "none" };
+  if (item.state === "waiting_ai") {
+    if (hasLiveClaim(item, now)) return { status: "running" };
+    return { status: aiOn ? "waiting" : "off" };
+  }
+  const { extraction } = item;
+  const suggestion = suggestionOf(item);
+  if (suggestion !== undefined && extraction?.ok) {
+    return {
+      status: "filled",
+      at: extraction.processedAt,
+      ...suggestion,
+      unsureRelevant: !extraction.relevant,
+      test: extraction.provider === "mock",
+    };
+  }
+  if (extraction?.ok === false)
+    return { status: "failed", errorCode: extraction.errorCode };
+  return { status: "none" };
+}
+
+// Why the model cannot be asked about this item, or `null`. `getRawItem` and `fillRawItem` share
+// it, so that the screen never offers what the server refuses.
+export function fillRefusal(
+  item: Doc<"rawItems">,
+  aiOn: boolean,
+  now: number,
+): { code: AppErrorCode; message: string } | null {
+  if (isErased(item))
+    return { code: "conflict", message: "The raw item was erased" };
+  if (item.state !== "waiting_ai" && item.state !== "manual") {
+    const message = `The raw item is already ${item.state}`;
+    return { code: "conflict", message };
+  }
+  if (item.state === "waiting_ai" && hasLiveClaim(item, now))
+    return { code: "conflict", message: "The raw item is being read" };
+  if (!aiOn) return { code: "switch_off", message: "ai" };
+  return null;
 }
 
 async function toEntryRow(ctx: QueryCtx, entry: Doc<"entries">) {
@@ -179,7 +253,7 @@ export const listRawItems = moderatorQuery({
     state: rawItemStateValidator,
     paginationOpts: paginationOptsValidator,
   },
-  returns: paginationResultValidator(rawItemRow),
+  returns: paginationResultValidator(queueRow),
   handler: async (ctx, { state, paginationOpts }) => {
     const result = await ctx.db
       .query("rawItems")
@@ -187,7 +261,10 @@ export const listRawItems = moderatorQuery({
       .order("desc")
       .paginate(pageOptions(paginationOpts, MAX_RAW_PAGE_SIZE));
     const page = await Promise.all(
-      result.page.map((item) => toRawItemRow(ctx, item)),
+      result.page.map(async (item) => ({
+        ...(await toRawItemRow(ctx, item)),
+        filled: suggestionOf(item) !== undefined,
+      })),
     );
     return { ...result, page };
   },
@@ -205,6 +282,8 @@ export const getRawItem = moderatorQuery({
       ),
       noCrosspostLocked: v.boolean(),
       history: v.array(historyRow),
+      fill: fillValidator,
+      canFill: v.boolean(),
     }),
     v.null(),
   ),
@@ -214,6 +293,8 @@ export const getRawItem = moderatorQuery({
     if (item === null) return null;
     const source = await getSourceByKey(ctx, item.sourceKey);
     const row = await toRawItemRow(ctx, item);
+    const aiOn = await isEnabled(ctx, "ai");
+    const now = Date.now();
     return {
       ...row,
       text: row.erased ? "" : item.text,
@@ -221,6 +302,8 @@ export const getRawItem = moderatorQuery({
       attribution: row.erased ? undefined : source?.attribution,
       noCrosspostLocked: source?.noCrosspost ?? false,
       history: await rawItemHistory(ctx, item._id),
+      fill: fillOf(item, aiOn, now),
+      canFill: fillRefusal(item, aiOn, now) === null,
     };
   },
 });

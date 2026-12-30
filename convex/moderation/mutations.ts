@@ -2,14 +2,17 @@ import { v } from "convex/values";
 import { z } from "zod";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { startRun } from "../extraction/run";
 import * as lifecycle from "../lib/entries";
 import { hasEnded } from "../lib/entryDates";
 import { appError } from "../lib/errors";
 import { moderatorMutation } from "../lib/functions";
 import { logModeration } from "../lib/moderationLog";
 import { transitionRawItem } from "../lib/rawItems";
+import { isEnabled } from "../lib/switches";
 import { EntryFields } from "./contract";
 import { isErased } from "./erased";
+import { fillRefusal } from "./queries";
 
 const MANUAL_SOURCE_KEY = "manual";
 
@@ -229,6 +232,26 @@ export const mergeEntries = moderatorMutation({
     await lifecycle.mergeEntry(ctx, duplicate._id, target._id, {
       by: ctx.viewer.userId,
     });
+    return null;
+  },
+});
+
+export const fillRawItem = moderatorMutation({
+  args: { rawItemId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { rawItemId }) => {
+    const item = await requireRawItem(ctx, rawItemId);
+    const aiOn = await isEnabled(ctx, "ai");
+    const refusal = fillRefusal(item, aiOn, Date.now());
+    if (refusal !== null) appError(refusal.code, refusal.message);
+
+    if (item.state === "manual")
+      await transitionRawItem(ctx, item._id, "waiting_ai");
+    // Throwing rolls the move and the claim back, so the earlier result stays.
+    const started = await startRun(ctx, item._id);
+    if (started === "busy") appError("conflict", "The raw item is being read");
+    if (started === "limit")
+      appError("rate_limited", "The daily AI limit is used up");
     return null;
   },
 });

@@ -1,12 +1,14 @@
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
+import { startRun } from "../extraction/run";
 import { insertEntry, type NewEntry, publishEntry } from "../lib/entries";
 import type { EntryStatus, RawItemState } from "../lib/enums";
 import type { AppErrorCode } from "../lib/errors";
-import { transitionRawItem } from "../lib/rawItems";
+import { CLAIM_TTL_MS, transitionRawItem } from "../lib/rawItems";
 import { setSwitch, type SwitchKey } from "../lib/switches";
 import { createUser } from "../lib/testing/fixtures";
 import schema from "../schema";
@@ -14,6 +16,11 @@ import schema from "../schema";
 vi.mock("../lib/rawItems", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/rawItems")>();
   return { ...actual, transitionRawItem: vi.fn(actual.transitionRawItem) };
+});
+
+vi.mock("../extraction/run", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../extraction/run")>();
+  return { ...actual, startRun: vi.fn(actual.startRun) };
 });
 
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
@@ -1787,5 +1794,274 @@ describe("mergeEntries", () => {
       /unique/i,
     );
     expect(await snapshot(s.t)).toStrictEqual(before);
+  });
+});
+
+describe("fillRawItem", () => {
+  const { fillRawItem } = api.moderation.mutations;
+  const { getRawItem: show } = api.moderation.queries;
+  const DAILY_LIMIT = 200;
+
+  beforeEach(() => {
+    vi.stubEnv("AI_PROVIDER", "mock");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  async function fillSetup() {
+    const s = await setup();
+    rateLimiterTest.register(s.t);
+    return s;
+  }
+
+  const earlier = {
+    extraction: {
+      ok: true as const,
+      provider: "example",
+      model: "example",
+      relevant: true,
+      confidence: 0.9,
+      processedAt: NOW - DAY,
+    },
+    suggestion: { fields: { title: "Wcześniejszy" }, doubts: [] },
+  };
+  const failure = {
+    extraction: {
+      ok: false as const,
+      provider: "none",
+      model: "none",
+      errorCode: "lost",
+      processedAt: NOW - DAY,
+    },
+  };
+  const erased = { contentHash: "erased", text: "[usunięto]" };
+
+  const STATES = {
+    "waiting without a claim": {},
+    "waiting with a live claim": {
+      extractionStartedAt: NOW - CLAIM_TTL_MS + 1000,
+    },
+    "waiting with a claim that ran out": {
+      extractionStartedAt: NOW - CLAIM_TTL_MS,
+    },
+    "manual without a result": { state: "manual" },
+    "manual filled": { state: "manual", ...earlier },
+    "manual failed": { state: "manual", ...failure },
+    // A finished run leaves its claim time behind.
+    "manual just read": {
+      state: "manual",
+      ...earlier,
+      extractionStartedAt: NOW - 1000,
+    },
+    processed: { state: "processed", ...earlier },
+    discarded: { state: "discarded", ...earlier },
+    "erased and discarded": { state: "discarded", ...erased },
+    "erased and processed": { state: "processed", ...erased },
+    "erased and manual": { state: "manual", ...erased },
+    "erased and waiting": erased,
+  } satisfies Record<string, Partial<Doc<"rawItems">>>;
+  type State = keyof typeof STATES;
+
+  async function itemIn({ t }: Setup, state: State) {
+    const id = await addRawItem(t);
+    await t.run((ctx) => ctx.db.patch(id, STATES[state]));
+    return id;
+  }
+
+  const jobNames = (t: T) =>
+    t.run(async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").collect()).map(
+        (job) => job.name,
+      ),
+    );
+
+  const snapshot = async (t: T, id: Id<"rawItems">) => ({
+    item: await getRawItem(t, id),
+    jobs: await jobNames(t),
+    log: await logRows(t),
+  });
+
+  async function refusal(promise: Promise<unknown>) {
+    const error = await promise.then(
+      () => {
+        throw new Error("expected the call to be rejected");
+      },
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(ConvexError);
+    return (error as ConvexError<{ code: AppErrorCode; message?: string }>)
+      .data;
+  }
+
+  const STARTED = ["extraction/mutations:expire", "extraction/actions:extract"];
+  const conflict = (message: string) => ({ code: "conflict", message });
+  const processed = conflict("The raw item is already processed");
+  const discarded = conflict("The raw item is already discarded");
+  const wasErased = conflict("The raw item was erased");
+  const busy = conflict("The raw item is being read");
+  const off = { code: "switch_off", message: "ai" };
+
+  // What the call answers with ai on, then with ai off; `null` is a started run.
+  const EXPECTED: Record<State, [unknown, unknown]> = {
+    "waiting without a claim": [null, off],
+    "waiting with a live claim": [busy, busy],
+    "waiting with a claim that ran out": [null, off],
+    "manual without a result": [null, off],
+    "manual filled": [null, off],
+    "manual failed": [null, off],
+    "manual just read": [null, off],
+    processed: [processed, processed],
+    discarded: [discarded, discarded],
+    "erased and discarded": [wasErased, wasErased],
+    "erased and processed": [wasErased, wasErased],
+    "erased and manual": [wasErased, wasErased],
+    "erased and waiting": [wasErased, wasErased],
+  };
+  const cases = (Object.keys(STATES) as State[]).flatMap((state) =>
+    [true, false].map((ai) => [state, ai] as const),
+  );
+
+  it.each(cases)(
+    "agrees with canFill for an item %s, ai on: %s",
+    async (state, ai) => {
+      const s = await fillSetup();
+      const rawItemId = await itemIn(s, state);
+      await flip(s.t, "ai", ai);
+      const before = await snapshot(s.t, rawItemId);
+      const expected = EXPECTED[state][ai ? 0 : 1];
+
+      const shown = await s.moderator.query(show, { rawItemId });
+      const call = s.moderator.mutation(fillRawItem, { rawItemId });
+
+      expect(shown!.canFill).toBe(expected === null);
+      if (expected !== null) {
+        expect(await refusal(call)).toStrictEqual(expected);
+        expect(await snapshot(s.t, rawItemId)).toStrictEqual(before);
+        return;
+      }
+      expect(await call).toBeNull();
+      const item = await getRawItem(s.t, rawItemId);
+      expect(item.state).toBe("waiting_ai");
+      expect(item.extractionStartedAt).toBeGreaterThanOrEqual(NOW);
+      expect(item).not.toHaveProperty("extraction");
+      expect(item).not.toHaveProperty("suggestion");
+      expect(await jobNames(s.t)).toStrictEqual(STARTED);
+      expect(await logRows(s.t)).toStrictEqual(before.log);
+    },
+  );
+
+  it.each(["moderator", "admin"] as const)("is open to a %s", async (role) => {
+    const s = await fillSetup();
+    const rawItemId = await itemIn(s, "manual failed");
+    const { asUser } = await createUser(s.t, { role });
+
+    expect(await asUser.mutation(fillRawItem, { rawItemId })).toBeNull();
+  });
+
+  it.each([
+    ["signed out", "unauthenticated"],
+    ["user", "forbidden"],
+  ] as const)("refuses %s with %s", async (who, code) => {
+    const s = await fillSetup();
+    const rawItemId = await itemIn(s, "manual filled");
+    const caller =
+      who === "user" ? (await createUser(s.t, { role: "user" })).asUser : s.t;
+    const before = await snapshot(s.t, rawItemId);
+
+    for (const id of [rawItemId, "nonsense"])
+      expect(
+        await appErrorCode(caller.mutation(fillRawItem, { rawItemId: id })),
+      ).toBe(code);
+    expect(await snapshot(s.t, rawItemId)).toStrictEqual(before);
+  });
+
+  it("answers not_found for a mistyped, foreign or deleted id", async () => {
+    const s = await fillSetup();
+    const { _id: entryId } = await storedEntry(s.t);
+    const deleted = await addRawItem(s.t);
+    await s.t.run((ctx) => ctx.db.delete(deleted));
+
+    for (const rawItemId of ["", "nonsense", entryId, deleted])
+      expect(
+        await appErrorCode(s.moderator.mutation(fillRawItem, { rawItemId })),
+      ).toBe("not_found");
+    expect(await jobNames(s.t)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["twice by one moderator", false],
+    ["by two moderators at once", true],
+  ])("calls the model once when pressed %s", async (_name, two) => {
+    const s = await fillSetup();
+    const rawItemId = await itemIn(s, "manual filled");
+    const other = two
+      ? (await createUser(s.t, { role: "moderator" })).asUser
+      : s.moderator;
+
+    const results = await Promise.allSettled(
+      [s.moderator, other].map((caller) =>
+        caller.mutation(fillRawItem, { rawItemId }),
+      ),
+    );
+
+    expect(results.map((result) => result.status).sort()).toStrictEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+    expect(await jobNames(s.t)).toStrictEqual(STARTED);
+  });
+
+  it("takes a waiting item over from its scheduled start, and ends filled", async () => {
+    const s = await fillSetup();
+    const rawItemId = await addRawItem(s.t);
+
+    await s.moderator.mutation(fillRawItem, { rawItemId });
+    await s.t.mutation(internal.extraction.mutations.start, { rawItemId });
+    expect(await jobNames(s.t)).toStrictEqual(STARTED);
+
+    vi.advanceTimersByTime(1000);
+    await s.t.finishInProgressScheduledFunctions();
+    await s.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await s.moderator.query(show, { rawItemId })).toMatchObject({
+      state: "manual",
+      canFill: true,
+      fill: { status: "filled", test: true },
+    });
+  });
+
+  it("answers rate_limited once the daily limit is used up, and keeps the earlier result", async () => {
+    const s = await fillSetup();
+    const rawItemId = await itemIn(s, "manual filled");
+    const waiting = await addRawItem(s.t);
+    for (let n = 0; n < DAILY_LIMIT; n++)
+      await s.moderator.mutation(fillRawItem, {
+        rawItemId: await itemIn(s, "manual without a result"),
+      });
+
+    for (const id of [rawItemId, waiting]) {
+      const before = await snapshot(s.t, id);
+      expect(
+        await appErrorCode(
+          s.moderator.mutation(fillRawItem, { rawItemId: id }),
+        ),
+      ).toBe("rate_limited");
+      expect(await snapshot(s.t, id)).toStrictEqual(before);
+    }
+  });
+
+  it("rolls the move back when the run finds the item busy", async () => {
+    const s = await fillSetup();
+    const rawItemId = await itemIn(s, "manual filled");
+    const before = await snapshot(s.t, rawItemId);
+    vi.mocked(startRun).mockResolvedValueOnce("busy");
+
+    expect(
+      await refusal(s.moderator.mutation(fillRawItem, { rawItemId })),
+    ).toStrictEqual(busy);
+    expect(await snapshot(s.t, rawItemId)).toStrictEqual(before);
   });
 });
