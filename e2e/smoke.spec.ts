@@ -95,6 +95,7 @@ const SCREENS = [
   ["/newsy", "Newsy"],
   ["/konto", "Konto"],
   ["/panel", "Kolejka"],
+  ["/w/x", "Wpis"],
 ] as const;
 
 async function open(page: Page, path: string, heading: string) {
@@ -138,6 +139,23 @@ test("no screen scrolls sideways at 360 px with 32 px text", async ({
 });
 
 const INK = "rgb(16, 16, 20)";
+
+test("the entry page draws its cards and leads back to the list", async ({
+  page,
+}) => {
+  await open(page, "/w/x", "Wpis");
+  await expect(page.locator("main header")).toHaveCSS(
+    "background-color",
+    "rgb(31, 32, 39)",
+  );
+  const back = page.getByRole("link", { name: "Okazje" });
+  expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await back.click();
+  await expect(page).toHaveURL("/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Kwadratowy Kompas" }),
+  ).toBeFocused();
+});
 
 test("the page is dark, and paper keeps ink text and focus", async ({
   page,

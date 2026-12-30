@@ -413,6 +413,24 @@ describe("entry page", () => {
     expect(h1()).toHaveFocus();
   });
 
+  it("does not pull back a reader who moved on when the retry fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.failing = true;
+    open();
+    server.failing = false;
+    server.loading = true;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Wczytaj ponownie" }),
+    );
+    const back = screen.getByRole("link", { name: "Okazje" });
+    act(() => back.focus());
+    live(() => {
+      server.failing = true;
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(back).toHaveFocus();
+  });
+
   it("leaves focus on the heading when the next entry fails after a retry", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     server.failing = true;

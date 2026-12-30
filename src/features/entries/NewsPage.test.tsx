@@ -16,6 +16,7 @@ const server = vi.hoisted(() => ({
   hook: vi.fn(),
   args: vi.fn(),
   loadMore: vi.fn(),
+  refresh: () => {},
 }));
 
 // Every `loadMore` delivers the next server page.
@@ -31,6 +32,8 @@ vi.mock("convex/react", () => ({
     server.args(getFunctionName(query), args, options);
     if (server.failing) throw new Error("internal detail");
     const [loaded, setLoaded] = useState(1);
+    const [, setTick] = useState(0);
+    server.refresh = () => setTick((tick) => tick + 1);
     const pages = server.pages as PublicEntry[][];
     const status = server.hold
       ? "LoadingFirstPage"
@@ -190,7 +193,34 @@ describe("news page", () => {
     expect(card.getAllByRole("link")).toHaveLength(1);
   });
 
-  it("puts only the first card on paper", async () => {
+  it("makes the whole card the target of its title link", async () => {
+    server.pages = [news(4)];
+    await open();
+    const cards = within(
+      screen.getByRole("list", { name: "Newsy" }),
+    ).getAllByRole("listitem");
+    for (const card of cards) {
+      expect(card).toHaveClass("relative");
+      expect(within(card).getByRole("link")).toHaveClass(
+        "after:absolute",
+        "after:inset-0",
+      );
+    }
+  });
+
+  it("keeps the focus on its news when one is added on top", async () => {
+    server.pages = [news(3)];
+    await open();
+    const link = screen.getByRole("link", { name: "News 2" });
+    act(() => link.focus());
+    server.pages = [[...news(1, 9), ...news(3)]];
+    act(() => server.refresh());
+    expect(titles()).toEqual(["News 9", "News 1", "News 2", "News 3"]);
+    expect(screen.getByRole("link", { name: "News 2" })).toBe(link);
+    expect(link).toHaveFocus();
+  });
+
+  it("puts only the first card on paper, with ink for its secondary text", async () => {
     server.pages = [news(3)];
     await open();
     const cards = within(
@@ -201,6 +231,12 @@ describe("news page", () => {
       false,
       false,
     ]);
+    expect(
+      cards.map(
+        (card) =>
+          within(card).getByText("Example summary").parentElement?.className,
+      ),
+    ).toEqual(["text-ink-muted", "text-muted", "text-muted"]);
   });
 
   it("is the menu item after home and sets the document title", async () => {
@@ -228,7 +264,9 @@ describe("news page", () => {
     await open("/newsy", { offline: true });
     expect(h1()).toBeInTheDocument();
     expect(
-      screen.getByText("Ta strona potrzebuje połączenia z serwerem."),
+      screen
+        .getByText("Ta strona potrzebuje połączenia z serwerem.")
+        .closest(".bg-card"),
     ).toBeInTheDocument();
     expect(server.hook).not.toHaveBeenCalled();
   });
