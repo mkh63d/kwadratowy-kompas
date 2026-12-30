@@ -1096,13 +1096,14 @@ describe("what the form gets from the model", () => {
   );
 
   it("marks a reply that called the item irrelevant, and test data", async () => {
-    const { fill } = await shown({
+    const { fill, row } = await shown({
       state: "manual",
       extraction: { ...reply, provider: "mock", relevant: false },
       suggestion,
     });
 
     expect(fill).toMatchObject({ unsureRelevant: true, test: true });
+    expect(row.filled).toBe(true);
   });
 
   it("gives the error code of a failed run and nothing else about it", async () => {
