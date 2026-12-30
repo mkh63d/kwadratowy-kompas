@@ -343,7 +343,7 @@ Każde zadanie z fal 3–5, które dodaje krok przepływu, ma w kryteriach akcep
 2. **Uprawnienia w kodzie zamiast w bazie** (Convex): stąd opakowania, testy i reguła w CI (2.1).
 3. **Uzależnienie od Convexa:** backend da się hostować samemu (licencja FSL-Apache-2.0), ale wyjście z Convexa oznacza przepisanie warstwy danych.
 4. **Sekrety w otwartym repo:** token bota, klucze AI, Convexa i dostawcy e-mail, sesja WhatsApp tylko w zmiennych środowiskowych (klucze AI tylko w env Convexa, nigdy w `VITE_*`). Obecny `config.json` relaya nie może trafić do repo.
-5. **Dane osobowe a dostawca AI:** nazwy i numery nadawców z czatu są usuwane u źródła (wa-worker), a pozostałe teksty (formularz, scrapery) trafiają do modelu bez zmian (D25 w [foundation.md](foundation.md)). Miejsce przetwarzania jest jednym z kryteriów wyboru modelu (0.10). Z dostawcami potrzebne umowy powierzenia (DPA).
+5. **Dane osobowe a dostawca AI:** nazwy i numery nadawców z czatu są usuwane u źródła (wa-worker), a same treści, także z czatu, formularza i scraperów, trafiają do modelu bez zmian (D25 w [foundation.md](foundation.md)). Miejsce przetwarzania jest jednym z kryteriów wyboru modelu (0.10). Z dostawcami potrzebne umowy powierzenia (DPA).
 6. **Ręczny „Publish” na Discordzie** może wypchnąć treści StartupywPolsce.pl poza nasze kanały. Bot tego nie zrobi, ale moderatorzy muszą znać zasadę.
 7. **Komercyjność na Vercel Hobby:** regulamin jej nie definiuje. Sponsorzy oznaczają Pro albo przeniesienie.
 8. **Polskie wyszukiwanie:** tokenizer Convexa nie zna odmiany słów (np. „dofinansowanie” nie trafi na „dofinansowania”). Na start filtry + tagi, później wyszukiwanie wektorowe.

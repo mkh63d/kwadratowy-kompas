@@ -958,8 +958,9 @@ raising those caps means raising this one.
 quote: string }` (`time` is "HH:MM", Warsaw wall clock), and `unsure`: names of fields the model itself
   is not sure about.
 - All objects are strict: an unknown key makes the reply `bad_response`. No number has a range in the
-  schema, because some providers may refuse the JSON Schema limits; ranges, and which links are kept,
-  will be checked in code ([ai-form-fill.md](ai-form-fill.md) §5, planned).
+  JSON Schema, because some providers may refuse its limits. A `confidence` outside 0–1 is already refused
+  by the Zod schema (`bad_response`); the other ranges, and which links are kept, will be checked in code
+  ([ai-form-fill.md](ai-form-fill.md) §5, planned).
 - `convex/ai/mock.ts`: markers are recognised **anywhere** in the prompt (prompts put instructions
   before the text): `[mock:error]` (`unavailable`), `[mock:timeout]`, `[mock:bad_response]` (a reply
   that fails the schema → `bad_response`) and `[mock:variant=<name>]`, which picks the fixture
