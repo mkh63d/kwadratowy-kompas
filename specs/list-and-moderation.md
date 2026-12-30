@@ -225,7 +225,8 @@ mutation makes both steps in one transaction: `waiting_ai → manual → process
 The 9 items that wait on production can thus be handled one by one. Items nobody touched stay in
 `waiting_ai` and are still the `ai` backlog later. If an extraction is running at that moment, its
 late result gets `conflict` or `invalid`, depending on where the item is by then. 3.4 must therefore
-check `state` first, as F §10.5 says, and treat anything but `waiting_ai` as "a human was faster".
+check `state` first, as F §10.5 says, and treat anything but `waiting_ai` as "a human was faster"
+([ai-form-fill.md](ai-form-fill.md) §4.1).
 
 ### 3.6 Other shared changes
 
@@ -394,18 +395,18 @@ every call and take effect at once.
 
 ### 5.1 Routes
 
-| Route                   | Who       | Content                                                                                                       |
-| ----------------------- | --------- | ------------------------------------------------------------------------------------------------------------- |
-| `/`                     | everyone  | search, type filter, featured section (up to 3), opportunity list; RSS and calendar links                     |
-| `/w/:slug`              | everyone  | entry page                                                                                                    |
-| `/newsy`                | everyone  | news, newest first; menu item "Newsy"                                                                         |
-| `/konto`                | everyone  | sign in, reset, code, sign-up; signed in: e-mail, role, "Wyloguj", links to the panel (from `links`, by role) |
-| `/panel`                | moderator | queue: "Do opisania ręcznie" (`manual`), "Czeka na AI" (`waiting_ai`), "Odrzucone" (`discarded`)              |
-| `/panel/wpisy`          | moderator | entries by status, `?status=`                                                                                 |
-| `/panel/wpisy/nowy`     | moderator | form; `?surowa=<rawItemId>` shows the raw text above it                                                       |
-| `/panel/wpisy/:entryId` | moderator | form, actions, history                                                                                        |
-| `/panel/przelaczniki`   | admin     | switches, source status, history                                                                              |
-| `/panel/konta`          | admin     | accounts and roles                                                                                            |
+| Route                   | Who       | Content                                                                                                                                                                |
+| ----------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                     | everyone  | search, type filter, featured section (up to 3), opportunity list; RSS and calendar links                                                                              |
+| `/w/:slug`              | everyone  | entry page                                                                                                                                                             |
+| `/newsy`                | everyone  | news, newest first; menu item "Newsy"                                                                                                                                  |
+| `/konto`                | everyone  | sign in, reset, code, sign-up; signed in: e-mail, role, "Wyloguj", links to the panel (from `links`, by role)                                                          |
+| `/panel`                | moderator | queue: "Do opisania ręcznie" (`manual`; "Do sprawdzenia" from PR F1 of [ai-form-fill.md](ai-form-fill.md) on), "Czeka na AI" (`waiting_ai`), "Odrzucone" (`discarded`) |
+| `/panel/wpisy`          | moderator | entries by status, `?status=`                                                                                                                                          |
+| `/panel/wpisy/nowy`     | moderator | form; `?surowa=<rawItemId>` shows the raw text above it                                                                                                                |
+| `/panel/wpisy/:entryId` | moderator | form, actions, history                                                                                                                                                 |
+| `/panel/przelaczniki`   | admin     | switches, source status, history                                                                                                                                       |
+| `/panel/konta`          | admin     | accounts and roles                                                                                                                                                     |
 
 The panel is loaded lazily, so readers do not download it. Hiding a screen is only convenience; the
 wrappers are the protection.
@@ -421,7 +422,8 @@ the featured section is hidden; the query waits 300 ms after the last key. State
 one.
 
 **Raw item in the form.** The full text is shown as plain text, never as HTML, with its source, date and
-link. The form is prefilled only with the item's `url`, if it passes the `url` rule. Buttons: "Opublikuj"
+link. The form is prefilled only with the item's `url`, if it passes the `url` rule (from PR F1 of
+[ai-form-fill.md](ai-form-fill.md) on, also with what the model found, §6 there). Buttons: "Opublikuj"
 (primary), "Zapisz jako szkic", "Odrzuć pozycję" (can be undone from the queue). The item's history is
 shown below the text.
 
@@ -438,7 +440,7 @@ and reject are final, so each sits in its own section with a confirm button (wit
 reason); no modal windows.
 
 **Switches.** Each row has a plain-language description, state, who changed it and when, and an optional
-reason. `ai` (until 3.4) and `discord*` (until 3.3) **cannot be turned on in the UI**, with a note why:
+reason. `ai` (until PR F2 of [ai-form-fill.md](ai-form-fill.md)) and `discord*` (until 3.3) **cannot be turned on in the UI**, with a note why:
 today they would queue work that nothing carries out. The CLI is not limited. `mcp`, `submitForm`,
 `reminders` and `digest` can be switched both ways, with a note that nothing uses them yet. A count that
 hit its cap is shown as "200+" or "1000+", and the cost as "co najmniej".
@@ -625,7 +627,7 @@ This release adds no new dependency.
       minutes; runbook §7 step 1 describes the screen instead of saying that there is none.
 - [ ] Every entry shows in the panel who did what and when.
 - [ ] A site-only news entry is on `/newsy` and absent from RSS and iCal.
-- [ ] An admin can change every switch except `ai` and `discord*` (they can only be turned off until 3.4
+- [ ] An admin can change every switch except `ai` and `discord*` (they can only be turned off until PR F2 of [ai-form-fill.md](ai-form-fill.md)
       and 3.3), change roles and end sessions without the terminal.
 - [ ] A user without the role can neither see nor call anything from the panel.
 - [ ] All tests of §8 exist and `npm run verify` is green in every PR.
@@ -707,9 +709,7 @@ PR checkbox "Zmiana plików wspólnych uzgodniona z zespołem" ticked by a human
 
 - **3.3:** entries published before Discord works were never queued. Decide whether to post any of them
   by hand. Remove the "cannot be turned on" note for `discord*`, and add the channel and ping fields.
-- **3.4:** use the date-only convention (§3.1); check `state` before writing a
-  result and treat anything but `waiting_ai` as "a human was faster" (§3.5);
-  validate extracted fields with `EntryFields`; remove the note for `ai`.
+- **3.4:** [ai-form-fill.md](ai-form-fill.md). The note for `ai` on the switches screen stays until PR F2 of that spec.
 - **3.5, 4.3:** `search` and `upcoming` are ready after B3. `upcoming` drops an event once its start has
   passed, so a date-only event (stored as 00:00) is missing on its own day. The landing widget must decide
   whether to use `list` instead, as iCal does.

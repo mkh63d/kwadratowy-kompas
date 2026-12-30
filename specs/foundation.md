@@ -219,25 +219,27 @@ the table. `convex/schema.ts` spreads every feature's tables plus `authTables`.
 
 ### 4.1 Shared enums (`convex/lib/enums.ts`: validator `xxxValidator` + TS type `Xxx`)
 
-| Name               | Values                                                                                                                        |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `EntryType`        | `dofinansowanie`, `konkurs`, `hackathon`, `szkolenie`, `event`, `news`, `ogloszenie`                                          |
-| `EntryStatus`      | `pending`, `published`, `rejected`, `archived`, `withdrawn`                                                                   |
-| `ArchiveReason`    | `expired`, `cancelled`, `manual`                                                                                              |
-| `WithdrawReason`   | `error`, `spam`, `legal`, `duplicate`                                                                                         |
-| `Stage`            | `idea`, `mvp`, `traction`, `scale`                                                                                            |
-| `Cost`             | `free`, `subsidised`, `paid`                                                                                                  |
-| `Role`             | `user`, `moderator`, `admin` (order = privilege)                                                                              |
-| `SourceKind`       | `manual`, `form`, `whatsapp`, `scraper`                                                                                       |
-| `RawItemState`     | `waiting_ai`, `processed`, `manual`, `discarded`                                                                              |
-| `DiscardReason`    | `prefilter`, `irrelevant`, `dismissed`                                                                                        |
-| `ChannelKind`      | `text`, `announcement`                                                                                                        |
-| `PingPolicy`       | `never`, `new`, `featured`                                                                                                    |
-| `OutboxAction`     | `create`, `update`, `pin`, `unpin`, `crosspost`, `remind`, `archive`, `delete`                                                |
-| `OutboxStatus`     | `pending`, `paused`, `sent`, `failed`, `needs_review`, `skipped`                                                              |
-| `PostKind`         | `main`, `reminder`                                                                                                            |
-| `ProgramKind`      | `incubator`, `accelerator`, `hackathon`, `mentoring`, `other`                                                                 |
-| `ModerationAction` | `create`, `edit`, `publish`, `restore`, `reject`, `archive`, `withdraw`, `merge`, `feature`, `unfeature`, `dismiss`, `reopen` |
+| Name               | Values                                                                                                                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EntryType`        | `dofinansowanie`, `konkurs`, `hackathon`, `szkolenie`, `event`, `news`, `ogloszenie`                                                                       |
+| `EntryStatus`      | `pending`, `published`, `rejected`, `archived`, `withdrawn`                                                                                                |
+| `ArchiveReason`    | `expired`, `cancelled`, `manual`                                                                                                                           |
+| `WithdrawReason`   | `error`, `spam`, `legal`, `duplicate`                                                                                                                      |
+| `Stage`            | `idea`, `mvp`, `traction`, `scale`                                                                                                                         |
+| `Cost`             | `free`, `subsidised`, `paid`                                                                                                                               |
+| `Role`             | `user`, `moderator`, `admin` (order = privilege)                                                                                                           |
+| `SourceKind`       | `manual`, `form`, `whatsapp`, `scraper`                                                                                                                    |
+| `RawItemState`     | `waiting_ai`, `processed`, `manual`, `discarded`                                                                                                           |
+| `SuggestedField`   | `type`, `title`, `summary`, `organizer`, `location`, `url`, `amountText`, `isOnline`, `tags`, `stages`, `amountMaxPln`, `cost`, `start`, `end`, `deadline` |
+| `DoubtReason`      | `unsure`, `year_added`, `not_in_source`, `shortened`, `conflict`                                                                                           |
+| `DiscardReason`    | `prefilter`, `irrelevant`, `dismissed`                                                                                                                     |
+| `ChannelKind`      | `text`, `announcement`                                                                                                                                     |
+| `PingPolicy`       | `never`, `new`, `featured`                                                                                                                                 |
+| `OutboxAction`     | `create`, `update`, `pin`, `unpin`, `crosspost`, `remind`, `archive`, `delete`                                                                             |
+| `OutboxStatus`     | `pending`, `paused`, `sent`, `failed`, `needs_review`, `skipped`                                                                                           |
+| `PostKind`         | `main`, `reminder`                                                                                                                                         |
+| `ProgramKind`      | `incubator`, `accelerator`, `hackathon`, `mentoring`, `other`                                                                                              |
+| `ModerationAction` | `create`, `edit`, `publish`, `restore`, `reject`, `archive`, `withdraw`, `merge`, `feature`, `unfeature`, `dismiss`, `reopen`                              |
 
 ### 4.2 `entries` (owner `convex/entries/tables.ts`)
 
@@ -286,21 +288,22 @@ Search index: `search_text` on `searchText`, filter fields `status`, `type`.
 
 ### 4.3 `rawItems` (owner `convex/ingest/tables.ts`)
 
-| Field                 | Type                                                                                                                                                                                                                     | Notes                                                                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sourceKey`           | string                                                                                                                                                                                                                   |                                                                                                                                                        |
-| `externalId`          | string                                                                                                                                                                                                                   | Dedup key with `sourceKey`.                                                                                                                            |
-| `text`                | string                                                                                                                                                                                                                   | As received, not scrubbed (R3.4, D25); ≤ 20 000 chars. `eraseRawItem` (scraper slice) replaces it with the fixed marker `[usunięto na prośbę źródła]`. |
-| `url`                 | string?                                                                                                                                                                                                                  |                                                                                                                                                        |
-| `postedAt`            | number?                                                                                                                                                                                                                  |                                                                                                                                                        |
-| `receivedAt`          | number                                                                                                                                                                                                                   |                                                                                                                                                        |
-| `contentHash`         | string                                                                                                                                                                                                                   | SHA-256 hex of normalised text; cross-source hint only. `eraseRawItem` (scraper slice) replaces it with `erased`.                                      |
-| `state`               | `RawItemState`                                                                                                                                                                                                           | Transitions only via `transitionRawItem` (§10.5).                                                                                                      |
-| `discardReason`       | `DiscardReason`?                                                                                                                                                                                                         | Set iff `state: discarded`.                                                                                                                            |
-| `extraction`          | union, optional: `{ ok: true; provider: string; model: string; relevant: boolean; confidence: number; processedAt: number }` \| `{ ok: false; provider: string; model: string; errorCode: string; processedAt: number }` | `errorCode` = `AIProviderError` code (`timeout`, `bad_response`, …).                                                                                   |
-| `extractionStartedAt` | number?                                                                                                                                                                                                                  | Set by `claimRawItem` (§10.5).                                                                                                                         |
-| `entryId`             | `Id<"entries">`?                                                                                                                                                                                                         | Set iff `state: processed`.                                                                                                                            |
-| `submittedBy`         | `Id<"users">`?                                                                                                                                                                                                           | Form submissions.                                                                                                                                      |
+| Field                 | Type                                                                                                                                                                                                                     | Notes                                                                                                                                                                                                                                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sourceKey`           | string                                                                                                                                                                                                                   |                                                                                                                                                                                                                                                                                                                                             |
+| `externalId`          | string                                                                                                                                                                                                                   | Dedup key with `sourceKey`.                                                                                                                                                                                                                                                                                                                 |
+| `text`                | string                                                                                                                                                                                                                   | As received, not scrubbed (R3.4, D25); ≤ 20 000 chars. `eraseRawItem` (scraper slice) replaces it with the fixed marker `[usunięto na prośbę źródła]`.                                                                                                                                                                                      |
+| `url`                 | string?                                                                                                                                                                                                                  |                                                                                                                                                                                                                                                                                                                                             |
+| `postedAt`            | number?                                                                                                                                                                                                                  |                                                                                                                                                                                                                                                                                                                                             |
+| `receivedAt`          | number                                                                                                                                                                                                                   |                                                                                                                                                                                                                                                                                                                                             |
+| `contentHash`         | string                                                                                                                                                                                                                   | SHA-256 hex of normalised text; cross-source hint only. `eraseRawItem` (scraper slice) replaces it with `erased`.                                                                                                                                                                                                                           |
+| `state`               | `RawItemState`                                                                                                                                                                                                           | Transitions only via `transitionRawItem` (§10.5).                                                                                                                                                                                                                                                                                           |
+| `discardReason`       | `DiscardReason`?                                                                                                                                                                                                         | Set iff `state: discarded`.                                                                                                                                                                                                                                                                                                                 |
+| `extraction`          | union, optional: `{ ok: true; provider: string; model: string; relevant: boolean; confidence: number; processedAt: number }` \| `{ ok: false; provider: string; model: string; errorCode: string; processedAt: number }` | `errorCode` = an `AIProviderError` code (`config`, `timeout`, `unavailable`, `auth`, `rate_limited`, `bad_response`) or `internal`, `lost`, `daily_limit`. `provider` and `model` are `"none"` when no model was reached. `internal`, `lost`, `daily_limit` and `"none"` are written from PR B1 on, see [ai-form-fill.md](ai-form-fill.md). |
+| `suggestion`          | object?                                                                                                                                                                                                                  | What the model found: `{ fields, doubts }`, shape in [ai-form-fill.md](ai-form-fill.md) §3.3. Stored only together with `extraction.ok: true`. Nothing writes it before PR B1 of that spec, and from that PR on `eraseRawItem` removes it.                                                                                                  |
+| `extractionStartedAt` | number?                                                                                                                                                                                                                  | Set by `claimRawItem`, cleared on `manual` → `waiting_ai` (§10.5).                                                                                                                                                                                                                                                                          |
+| `entryId`             | `Id<"entries">`?                                                                                                                                                                                                         | Set iff `state: processed`.                                                                                                                                                                                                                                                                                                                 |
+| `submittedBy`         | `Id<"users">`?                                                                                                                                                                                                           | Form submissions.                                                                                                                                                                                                                                                                                                                           |
 
 Indexes: `by_source_externalId [sourceKey, externalId]`, `by_state [state, receivedAt]`,
 `by_contentHash [contentHash]`, `by_submittedBy [submittedBy, receivedAt]` (D29).
@@ -441,22 +444,22 @@ Source ids in pattern keys match `[a-z0-9-]+`; channel ids are digits only.
 
 ### 6.2 Keys and defaults
 
-| Key                             | Default | Checked by                                                                                | Backlog modes                                                                                                              |
-| ------------------------------- | ------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `scraping`                      | on      | scraper cron (4.2); also `ingestRaw` for `scraper` sources and `POST /ingest/run` `start` | none                                                                                                                       |
-| `scraping.source:<sourceKey>`   | on      | scraper cron (4.2); also `ingestRaw` for `scraper` sources and `POST /ingest/run` `start` | none                                                                                                                       |
-| `ingest.source:<sourceKey>`     | on      | `ingestRaw` (scraper slice), `POST /ingest/run` `start`                                   | none (lost by design)                                                                                                      |
-| `promo.source:<sourceKey>`      | on      | `toPublicEntry`, Discord render                                                           | none; attribution always stays                                                                                             |
-| `ai`                            | on      | `ingestRaw` scheduling (scraper slice), `extract` (3.4)                                   | `process` / `onlyNew`                                                                                                      |
-| `discord`                       | **off** | `enqueueDiscord`, `deliver`                                                               | `send` / `skip`                                                                                                            |
-| `discord.channel:<channelId>`   | on      | same                                                                                      | `send` / `skip`                                                                                                            |
-| `discord.crosspost:<channelId>` | on      | same, `crosspost` rows only                                                               | `send` / `skip`                                                                                                            |
-| `sponsoring`                    | **off** | visibility (§10.3), enqueue, `insertEntry`, `patchEntry`                                  | none; off stops new sponsored entries/posts and hides them on site/MCP/feeds, but deletes nothing already on Discord (D32) |
-| `reminders`                     | on      | reminders (4.6)                                                                           | none                                                                                                                       |
-| `digest`                        | on      | digest (5.4)                                                                              | none                                                                                                                       |
-| `mcp`                           | on      | `api/mcp.ts` (3.5)                                                                        | none                                                                                                                       |
-| `submitForm`                    | on      | form mutation (3.4)                                                                       | none                                                                                                                       |
-| `registration`                  | **off** | auth callback                                                                             | none                                                                                                                       |
+| Key                             | Default | Checked by                                                                                                                                           | Backlog modes                                                                                                              |
+| ------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `scraping`                      | on      | scraper cron (4.2); also `ingestRaw` for `scraper` sources and `POST /ingest/run` `start`                                                            | none                                                                                                                       |
+| `scraping.source:<sourceKey>`   | on      | scraper cron (4.2); also `ingestRaw` for `scraper` sources and `POST /ingest/run` `start`                                                            | none                                                                                                                       |
+| `ingest.source:<sourceKey>`     | on      | `ingestRaw` (scraper slice), `POST /ingest/run` `start`                                                                                              | none (lost by design)                                                                                                      |
+| `promo.source:<sourceKey>`      | on      | `toPublicEntry`, Discord render                                                                                                                      | none; attribution always stays                                                                                             |
+| `ai`                            | on      | `ingestRaw` scheduling (scraper slice), `extract` (stub); from PR B1 of [ai-form-fill.md](ai-form-fill.md) on `start` checks it instead (§4.1 there) | `process` / `onlyNew`                                                                                                      |
+| `discord`                       | **off** | `enqueueDiscord`, `deliver`                                                                                                                          | `send` / `skip`                                                                                                            |
+| `discord.channel:<channelId>`   | on      | same                                                                                                                                                 | `send` / `skip`                                                                                                            |
+| `discord.crosspost:<channelId>` | on      | same, `crosspost` rows only                                                                                                                          | `send` / `skip`                                                                                                            |
+| `sponsoring`                    | **off** | visibility (§10.3), enqueue, `insertEntry`, `patchEntry`                                                                                             | none; off stops new sponsored entries/posts and hides them on site/MCP/feeds, but deletes nothing already on Discord (D32) |
+| `reminders`                     | on      | reminders (4.6)                                                                                                                                      | none                                                                                                                       |
+| `digest`                        | on      | digest (5.4)                                                                                                                                         | none                                                                                                                       |
+| `mcp`                           | on      | `api/mcp.ts` (3.5)                                                                                                                                   | none                                                                                                                       |
+| `submitForm`                    | on      | form mutation (3.4)                                                                                                                                  | none                                                                                                                       |
+| `registration`                  | **off** | auth callback                                                                                                                                        | none                                                                                                                       |
 
 ### 6.3 Backlog semantics (plan §4.11)
 
@@ -473,8 +476,9 @@ Execution (D34): `setSwitch` writes `switches` + `switchLog` (with the backlog c
   characters plus a URL) and one Convex transaction reads at most 16 MiB: code that stores raw items
   must keep a whole row near that size.
 - **`ai` on:** backlog = `rawItems` `waiting_ai` received no later than the switch change. `process` →
-  schedule `extract` per item; item n of the backlog runs at the time of the change + n × 2 s.
-  `onlyNew` → `transitionRawItem(→ manual)`. Count × `AI_COST_PER_ITEM_USD` is shown by 3.2.
+  schedule `extract` per item (`start` from PR B1 of [ai-form-fill.md](ai-form-fill.md) on); item n of the backlog runs at the
+  time of the change + n × 2 s. `onlyNew` → `transitionRawItem(→ manual)` (from the same PR on, an item
+  with a live claim is skipped). Count × `AI_COST_PER_ITEM_USD` is shown by 3.2.
 - **`discord*` on:** backlog = `paused` rows in scope. A row is released (`pending` + scheduled) only
   when **all** its switches are on (`discord`, its channel, and for `crosspost` the crosspost switch).
   `skip` → `skipped` (`backlog_skipped`) only for rows that already existed when the mode was chosen;
@@ -485,8 +489,9 @@ Execution (D34): `setSwitch` writes `switches` + `switchLog` (with the backlog c
 
 Known limitations:
 
-- `ai` off does not cancel `extract` jobs already scheduled, so off → on(`process`) schedules the same
-  items twice. `extract` must check `ai`, then call `claimRawItem`, before it calls the model (3.4).
+- `ai` off does not cancel jobs already scheduled, so off → on(`process`) schedules the same
+  items twice. A run must check `ai`, then call `claimRawItem`, before the model is called (3.4:
+  [ai-form-fill.md](ai-form-fill.md) §4.1, planned).
 - With 200+ waiting items, an ingest racing the switch change can leave an item in `waiting_ai` with
   no job; the next off → on picks it up.
 - A release chain of one key may release rows that a later `skip` of another key meant to drop.
@@ -581,12 +586,13 @@ Checks run in this order: auth (401) → size (413) → JSON/schema (400) → so
 switch (202) → items. `/ingest/run` shares the first four checks, then refuses a source
 that is not a `scraper` (403). It answers 200 even with a switch off.
 
-- **URLs:** `z.url` with `https` still accepts forms such as `https://user:pass@host`; decide before
-  showing such links (3.4).
+- **URLs:** `z.url` with `https` still accepts forms such as `https://user:pass@host`. For links a
+  model proposes, 3.4 settles this in [ai-form-fill.md](ai-form-fill.md) §5.3 (planned).
 - **Dedup:** `(sourceKey, externalId)` via `by_source_externalId`.
 - **Core:** `ingestRaw(ctx: MutationCtx, { sourceKey, items, submittedBy? }) → IngestResult[]` in
   `convex/ingest/core.ts` (scraper slice; 3.4 extends it): switch check → dedup → insert `waiting_ai` (text as received, D25)
-  (or `discarded`/`prefilter`) → schedule `extract` if `ai` is on.
+  (or `discarded`/`prefilter`) → schedule `extract` if `ai` is on (from PR B1 of [ai-form-fill.md](ai-form-fill.md) on:
+  `start`, 2 s apart within a batch).
   Adapters: `ingestHandler` and in-Convex scrapers (actions) call
   **`internal.ingest.mutations.ingestBatch({ sourceKey, items })`** (scraper slice; 3.4 extends it). An
   external scraper source does not call it directly: it sends items to `/ingest` and reports its runs to
@@ -920,41 +926,48 @@ helpers, crons and `deliver` call `enqueueDiscord`/`skipOutboxRows`.
 
 `transitionRawItem(ctx, id, to, extra)` enforces:
 
-| From         | To           | By                                                                                                                                                                                                                                                                                                                                                                            | Extra                                                                    |
-| ------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| (insert)     | `waiting_ai` | `ingestRaw`                                                                                                                                                                                                                                                                                                                                                                   | –                                                                        |
-| (insert)     | `discarded`  | `ingestRaw` pre-filter                                                                                                                                                                                                                                                                                                                                                        | `discardReason: prefilter`                                               |
-| `waiting_ai` | `processed`  | `extract`, relevant                                                                                                                                                                                                                                                                                                                                                           | `entryId` (pending entry via `insertEntry`), `extraction` `{ ok: true }` |
-| `waiting_ai` | `discarded`  | `extract`, `relevant:false` and `confidence ≥ 0.7`                                                                                                                                                                                                                                                                                                                            | `irrelevant`, `extraction` `{ ok: true }`                                |
-| `waiting_ai` | `manual`     | `extract` error/invalid response (`extraction` `{ ok: false, errorCode }`), `relevant:false` with `confidence < 0.7`, or a relevant reply that cannot become an entry, such as a missing summary (`{ ok: true }`); `ai` backlog `onlyNew` (no `extraction`); `eraseRawItem`, on the way to `discarded` (no `extraction`); a moderator picks the item up or dismisses it (3.2) |                                                                          |
-| `manual`     | `processed`  | moderator creates the entry by hand (3.2)                                                                                                                                                                                                                                                                                                                                     | `entryId`                                                                |
-| `manual`     | `discarded`  | moderator dismisses (3.2); `eraseRawItem`                                                                                                                                                                                                                                                                                                                                     | `dismissed`                                                              |
-| `discarded`  | `manual`     | moderator restores (3.2)                                                                                                                                                                                                                                                                                                                                                      | –                                                                        |
+| From         | To           | By                                                                                                                                                                                                                                                                                                             | Extra                                                                                                             |
+| ------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| (insert)     | `waiting_ai` | `ingestRaw`                                                                                                                                                                                                                                                                                                    | –                                                                                                                 |
+| (insert)     | `discarded`  | `ingestRaw` pre-filter                                                                                                                                                                                                                                                                                         | `discardReason: prefilter`                                                                                        |
+| `waiting_ai` | `discarded`  | no caller: every model reply ends in the queue ([ai-form-fill.md](ai-form-fill.md) §1, A4); kept for automatic discarding (§14 there), only for `relevant:false` with `confidence ≥ 0.7`                                                                                                                       | `irrelevant`, `extraction` `{ ok: true }`                                                                         |
+| `waiting_ai` | `manual`     | a model run that ends (planned, [ai-form-fill.md](ai-form-fill.md) §4.1), with any reply, complete or not, "irrelevant" included, or with an error; `ai` backlog `onlyNew` (no `extraction`); `eraseRawItem`, on the way to `discarded` (no `extraction`); a moderator picks the item up or dismisses it (3.2) | optional `extraction` (`{ ok: true }` or `{ ok: false, errorCode }`); optional `suggestion`, only with `ok: true` |
+| `manual`     | `waiting_ai` | a moderator asks the model again: `fillRawItem` (planned, [ai-form-fill.md](ai-form-fill.md) §4.2)                                                                                                                                                                                                             | none; clears `extraction`, `suggestion` and `extractionStartedAt`                                                 |
+| `manual`     | `processed`  | moderator creates the entry by hand (3.2)                                                                                                                                                                                                                                                                      | `entryId`                                                                                                         |
+| `manual`     | `discarded`  | moderator dismisses (3.2); `eraseRawItem`                                                                                                                                                                                                                                                                      | `dismissed`                                                                                                       |
+| `discarded`  | `manual`     | moderator restores (3.2)                                                                                                                                                                                                                                                                                       | –                                                                                                                 |
 
 `IRRELEVANT_DISCARD_MIN_CONFIDENCE = 0.7` is exported. `id: null` is an insert, with the item in
 `extra.item`. A wrong move → `conflict`, a wrong `extra` → `invalid`; check `state` first, because a
 late result can get either. `processed` checks that the entry exists, not that it is `pending`.
 
 `claimRawItem(ctx, id) → boolean` sets `extractionStartedAt` on a `waiting_ai` item and returns
-`true`. It returns `false` for a missing item, another state, or a claim younger than 10 minutes (the
-longest a Convex action may run). It does not check the `ai` switch.
+`true`. It returns `false` for a missing item, another state, or a live claim:
+`hasLiveClaim(item, now)`, a claim younger than `CLAIM_TTL_MS` (10 minutes). It does not check the `ai`
+switch. 10 minutes because `ai/config.ts` caps a call at 4 × 120 s plus short waits, about 8 minutes;
+raising those caps means raising this one.
 
 ### 10.6 AI extraction contract
 
 - `convex/ai/schemas/entryExtraction.ts`: `ENTRY_EXTRACTION_SCHEMA_NAME = "entryExtraction"`, Zod
   `EntryExtraction`, every property **required and nullable**: `relevant: boolean`,
-  `confidence: number (0–1)`, `type: EntryType | null`, `title`, `summary`, `organizer`, `location`,
-  `url`, `amountText`: `string | null`, `isOnline: boolean | null`, `tags: string[]`,
-  `stages: Stage[]`, `amountMaxPln: number | null`, `cost: Cost | null`, `startsAt`, `endsAt`,
-  `deadline`: ISO 8601 date-time with offset `| null`.
-- The schema is a strict object: an unknown key makes the reply `bad_response`. `url` accepts any
-  string, so 3.4 must turn a non-https value into "no url". Range checks live here, not in the table.
+  `confidence: number` (how sure the model is about `relevant`), `type: EntryType | null`, `title`,
+  `summary`, `organizer`, `location`, `url`, `amountText`: `string | null`, `isOnline: boolean | null`,
+  `tags: string[]`, `stages: Stage[]`, `amountMaxPln: number | null`, `cost: Cost | null`, `startsAt`,
+  `endsAt`, `deadline`: `null` or `{ year: number | null, month: number, day: number, time: string | null,
+quote: string }` (`time` is "HH:MM", Warsaw wall clock), and `unsure`: names of fields the model itself
+  is not sure about.
+- All objects are strict: an unknown key makes the reply `bad_response`. No number has a range in the
+  schema, because some providers may refuse the JSON Schema limits; ranges are checked in code, and
+  which links are kept is decided there too ([ai-form-fill.md](ai-form-fill.md) §5, planned).
 - `convex/ai/mock.ts`: markers are recognised **anywhere** in the prompt (prompts put instructions
   before the text): `[mock:error]` (`unavailable`), `[mock:timeout]`, `[mock:bad_response]` (a reply
   that fails the schema → `bad_response`) and `[mock:variant=<name>]`, which picks the fixture
   `<schemaName>:<name>`. Fixtures: `summary`, `entryExtraction` (relevant Łódź grant),
   `entryExtraction:irrelevant` (`relevant:false`, `confidence:0.9`), `entryExtraction:lowconf`
-  (`relevant:false`, `confidence:0.4`), `entryExtraction:partial` (relevant, most fields `null`).
+  (`relevant:false`, `confidence:0.4`), `entryExtraction:partial` (relevant, most fields `null`),
+  `entryExtraction:doubtful` (a date without a year, `unsure: ["location"]`) and
+  `entryExtraction:hostile` (HTML in the title, a link and an `amountText` that are not in the text).
 
 ### 10.7 Personal data: known limitation (D25)
 
@@ -997,7 +1010,7 @@ mismatch; otherwise XOR over every character, no early exit).
 | `switches`                | `switches`, `switchLog`                          | `queries.ts` `get`/`publicState`, `mutations.ts` `set`, `cli.ts` `set` (real)                                                                               | 2.1; UI 3.2                                                                                                                                                     |
 | `discord`                 | `discordRoutes`, `discordPosts`, `discordOutbox` | `actions.ts` `deliver`, `crons.ts` `retry` (stubs)                                                                                                          | 3.3                                                                                                                                                             |
 | `ingest`                  | `rawItems`                                       | `httpHandler.ts` (`ingestHandler`, `ingestRunHandler`), `contract.ts` (real)                                                                                | scraper slice (adds `core.ts`, `mutations.ts`, `cli.ts`, real `httpHandler.ts`); 3.4 extends                                                                    |
-| `extraction`              | –                                                | `actions.ts` `extract` (stub)                                                                                                                               | 3.4                                                                                                                                                             |
+| `extraction`              | –                                                | `actions.ts` `extract` (stub)                                                                                                                               | 3.4: [ai-form-fill.md](ai-form-fill.md) §4.1                                                                                                                    |
 | `sources`                 | `sources`                                        | `seed.ts`, `cli.ts` `rotateIngestToken`/`setIngestTokenHash`/`revokeIngestToken`, `queries.ts` `getIngestTokenHash` (real); `crons.ts` `checkHealth` (real) | 2.1; scraper slice (`createSource`, `getRunState`, `getHealthAlert`, `mutations.ts` `reportRun`, `actions.ts`, `checkHealth`, all real); in-Convex scrapers 4.2 |
 | `programs`                | `programs`                                       | –                                                                                                                                                           | 3.6                                                                                                                                                             |
 | `submit` (frontend)       | –                                                | –                                                                                                                                                           | 3.4                                                                                                                                                             |
@@ -1069,8 +1082,9 @@ for 3.3.
   `source_mismatch` when the body `source` differs from the token's `sourceKey`. `ingestRaw` checks
   duplicates and length, inserts with `transitionRawItem` and sets `receivedAt = Date.now()` in the
   mutation.
-- 3.4: `submit` rate limit 10/24 h (`rate_limited`), `submitForm` switch; extends `ingestRaw` with the
-  pre-filter and `submittedBy`.
+- 3.4, first part (the model fills the queue form): [ai-form-fill.md](ai-form-fill.md).
+- 3.4, second part: `submit` rate limit 10/24 h (`rate_limited`), `submitForm` switch; extends `ingestRaw`
+  with the pre-filter and `submittedBy`.
 - External senders (4.1): the wa-worker reads its per-source token from `INGEST_TOKEN`; on 401 keep the items and re-send them after the token is updated.
 - 3.5: MCP server info includes the repository URL (AGPL §13); `sponsored` and attribution in every
   result; a readable message when `mcp` is off. Import the MCP SDK only from `api/mcp.ts`.
@@ -1137,7 +1151,7 @@ Shared names that feature work relies on (D31).
 | `publicEntry.ts`                   | `type PublicEntry`, `publicEntryValidator`, `toPublicEntry`                                                                                                                   |
 | `visibility.ts`                    | `isListed`, `isViewable`, `isSiteOnly`                                                                                                                                        |
 | `discordOutbox.ts`                 | `enqueueDiscord`, `skipOutboxRows`, `resolveRoute`, `pauseInScope`, `releasePaused`, `recheckOutboxRow`, `readMainPost`, `type SendCheck`, `type EnqueueResult`, `type Route` |
-| `rawItems.ts`                      | `transitionRawItem`, `claimRawItem`, `IRRELEVANT_DISCARD_MIN_CONFIDENCE`                                                                                                      |
+| `rawItems.ts`                      | `transitionRawItem`, `claimRawItem`, `hasLiveClaim`, `CLAIM_TTL_MS`, `IRRELEVANT_DISCARD_MIN_CONFIDENCE`                                                                      |
 | `sources.ts`                       | `getSourceByKey`                                                                                                                                                              |
 | `random.ts`                        | `randomAlphanumeric` (not for secrets)                                                                                                                                        |
 | `ingestToken.ts`                   | `generateIngestToken`, `parseIngestToken`, `hashIngestToken`, `timingSafeEqualHex`                                                                                            |
@@ -1151,39 +1165,39 @@ Shared names that feature work relies on (D31).
 
 ### Convex functions
 
-| Name                                                                                                                                       | Kind             | State           |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- | --------------- |
-| `api.health.queries.ping` → `{ ok: true }`                                                                                                 | publicQuery      | real            |
-| `api.switches.queries.publicState` → `{ registration, submitForm, mcp, sponsoring }`                                                       | publicQuery      | real            |
-| `api.switches.mutations.set({ key, enabled, reason?, backlog? })`                                                                          | adminMutation    | real            |
-| `internal.switches.queries.get({ key })`                                                                                                   | internalQuery    | real            |
-| `internal.switches.cli.set({ key, enabled, reason?, backlog? })`                                                                           | internalMutation | real            |
-| `internal.switches.backlog.processBatch({ key, mode, cursor? })` (`mode`: `BacklogMode \| "pause"`)                                        | internalMutation | real            |
-| `api.accounts.queries.me({})` → `{ role, email? } \| null`                                                                                 | publicQuery      | real            |
-| `api.accounts.mutations.setRole({ userId, role })`                                                                                         | adminMutation    | real            |
-| `internal.accounts.cli.grantRole({ email, role })`                                                                                         | internalMutation | real            |
-| `internal.accounts.mutations.reserveCodeEmail({ email, newAccount })`                                                                      | internalMutation | real            |
-| `internal.sources.seed.run({})`                                                                                                            | internalMutation | real            |
-| `internal.sources.cli.rotateIngestToken({ sourceKey })` → `{ token }`                                                                      | internalAction   | real            |
-| `internal.sources.cli.setIngestTokenHash({ sourceKey, tokenHash })` (called by `rotateIngestToken` only)                                   | internalMutation | real            |
-| `internal.sources.cli.revokeIngestToken({ sourceKey })`                                                                                    | internalMutation | real            |
-| `internal.sources.queries.getIngestTokenHash({ sourceKey })` → `string \| null`                                                            | internalQuery    | real            |
-| `internal.sources.crons.checkHealth({})`                                                                                                   | internalMutation | real            |
-| `api.entries.queries.list` / `getBySlug` / `upcoming` / `search` (§10.2, all with `includeSiteOnly?`; `list` also `excludeNews?`, `sort?`) | publicQuery      | stub → 3.1      |
-| `internal.entries.crons.expireFeatured({ cursor? })`, `internal.entries.crons.archivePastDeadline({ cursor? })`                            | internalMutation | stub → 3.1      |
-| `internal.discord.actions.deliver({ outboxId })`                                                                                           | internalAction   | stub → 3.3      |
-| `internal.discord.crons.retry({})`                                                                                                         | internalMutation | stub → 3.3      |
-| `internal.extraction.actions.extract({ rawItemId })`                                                                                       | internalAction   | stub → 3.4      |
-| `internal.ingest.mutations.ingestBatch({ sourceKey, items })`                                                                              | internalMutation | real            |
-| `api.ingest.mutations.submit({ text, url? })`                                                                                              | userMutation     | **3.4 creates** |
-| `ingestRaw` in `convex/ingest/core.ts`                                                                                                     | plain function   | real            |
-| `internal.sources.cli.createSource({ key, name, kind, noCrosspost, newsSiteOnly, attribution? })`                                          | internalMutation | real            |
-| `internal.sources.mutations.reportRun({ sourceKey, foundCount, error? })` (effects as `finish`, §7)                                        | internalMutation | real            |
-| `internal.sources.queries.getRunState({ sourceKey })` (kind and the `start` answer's `enabled`)                                            | internalQuery    | real            |
-| `internal.sources.queries.getHealthAlert({ sourceKey })` (name, last run, count, last good, error, admin e-mails)                          | internalQuery    | real            |
-| `internal.sources.actions.sendHealthAlert({ sourceKey })`                                                                                  | internalAction   | real            |
-| `internal.ingest.cli.eraseRawItem({ sourceKey, externalId })` → `{ state }`                                                                | internalMutation | real            |
-| `api.auth.signIn`, `api.auth.signOut`, `api.auth.isAuthenticated`, `internal.auth.store`                                                   | Convex Auth      | real            |
+| Name                                                                                                                                       | Kind             | State                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- | --------------------------------------------------------------------------- |
+| `api.health.queries.ping` → `{ ok: true }`                                                                                                 | publicQuery      | real                                                                        |
+| `api.switches.queries.publicState` → `{ registration, submitForm, mcp, sponsoring }`                                                       | publicQuery      | real                                                                        |
+| `api.switches.mutations.set({ key, enabled, reason?, backlog? })`                                                                          | adminMutation    | real                                                                        |
+| `internal.switches.queries.get({ key })`                                                                                                   | internalQuery    | real                                                                        |
+| `internal.switches.cli.set({ key, enabled, reason?, backlog? })`                                                                           | internalMutation | real                                                                        |
+| `internal.switches.backlog.processBatch({ key, mode, cursor? })` (`mode`: `BacklogMode \| "pause"`)                                        | internalMutation | real                                                                        |
+| `api.accounts.queries.me({})` → `{ role, email? } \| null`                                                                                 | publicQuery      | real                                                                        |
+| `api.accounts.mutations.setRole({ userId, role })`                                                                                         | adminMutation    | real                                                                        |
+| `internal.accounts.cli.grantRole({ email, role })`                                                                                         | internalMutation | real                                                                        |
+| `internal.accounts.mutations.reserveCodeEmail({ email, newAccount })`                                                                      | internalMutation | real                                                                        |
+| `internal.sources.seed.run({})`                                                                                                            | internalMutation | real                                                                        |
+| `internal.sources.cli.rotateIngestToken({ sourceKey })` → `{ token }`                                                                      | internalAction   | real                                                                        |
+| `internal.sources.cli.setIngestTokenHash({ sourceKey, tokenHash })` (called by `rotateIngestToken` only)                                   | internalMutation | real                                                                        |
+| `internal.sources.cli.revokeIngestToken({ sourceKey })`                                                                                    | internalMutation | real                                                                        |
+| `internal.sources.queries.getIngestTokenHash({ sourceKey })` → `string \| null`                                                            | internalQuery    | real                                                                        |
+| `internal.sources.crons.checkHealth({})`                                                                                                   | internalMutation | real                                                                        |
+| `api.entries.queries.list` / `getBySlug` / `upcoming` / `search` (§10.2, all with `includeSiteOnly?`; `list` also `excludeNews?`, `sort?`) | publicQuery      | stub → 3.1                                                                  |
+| `internal.entries.crons.expireFeatured({ cursor? })`, `internal.entries.crons.archivePastDeadline({ cursor? })`                            | internalMutation | stub → 3.1                                                                  |
+| `internal.discord.actions.deliver({ outboxId })`                                                                                           | internalAction   | stub → 3.3                                                                  |
+| `internal.discord.crons.retry({})`                                                                                                         | internalMutation | stub → 3.3                                                                  |
+| `internal.extraction.actions.extract({ rawItemId })`                                                                                       | internalAction   | stub → 3.4; arguments and siblings in [ai-form-fill.md](ai-form-fill.md) §4 |
+| `internal.ingest.mutations.ingestBatch({ sourceKey, items })`                                                                              | internalMutation | real                                                                        |
+| `api.ingest.mutations.submit({ text, url? })`                                                                                              | userMutation     | **3.4 creates**                                                             |
+| `ingestRaw` in `convex/ingest/core.ts`                                                                                                     | plain function   | real                                                                        |
+| `internal.sources.cli.createSource({ key, name, kind, noCrosspost, newsSiteOnly, attribution? })`                                          | internalMutation | real                                                                        |
+| `internal.sources.mutations.reportRun({ sourceKey, foundCount, error? })` (effects as `finish`, §7)                                        | internalMutation | real                                                                        |
+| `internal.sources.queries.getRunState({ sourceKey })` (kind and the `start` answer's `enabled`)                                            | internalQuery    | real                                                                        |
+| `internal.sources.queries.getHealthAlert({ sourceKey })` (name, last run, count, last good, error, admin e-mails)                          | internalQuery    | real                                                                        |
+| `internal.sources.actions.sendHealthAlert({ sourceKey })`                                                                                  | internalAction   | real                                                                        |
+| `internal.ingest.cli.eraseRawItem({ sourceKey, externalId })` → `{ state }`                                                                | internalMutation | real                                                                        |
+| `api.auth.signIn`, `api.auth.signOut`, `api.auth.isAuthenticated`, `internal.auth.store`                                                   | Convex Auth      | real                                                                        |
 
 `eraseRawItem` (scraper slice) keeps the row, moves `waiting_ai` and `manual` items to `discarded`, and does not touch the entry: withdraw the entry first.
 
@@ -1213,7 +1227,7 @@ Names from [list-and-moderation.md](list-and-moderation.md). None of them is bui
 ### AI
 
 `ENTRY_EXTRACTION_SCHEMA_NAME`, `EntryExtraction`; mock markers `[mock:error]`, `[mock:timeout]`,
-`[mock:bad_response]`, `[mock:variant=irrelevant|lowconf|partial]`.
+`[mock:bad_response]`, `[mock:variant=irrelevant|lowconf|partial|doubtful|hostile]`.
 
 ### Switch keys
 
@@ -1225,18 +1239,18 @@ Names from [list-and-moderation.md](list-and-moderation.md). None of them is bui
 
 ### Env vars
 
-| Where          | Name                                                                                                            | Secret    | Used by                              |
-| -------------- | --------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------ |
-| Convex         | `SITE_URL`                                                                                                      | no        | Convex Auth; links in Discord embeds |
-| Convex         | `JWT_PRIVATE_KEY`, `JWKS`                                                                                       | key yes   | Convex Auth                          |
-| Convex         | `EMAIL_PROVIDER`, `EMAIL_FROM`                                                                                  | no        | `sendEmail`                          |
-| Convex         | `EMAIL_API_KEY`                                                                                                 | yes       | `sendEmail` (`resend`)               |
-| Convex         | `DISCORD_BOT_TOKEN`                                                                                             | yes       | `deliver` (3.3)                      |
-| Convex         | `AI_PROVIDER`, `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`, `AI_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_STRUCTURED_MODE` | key yes   | AI layer                             |
-| Convex         | `AI_COST_PER_ITEM_USD` (optional)                                                                               | no        | backlog estimate                     |
-| Vercel runtime | `CONVEX_URL`, `SITE_URL`                                                                                        | no        | `api/*`                              |
-| Frontend       | `VITE_CONVEX_URL`, `VITE_COMMIT_SHA`                                                                            | no        | existing; source link                |
-| wa-worker      | `KOMPAS_INGEST_URL`, `INGEST_TOKEN` (per-source token from `rotateIngestToken`, D16)                            | token yes | 4.1                                  |
+| Where          | Name                                                                                                                                                                        | Secret    | Used by                              |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------ |
+| Convex         | `SITE_URL`                                                                                                                                                                  | no        | Convex Auth; links in Discord embeds |
+| Convex         | `JWT_PRIVATE_KEY`, `JWKS`                                                                                                                                                   | key yes   | Convex Auth                          |
+| Convex         | `EMAIL_PROVIDER`, `EMAIL_FROM`                                                                                                                                              | no        | `sendEmail`                          |
+| Convex         | `EMAIL_API_KEY`                                                                                                                                                             | yes       | `sendEmail` (`resend`)               |
+| Convex         | `DISCORD_BOT_TOKEN`                                                                                                                                                         | yes       | `deliver` (3.3)                      |
+| Convex         | `AI_PROVIDER`, `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`, `AI_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_STRUCTURED_MODE`, `AI_TEMPERATURE` and `AI_REASONING_EFFORT` (both optional) | key yes   | AI layer                             |
+| Convex         | `AI_COST_PER_ITEM_USD` (optional)                                                                                                                                           | no        | backlog estimate                     |
+| Vercel runtime | `CONVEX_URL`, `SITE_URL`                                                                                                                                                    | no        | `api/*`                              |
+| Frontend       | `VITE_CONVEX_URL`, `VITE_COMMIT_SHA`                                                                                                                                        | no        | existing; source link                |
+| wa-worker      | `KOMPAS_INGEST_URL`, `INGEST_TOKEN` (per-source token from `rotateIngestToken`, D16)                                                                                        | token yes | 4.1                                  |
 
 No Convex env var holds an ingest token; tokens live hashed in `sources.ingestTokenHash` (D16).
 
