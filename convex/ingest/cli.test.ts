@@ -217,6 +217,66 @@ describe("eraseRawItem", () => {
     });
   });
 
+  const EXTRACTION = {
+    ok: true,
+    provider: "mock",
+    model: "mock-1",
+    relevant: true,
+    confidence: 0.9,
+    processedAt: 1,
+  } as const;
+  const SUGGESTION = {
+    fields: { organizer: "Jan Przykładowy" },
+    doubts: [
+      {
+        field: "organizer" as const,
+        reason: "unsure" as const,
+        quote: "kontakt: Jan Przykładowy",
+      },
+    ],
+  };
+
+  // A patch, because no move leads to a waiting item with a suggestion.
+  async function withSuggestion(t: T, state: Doc<"rawItems">["state"]) {
+    const id = await ingestedId(t);
+    await t.run((ctx) =>
+      ctx.db.patch(id, {
+        state,
+        extraction: EXTRACTION,
+        suggestion: SUGGESTION,
+      }),
+    );
+    return id;
+  }
+
+  it.each(["waiting_ai", "manual", "processed", "discarded"] as const)(
+    "removes the suggestion of a %s item and keeps the extraction",
+    async (state) => {
+      const t = await setup();
+      const id = await withSuggestion(t, state);
+
+      await erase(t);
+
+      const erased = await read(t, id);
+      expect(erased).not.toHaveProperty("suggestion");
+      expect(erased.extraction).toEqual(EXTRACTION);
+      expect(JSON.stringify(erased)).not.toContain("Przykładowy");
+    },
+  );
+
+  it("removes the suggestion of an item whose text was erased earlier", async () => {
+    const t = await setup();
+    const id = await ingestedId(t);
+    await erase(t);
+    const erased = await read(t, id);
+    await t.run((ctx) =>
+      ctx.db.patch(id, { extraction: EXTRACTION, suggestion: SUGGESTION }),
+    );
+
+    expect(await erase(t)).toEqual({ state: "discarded" });
+    expect(await read(t, id)).toEqual({ ...erased, extraction: EXTRACTION });
+  });
+
   it.each([
     ["an unknown externalId", SCRAPER, "calls/missing#1"],
     ["a source that never sent the item", OTHER, ITEM.externalId],

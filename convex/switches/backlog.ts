@@ -6,7 +6,7 @@ import { internalMutation, type MutationCtx } from "../_generated/server";
 import { EXTRACT_SPACING_MS } from "../extraction/pacing";
 import { pauseInScope, releasePaused } from "../lib/discordOutbox";
 import { appError } from "../lib/errors";
-import { transitionRawItem } from "../lib/rawItems";
+import { hasLiveClaim, transitionRawItem } from "../lib/rawItems";
 import {
   backlogScopeOf,
   isValidSwitchKey,
@@ -80,7 +80,10 @@ const processWaiting: BatchHandler = async (ctx, batch) => {
 
 const sendToManual: BatchHandler = async (ctx, batch) => {
   const { page, isDone, continueCursor } = await readWaiting(ctx, batch);
+  const now = Date.now();
   for (const item of page) {
+    // A running extraction ends the item itself; moving it now would drop a paid result.
+    if (hasLiveClaim(item, now)) continue;
     await transitionRawItem(ctx, item._id, "manual");
   }
   return nextStep(

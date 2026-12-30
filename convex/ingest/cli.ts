@@ -20,10 +20,16 @@ export const eraseRawItem = internalMutation({
       .unique();
     if (item === null) appError("not_found", "Unknown raw item");
 
-    if (item.text !== ERASED_TEXT || item.contentHash !== ERASED_HASH) {
+    if (
+      item.text !== ERASED_TEXT ||
+      item.contentHash !== ERASED_HASH ||
+      item.suggestion !== undefined
+    ) {
+      // The suggestion is taken from the text. `extraction` holds nothing from the source.
       await ctx.db.patch(item._id, {
         text: ERASED_TEXT,
         contentHash: ERASED_HASH,
+        suggestion: undefined,
       });
     }
 

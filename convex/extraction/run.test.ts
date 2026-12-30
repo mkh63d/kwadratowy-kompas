@@ -606,6 +606,51 @@ describe("races", () => {
     },
   );
 
+  it("stores the paid result of a run that onlyNew passed over", async () => {
+    const t = setup();
+    const run = await startedRun(t);
+    calls.during = async () => {
+      await setAi(t, false);
+      await t.mutation(internal.switches.cli.set, {
+        key: "ai",
+        enabled: true,
+        backlog: "onlyNew",
+      });
+      await t.mutation(internal.switches.backlog.processBatch, {
+        key: "ai",
+        mode: "onlyNew",
+      });
+      expect((await read(t, run.rawItemId)).state).toBe("waiting_ai");
+    };
+
+    await t.action(extract, run);
+
+    expect(await read(t, run.rawItemId)).toMatchObject({
+      state: "manual",
+      extraction: { ok: true },
+      suggestion: { fields: { type: "dofinansowanie" } },
+    });
+  });
+
+  it("brings nothing from the source back when the text is erased during the call", async () => {
+    const t = setup();
+    const run = await startedRun(t);
+    calls.during = () =>
+      t.mutation(internal.ingest.cli.eraseRawItem, {
+        sourceKey: "example-scraper",
+        externalId: "a",
+      });
+
+    await t.action(extract, run);
+    await finishJobs(t);
+
+    const item = await read(t, run.rawItemId);
+    expect(item.state).toBe("discarded");
+    expect(item).not.toHaveProperty("suggestion");
+    expect(item).not.toHaveProperty("extraction");
+    expect(JSON.stringify(item)).not.toContain("Zażółć");
+  });
+
   it("keeps the first result of a run that reports twice, then expires", async () => {
     const t = setup();
     const run = await startedRun(t);

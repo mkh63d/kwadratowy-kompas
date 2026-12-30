@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { AppErrorCode } from "../lib/errors";
 import type { OutboxAction, OutboxStatus, Role } from "../lib/enums";
+import { CLAIM_TTL_MS } from "../lib/rawItems";
 import { pauseInScope } from "../lib/discordOutbox";
 import { createUser } from "../lib/testing/fixtures";
 import schema from "../schema";
@@ -892,6 +893,49 @@ describe("ai backlog chains (§6.3)", () => {
     expect(items.some((item) => "extraction" in item)).toBe(false);
     await expect(batches(t)).resolves.toHaveLength(5);
     await expect(starts(t)).resolves.toStrictEqual([]);
+  });
+
+  const claim = (t: T, ids: Awaited<ReturnType<typeof seed>>, at: number) =>
+    t.run(async (ctx) => {
+      for (const id of ids) await ctx.db.patch(id, { extractionStartedAt: at });
+    });
+
+  it("onlyNew leaves a claimed item alone and moves one whose claim ran out", async () => {
+    const t = setup();
+    await set(t, false);
+    const [claimed, ranOut, free] = await seed(t, 3);
+    await claim(t, [claimed!], Date.now() - CLAIM_TTL_MS + 1000);
+    await claim(t, [ranOut!], Date.now() - CLAIM_TTL_MS);
+
+    await set(t, true, "onlyNew");
+    await step(t);
+
+    const states = new Map(
+      (await rawItems(t)).map((item) => [item._id, item.state]),
+    );
+    expect(states.get(claimed!)).toBe("waiting_ai");
+    expect(states.get(ranOut!)).toBe("manual");
+    expect(states.get(free!)).toBe("manual");
+  });
+
+  it("onlyNew passes whole pages of claimed items and ends", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const t = setup();
+    await set(t, false);
+    const ids = await seed(t, 120);
+    await claim(t, ids.slice(0, 100), Date.now());
+
+    await set(t, true, "onlyNew");
+    await finish(t);
+
+    const items = await rawItems(t);
+    expect(
+      items.filter((item) => item.state === "manual").map((item) => item._id),
+    ).toStrictEqual(ids.slice(100));
+    const runs = await batches(t);
+    expect(runs).toHaveLength(3);
+    expect(runs.every((job) => job.state.kind === "success")).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it.each(["process", "onlyNew"] as const)(
