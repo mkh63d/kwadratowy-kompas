@@ -363,6 +363,32 @@ describe("openai-compatible structured output", () => {
     expect(error.code).toBe("bad_response");
   });
 
+  it("rejects content sent as a list of chunks with bad_response", async () => {
+    const { provider } = setup(
+      {},
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              content: [
+                { type: "thinking", thinking: [] },
+                { type: "text", text: JSON.stringify(good) },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const error = await failure(
+      provider.generateStructuredOutput({
+        prompt: "x",
+        schema: notesSummary,
+        schemaName: "notesSummary",
+      }),
+    );
+    expect(error.code).toBe("bad_response");
+  });
+
   it("rejects a schema mismatch with bad_response and does not retry", async () => {
     const { provider, fetchMock } = setup(
       {},
@@ -398,21 +424,24 @@ describe("openai-compatible optional parameters", () => {
     ]);
   });
 
-  it("sends max_tokens, temperature and reasoning_effort as set", async () => {
-    const { provider, fetchMock } = setup(
-      { temperature: 0, reasoningEffort: "none" },
-      jsonResponse(completion(JSON.stringify(good))),
-    );
-    await provider.generateStructuredOutput({
-      ...structured,
-      maxTokens: 1500,
-    });
-    expect(requestBody(fetchMock)).toMatchObject({
-      max_tokens: 1500,
-      temperature: 0,
-      reasoning_effort: "none",
-    });
-  });
+  it.each(["json_schema", "json_object", "prompt"] as const)(
+    "sends max_tokens, temperature and reasoning_effort as set in %s mode",
+    async (structuredMode) => {
+      const { provider, fetchMock } = setup(
+        { structuredMode, temperature: 0, reasoningEffort: "none" },
+        jsonResponse(completion(JSON.stringify(good))),
+      );
+      await provider.generateStructuredOutput({
+        ...structured,
+        maxTokens: 1500,
+      });
+      expect(requestBody(fetchMock)).toMatchObject({
+        max_tokens: 1500,
+        temperature: 0,
+        reasoning_effort: "none",
+      });
+    },
+  );
 
   it("sends the configured ones with plain text and on a retry", async () => {
     const { provider, fetchMock } = setup(
