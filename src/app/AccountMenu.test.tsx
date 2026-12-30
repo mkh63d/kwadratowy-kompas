@@ -44,6 +44,16 @@ vi.mock("convex/react", () => ({
   },
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }));
+// The real screens load lazily, so they would appear at an unpredictable moment.
+vi.mock("../features/moderation/LazyScreens", () => {
+  const Screen = () => <p>Panel screen</p>;
+  return {
+    LazyEntryList: Screen,
+    LazyEntryPage: Screen,
+    LazyNewEntry: Screen,
+    LazyQueue: Screen,
+  };
+});
 vi.mock("../routes/HomePage", () => ({
   HomePage: () => <h1>Home page</h1>,
 }));
