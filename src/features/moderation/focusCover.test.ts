@@ -51,6 +51,40 @@ describe("holdFocus", () => {
     expect(scrolled).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["above the window", -500],
+    ["below the window", 5000],
+  ])("does not scroll for a field %s that the form moves", (_, top) => {
+    const { form, at } = page(top);
+    const settle = holdFocus(form)!;
+    at.field = top + 80;
+    settle();
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("holds the field's place when the focused button under it goes", () => {
+    document.body.innerHTML = `<form><div data-unit="title"><input /><button>Zgadza się</button></div></form>`;
+    const form = document.querySelector("form")!;
+    const input = form.querySelector("input")!;
+    const button = form.querySelector("button")!;
+    let top = 100;
+    box(input, () => top);
+    box(button, () => (button.isConnected ? 150 : 0));
+    vi.stubGlobal("scrollBy", vi.fn());
+    button.focus();
+
+    const settle = holdFocus(form)!;
+    top = 130;
+    button.remove();
+    settle();
+
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({
+      top: 30,
+      behavior: "instant",
+    });
+    expect(input).toHaveFocus();
+  });
+
   it("does nothing without the focus in the form", () => {
     const { form, input } = page(100);
     input.blur();

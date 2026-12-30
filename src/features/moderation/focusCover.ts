@@ -32,7 +32,7 @@ export function holdFocus(form: HTMLElement) {
 
   return () => {
     const shift = anchor.getBoundingClientRect().top - top;
-    if (shift) window.scrollBy({ top: shift, behavior: "instant" });
+    if (seen && shift) window.scrollBy({ top: shift, behavior: "instant" });
     if (!focused.isConnected) {
       const note = unit?.querySelector<HTMLElement>("[data-note]");
       (note ?? control)?.focus({ preventScroll: true });

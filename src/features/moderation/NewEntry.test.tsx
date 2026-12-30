@@ -1108,6 +1108,18 @@ describe("what a result put in the form", () => {
     expect(summary).toHaveFocus();
   });
 
+  it("moves the page once for one result", async () => {
+    mocks.item = rawItem({ state: "waiting_ai" });
+    const view = openRaw();
+    const summary = await screen.findByLabelText("Streszczenie");
+    const scrollBy = scrolls();
+    summary.focus();
+    place(summary, () => (field("Tytuł").getAttribute("value") ? 356 : 300));
+    await arrive(view, filled(FOUND));
+    change("Organizator", "Fundacja");
+    expect(scrollBy).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["no field has the focus", false],
     ["the person has changed something", true],
