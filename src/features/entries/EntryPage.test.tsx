@@ -576,7 +576,8 @@ describe("entry page", () => {
     server.loading = true;
     open();
     const shapes = () => document.querySelector("article ~ [aria-hidden]");
-    expect(shapes()).not.toBeNull();
+    // A taller loading page breaks the focus after Back.
+    expect(shapes()?.children).toHaveLength(1);
     live(() => {
       server.loading = false;
       serve({});

@@ -24,16 +24,17 @@ export function EntryRows({
   );
 }
 
-/** Still shapes in place of rows that are on their way. */
+/**
+ * A still shape in place of rows that are on their way. Only one: after Back, a
+ * taller page lets the browser restore an old position that hides the focused heading.
+ */
 export function RowPlaceholders() {
   return (
     <div aria-hidden="true" className={BLOCK}>
-      {[0, 1, 2].map((row) => (
-        <div key={row} className="min-h-24 px-4 py-4">
-          <div className="bg-raised h-3.5 w-3/4 rounded-full" />
-          <div className="bg-raised mt-4 h-3.5 w-1/2 rounded-full" />
-        </div>
-      ))}
+      <div className="px-4 py-4">
+        <div className="bg-raised h-3.5 w-3/4 rounded-full" />
+        <div className="bg-raised mt-4 h-3.5 w-1/2 rounded-full" />
+      </div>
     </div>
   );
 }
