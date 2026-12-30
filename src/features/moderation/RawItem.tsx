@@ -10,7 +10,14 @@ export type RawItemDetails = NonNullable<
 >;
 
 // Everything here comes from outside: it is rendered as text, never as markup.
-export function RawItem({ item }: { item: RawItemDetails }) {
+export function RawItem({
+  item,
+  textHidden = false,
+}: {
+  item: RawItemDetails;
+  /** While another copy of the text is shown, so that a screen reader meets one. */
+  textHidden?: boolean;
+}) {
   return (
     <>
       <Card className="space-y-2">
@@ -22,7 +29,10 @@ export function RawItem({ item }: { item: RawItemDetails }) {
         {item.erased ? (
           <p className="text-sm">Treść tej pozycji została usunięta.</p>
         ) : (
-          <p className="text-sm wrap-anywhere whitespace-pre-wrap">
+          <p
+            aria-hidden={textHidden || undefined}
+            className="text-sm wrap-anywhere whitespace-pre-wrap"
+          >
             {item.text}
           </p>
         )}

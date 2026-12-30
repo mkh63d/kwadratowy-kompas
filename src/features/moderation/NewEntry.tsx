@@ -12,6 +12,7 @@ import {
 } from "./formSupport";
 import { LINK_CLASS } from "./linkClass";
 import { RawItem, type RawItemDetails } from "./RawItem";
+import { SourceText } from "./SourceText";
 import { useNewEntry, type Done } from "./useNewEntry";
 
 const isOpen = (state: RawItemState) =>
@@ -49,10 +50,14 @@ function Editor({
   item,
   takeFocus = false,
   onDone,
+  sourceOpen = false,
+  onSourceOpenChange,
 }: {
   item?: RawItemDetails;
   takeFocus?: boolean;
   onDone?: () => void;
+  sourceOpen?: boolean;
+  onSourceOpenChange?: (open: boolean) => void;
 }) {
   const entry = useNewEntry(item);
   const [focusOnMount] = useState(takeFocus);
@@ -96,6 +101,13 @@ function Editor({
           onSubmit={(event) => event.preventDefault()}
           className="space-y-4"
         >
+          {item && !item.erased && onSourceOpenChange && (
+            <SourceText
+              text={item.text}
+              open={sourceOpen}
+              onOpenChange={onSourceOpenChange}
+            />
+          )}
           <EntryForm
             values={entry.values}
             errors={problem.errors}
@@ -164,6 +176,7 @@ function FromRawItem({ rawItemId }: { rawItemId: string }) {
   // Stays true: someone else using the item must not remove the typed text.
   const [wasOpen, setWasOpen] = useState(false);
   if (item && isOpen(item.state) && !wasOpen) setWasOpen(true);
+  const [sourceOpen, setSourceOpen] = useState(false);
 
   return (
     <>
@@ -178,8 +191,14 @@ function FromRawItem({ rawItemId }: { rawItemId: string }) {
           </p>
         )}
       </div>
-      {item && <RawItem item={item} />}
-      {item && wasOpen && <Editor item={item} />}
+      {item && <RawItem item={item} textHidden={sourceOpen} />}
+      {item && wasOpen && (
+        <Editor
+          item={item}
+          sourceOpen={sourceOpen}
+          onSourceOpenChange={setSourceOpen}
+        />
+      )}
     </>
   );
 }

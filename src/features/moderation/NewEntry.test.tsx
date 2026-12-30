@@ -600,6 +600,119 @@ describe("/panel/wpisy/nowy?surowa=", () => {
   });
 });
 
+describe("the source text within reach", () => {
+  const TOGGLE = "Pokaż tekst źródła";
+  const panel = () => screen.queryByRole("region", { name: "Tekst źródła" });
+  const readableCopies = () =>
+    screen
+      .getAllByText(/Nabór <b>trwa<\/b>/)
+      .filter((node) => !node.closest("[aria-hidden]"));
+
+  async function openItem() {
+    mocks.item = rawItem();
+    const view = openRaw();
+    await title();
+    return { ...view, user: userEvent.setup() };
+  }
+
+  it("shows the text as text, once for a screen reader", async () => {
+    const { container, user } = await openItem();
+    expect(panel()).not.toBeInTheDocument();
+    expect(readableCopies()).toHaveLength(1);
+
+    await user.click(button(TOGGLE));
+
+    expect(button(TOGGLE)).toHaveAttribute("aria-expanded", "true");
+    expect(button(TOGGLE)).toHaveFocus();
+    expect(button(TOGGLE)).toHaveAttribute("aria-controls", panel()!.id);
+    expect(panel()!.textContent).toBe(
+      "Nabór <b>trwa</b>\n<img src=x onerror=alert(1)>",
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(readableCopies()).toStrictEqual([panel()]);
+
+    await user.click(button(TOGGLE));
+
+    expect(button(TOGGLE)).toHaveAttribute("aria-expanded", "false");
+    expect(panel()).not.toBeInTheDocument();
+    expect(readableCopies()).toHaveLength(1);
+  });
+
+  it("brings the opened text into view", async () => {
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
+    const { user } = await openItem();
+
+    await user.click(button(TOGGLE));
+
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+    expect(scroll.mock.contexts).toStrictEqual([panel()]);
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
+
+  it("goes from the button into the text and back with Escape", async () => {
+    const { user } = await openItem();
+    button(TOGGLE).focus();
+    await user.keyboard("{Enter}");
+    await user.tab();
+    expect(panel()).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+
+    expect(panel()).not.toBeInTheDocument();
+    expect(button(TOGGLE)).toHaveFocus();
+  });
+
+  it("leaves typed text and focus alone", async () => {
+    const { user } = await openItem();
+    await user.click(button(TOGGLE));
+    await user.type(field("Tytuł"), "Moje");
+
+    await user.keyboard("{Escape}");
+
+    expect(panel()).not.toBeInTheDocument();
+    expect(field("Tytuł")).toHaveFocus();
+    expect(field("Tytuł")).toHaveValue("Moje");
+  });
+
+  it("publishes its height for as long as it is there", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 300, 64),
+    );
+    const height = () =>
+      document.documentElement.style.getPropertyValue("--sticky-status-height");
+    const { unmount } = await openItem();
+    expect(height()).toBe("64px");
+
+    unmount();
+
+    expect(height()).toBe("");
+    vi.restoreAllMocks();
+  });
+
+  it("leaves the text readable once the form is gone", async () => {
+    const { user } = await openItem();
+    await user.click(button(TOGGLE));
+
+    await user.click(button("Odrzuć pozycję"));
+
+    expect(panel()).not.toBeInTheDocument();
+    expect(readableCopies()).toHaveLength(1);
+  });
+
+  it.each([
+    ["an erased item", "/panel/wpisy/nowy?surowa=raw1"],
+    ["a blank form", "/panel/wpisy/nowy"],
+  ])("has no button for %s", async (_, path) => {
+    mocks.item = rawItem({ erased: true, text: "", url: undefined });
+    open(path);
+    await title();
+    expect(
+      screen.queryByRole("button", { name: TOGGLE }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("the way back to the queue", () => {
   it("is offered after saving", async () => {
     open();
