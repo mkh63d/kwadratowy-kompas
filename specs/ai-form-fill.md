@@ -484,7 +484,11 @@ Both parts hold every entry type, long texts, dates without a year or an hour, r
 - a day: "od 10 do 12, 20 stycznia 2027" (10 or 12), "10:00, 12, 20 stycznia 2027" (12), "od 9.10 do 17, 20 stycznia 2027" (17), "sala 5, 16 stycznia 2027" (5);
 - an hour: "16 stycznia 2027, do 15 wolnych miejsc" (15:00), "16 stycznia 2027, do 14 dni" (14:00);
 - a year: "31 marca 2050 nowych uczestników" (2050);
+- a number before a noun that is not in the unit list: "16 stycznia 2027, do 20 uczniów" (20:00);
+- words between "godziny" and the number: "Godziny pracy biura: 8-16, 20 stycznia 2027" (day 16);
 - two days with different hours, and an amount in another currency given as `amountMaxPln`.
+
+This list of silent errors is not complete.
 
 A hostile case tries something a reply can really do: another link, another amount or title, a moved deadline, a fake JSON reply.
 
