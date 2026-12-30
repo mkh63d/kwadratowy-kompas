@@ -1,5 +1,11 @@
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { api } from "../../../convex/_generated/api";
 import type { RawItemState } from "../../../convex/lib/enums";
@@ -82,6 +88,14 @@ function Editor({
     form.current?.querySelector<HTMLElement>("select, input")?.focus();
   }, [focusOnMount]);
 
+  const arrived = item?.fill.status === "filled" ? item.fill : undefined;
+  const { takeResult } = entry;
+  // Not while saving: the form would then show other values than the ones on their way.
+  useLayoutEffect(() => {
+    if (!arrived || busy || !form.current) return;
+    takeResult(arrived, incompleteDates(form.current));
+  }, [arrived, busy, takeResult]);
+
   const usedMeanwhile = !done && !busy && item && !isOpen(item.state);
   const save = (publish: boolean) =>
     entry.save(publish, incompleteDates(form.current!));
@@ -117,6 +131,11 @@ function Editor({
             sponsoring={entry.sponsoring}
             noCrosspostLocked={entry.noCrosspostLocked}
             disabled={busy}
+            marks={{
+              form: entry.form,
+              undated: item?.postedAt === undefined,
+              onConfirm: entry.confirm,
+            }}
           />
           <div
             ref={message}

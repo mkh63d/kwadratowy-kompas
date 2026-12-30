@@ -6,8 +6,28 @@ import type {
   ModerationAction,
   RawItemState,
   Stage,
+  SuggestedField,
   WithdrawReason,
 } from "../../../convex/lib/enums";
+
+/** The labels of the fields a suggestion can fill. */
+export const UNIT_LABELS: Record<SuggestedField, string> = {
+  type: "Rodzaj",
+  title: "Tytuł",
+  summary: "Streszczenie",
+  organizer: "Organizator",
+  location: "Miejsce",
+  isOnline: "Online",
+  url: "Link do strony organizatora",
+  start: "Data rozpoczęcia",
+  end: "Data zakończenia",
+  deadline: "Termin zapisów lub zgłoszeń",
+  tags: "Tagi",
+  stages: "Etap projektu",
+  cost: "Koszt udziału",
+  amountText: "Kwota (opis)",
+  amountMaxPln: "Maksymalna kwota w złotych",
+};
 
 export const STAGE_LABELS: Record<Stage, string> = {
   idea: "Pomysł",

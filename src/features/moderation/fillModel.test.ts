@@ -226,6 +226,15 @@ describe("3: a result arrives after a change", () => {
     });
   });
 
+  it("leaves the form it was given as it was", () => {
+    const form = opened();
+    const marks = { ...form.marks };
+
+    editFill(form, { title: "a" });
+
+    expect(form.marks).toStrictEqual(marks);
+  });
+
   it("counts a change that was typed back", () => {
     const back = editFill(editFill(newFill(), { title: "a" }), { title: "" });
 

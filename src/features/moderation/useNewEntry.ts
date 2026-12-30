@@ -1,20 +1,26 @@
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { hasEnded } from "../../../convex/lib/entryDates";
+import type { SuggestedField } from "../../../convex/lib/enums";
 import { errorCodeOf } from "../../lib/errors";
 import { useSubmit } from "../account/useSubmit";
 import {
   applyDateOnlyRule,
-  EMPTY_VALUES,
   ENDED_MESSAGE,
   endingField,
-  isAllowedUrl,
   toEntryFields,
-  updateValues,
   type FieldErrors,
   type FormValues,
 } from "./entryFormModel";
+import {
+  confirmDoubt,
+  editFill,
+  newFill,
+  receiveResult,
+  type FillResult,
+  type FormFill,
+} from "./fillModel";
 import { serverMessage, type Problem } from "./formSupport";
 import type { RawItemDetails } from "./RawItem";
 
@@ -29,22 +35,29 @@ export function useNewEntry(item: RawItemDetails | undefined) {
   const sponsoring =
     useQuery(api.switches.queries.publicState, {})?.sponsoring === true;
   const noCrosspostLocked = item?.noCrosspostLocked ?? false;
-  const [values, setValues] = useState<FormValues>(() => ({
-    ...EMPTY_VALUES,
-    url: isAllowedUrl(item?.url) ? item.url : "",
-  }));
+  const [form, setForm] = useState<FormFill>(() => newFill(item?.url));
+  const { values } = form;
   const [problem, setProblem] = useState<Problem>({ errors: {} });
   const [done, setDone] = useState<Done | null>(null);
   const { busy, submit } = useSubmit();
 
   function change(patch: Partial<FormValues>, incomplete: FieldErrors) {
-    setValues((previous) => updateValues(previous, patch, incomplete));
+    setForm((previous) => editFill(previous, patch, incomplete));
   }
+
+  const takeResult = useCallback(
+    (result: FillResult, incomplete: FieldErrors) =>
+      setForm((previous) => receiveResult(previous, result, incomplete)),
+    [],
+  );
+
+  const confirm = (unit: SuggestedField) =>
+    setForm((previous) => confirmDoubt(previous, unit));
 
   function save(publish: boolean, incomplete: FieldErrors) {
     if (busy) return;
     const ready = applyDateOnlyRule(values, incomplete);
-    setValues(ready);
+    setForm({ ...form, values: ready });
     const checked = toEntryFields(ready, {
       sponsoring,
       noCrosspostLocked,
@@ -81,7 +94,10 @@ export function useNewEntry(item: RawItemDetails | undefined) {
   }
 
   return {
+    form,
     values,
+    takeResult,
+    confirm,
     change,
     save,
     dismissItem,

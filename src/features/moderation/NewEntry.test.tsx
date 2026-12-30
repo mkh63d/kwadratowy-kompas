@@ -62,6 +62,8 @@ const rawItem = (patch: Partial<RawItemDetails> = {}) =>
     receivedAt: Date.UTC(2026, 11, 1, 12),
     erased: false,
     noCrosspostLocked: false,
+    fill: { status: "none" },
+    canFill: false,
     history: [
       {
         action: "reopen",
@@ -774,4 +776,320 @@ it("shows a raw item whose dates are unusable", async () => {
   openRaw();
   await title();
   expect(screen.getByText("example-scraper")).toBeInTheDocument();
+});
+
+type Fill = Extract<RawItemDetails["fill"], { status: "filled" }>;
+
+const filled = (
+  fields: Fill["fields"],
+  doubts: Fill["doubts"] = [],
+  at = 1,
+): Fill => ({
+  status: "filled",
+  at,
+  fields,
+  doubts,
+  unsureRelevant: false,
+  test: false,
+});
+
+describe("what a result put in the form", () => {
+  const FOUND: Fill["fields"] = {
+    type: "event",
+    title: "Spotkanie",
+    summary: "Krótko",
+    location: "Łódź",
+    start: { date: "2027-05-10", time: "17:00" },
+  };
+
+  async function openFilled(
+    fields: Fill["fields"] = FOUND,
+    doubts: Fill["doubts"] = [],
+    patch: Partial<RawItemDetails> = {},
+  ) {
+    mocks.item = rawItem({ fill: filled(fields, doubts), ...patch });
+    const view = openRaw();
+    await title();
+    return view;
+  }
+  async function arrive(
+    view: ReturnType<typeof open>,
+    fill: Fill,
+    patch: Partial<RawItemDetails> = {},
+  ) {
+    mocks.item = rawItem({ fill, ...patch });
+    await view.refresh();
+  }
+  const agree = (name: string) => button(`Zgadza się: ${name}`);
+
+  it("shows the values and says which fields hold them", async () => {
+    await openFilled();
+    expect(field("Tytuł")).toHaveValue("Spotkanie");
+    expect(field("Tytuł")).toHaveAccessibleDescription("Z AI");
+    expect(field("Rodzaj")).toHaveAccessibleDescription("Z AI");
+    expect(
+      screen.queryByRole("button", { name: /Zgadza się/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("gives the item's own link no note", async () => {
+    await openFilled({ ...FOUND, url: "https://example.org/other" });
+    const link = field("Link do strony organizatora");
+    expect(link).toHaveValue("https://example.org/nabor");
+    expect(link).not.toHaveAttribute("aria-describedby");
+  });
+
+  it.each([
+    ["an item without a result", () => (mocks.item = rawItem()), openRaw],
+    ["an entry written from nothing", () => {}, () => open()],
+  ])("adds no note to %s", async (_, prepare, show) => {
+    prepare();
+    show();
+    await title();
+    change("Data rozpoczęcia", "2027-05-10");
+    for (const label of ["Rodzaj", "Tytuł", "Data rozpoczęcia"]) {
+      expect(field(label)).not.toHaveAttribute("aria-describedby");
+    }
+    expect(screen.queryByText(/AI/)).not.toBeInTheDocument();
+  });
+
+  it.each<[Fill["doubts"][number], string]>([
+    [{ field: "title", reason: "unsure" }, "Sprawdź: AI nie jest pewne."],
+    [
+      { field: "title", reason: "shortened" },
+      "Sprawdź: tekst był za długi i został skrócony.",
+    ],
+    [
+      { field: "title", reason: "not_in_source", quote: "Nabór" },
+      "Sprawdź: tekst nie potwierdza tego dosłownie.",
+    ],
+    [
+      { field: "start", reason: "not_in_source", quote: "10 maja" },
+      "Sprawdź: tekst nie potwierdza tego dosłownie. AI wskazało: „10 maja”.",
+    ],
+    [
+      { field: "start", reason: "year_added", quote: "10 maja" },
+      "Sprawdź rok, bo nie wynika wprost z tekstu: „10 maja”. Nie znamy daty publikacji.",
+    ],
+    [
+      { field: "start", reason: "conflict" },
+      "Sprawdź obie daty: AI podało koniec przed początkiem.",
+    ],
+  ])("words the doubt %o", async (doubt, words) => {
+    const end = { date: "2027-05-09" };
+    await openFilled({ ...FOUND, end }, [
+      doubt,
+      ...(doubt.reason === "conflict"
+        ? [{ field: "end" as const, reason: doubt.reason }]
+        : []),
+    ]);
+    const label = doubt.field === "start" ? "Data rozpoczęcia" : "Tytuł";
+    expect(field(label)).toHaveAccessibleDescription(words);
+    expect(agree(label)).toHaveTextContent("Zgadza się");
+  });
+
+  it("does not speak of the publication date when it is known", async () => {
+    await openFilled(
+      FOUND,
+      [{ field: "start", reason: "year_added", quote: "10 maja" }],
+      { postedAt: Date.UTC(2026, 11, 1) },
+    );
+    expect(field("Data rozpoczęcia")).toHaveAccessibleDescription(
+      "Sprawdź rok, bo nie wynika wprost z tekstu: „10 maja”.",
+    );
+  });
+
+  it.each(["Data rozpoczęcia", "Godzina rozpoczęcia"])(
+    "has one note for a date and its time, which editing the %s removes",
+    async (label) => {
+      await openFilled(FOUND, [{ field: "start", reason: "unsure" }]);
+      const note = "Sprawdź: AI nie jest pewne.";
+      expect(screen.getAllByText(note)).toHaveLength(1);
+      expect(field("Data rozpoczęcia")).toHaveAccessibleDescription(note);
+      expect(field("Godzina rozpoczęcia")).toHaveAccessibleDescription(note);
+      change(label, label.startsWith("Data") ? "2027-05-11" : "18:00");
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+      expect(field("Data rozpoczęcia")).not.toHaveAttribute("aria-describedby");
+      expect(field("Godzina rozpoczęcia")).not.toHaveAttribute(
+        "aria-describedby",
+      );
+    },
+  );
+
+  it("removes the doubt on agreement and keeps the value from later results", async () => {
+    const doubts: Fill["doubts"] = [{ field: "title", reason: "unsure" }];
+    const view = await openFilled(FOUND, doubts);
+    await userEvent.click(agree("Tytuł"));
+    expect(screen.getByText("Sprawdzone")).toHaveFocus();
+    expect(field("Tytuł")).toHaveValue("Spotkanie");
+    expect(field("Tytuł")).toHaveAccessibleDescription("Sprawdzone");
+    expect(
+      screen.queryByRole("button", { name: /Zgadza się/ }),
+    ).not.toBeInTheDocument();
+
+    await arrive(view, filled({ ...FOUND, title: "Inny" }, doubts, 2));
+    expect(field("Tytuł")).toHaveValue("Spotkanie");
+    expect(field("Tytuł")).toHaveAccessibleDescription("Sprawdzone");
+
+    await userEvent.type(field("Tytuł"), "!");
+    expect(field("Tytuł")).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("confirms a date together with its time, from the keyboard", async () => {
+    await openFilled(FOUND, [{ field: "start", reason: "unsure" }]);
+    agree("Data rozpoczęcia").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByText("Sprawdzone")).toHaveFocus();
+    expect(field("Godzina rozpoczęcia")).toHaveValue("17:00");
+    expect(field("Godzina rozpoczęcia")).toHaveAccessibleDescription(
+      "Sprawdzone",
+    );
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("reads an error and a note at the same field", async () => {
+    await openFilled(
+      { ...FOUND, deadline: { date: "2027-05-20" }, isOnline: true },
+      [{ field: "deadline", reason: "unsure" }],
+    );
+    await userEvent.click(button("Zapisz jako szkic"));
+    const deadline = field("Termin zapisów lub zgłoszeń");
+    expect(deadline).toHaveAttribute("aria-invalid", "true");
+    expect(deadline).toHaveAccessibleDescription(
+      expect.stringMatching(
+        /^Zapisy kończą się .+ Sprawdź: AI nie jest pewne\.$/,
+      ),
+    );
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("notes the checkboxes and every other field a result can fill", async () => {
+    await openFilled(
+      {
+        ...FOUND,
+        start: { date: "2027-05-10" },
+        organizer: "Fundacja",
+        isOnline: true,
+        tags: ["a"],
+        stages: ["idea"],
+        cost: "free",
+        amountText: "5 zł",
+        amountMaxPln: 5,
+        deadline: { date: "2027-05-01" },
+      },
+      [{ field: "stages", reason: "unsure" }],
+    );
+    for (const label of [
+      "Streszczenie",
+      "Organizator",
+      "Miejsce",
+      "Online",
+      "Data zakończenia",
+      "Termin zapisów lub zgłoszeń",
+      "Godzina terminu",
+      "Tagi",
+      "Koszt udziału",
+      "Kwota (opis)",
+      "Maksymalna kwota w złotych",
+    ]) {
+      expect(field(label)).toHaveAccessibleDescription(
+        expect.stringMatching(/Z AI$|Dodane automatycznie/),
+      );
+    }
+    for (const stage of ["Pomysł", "MVP", "Skalowanie"]) {
+      expect(field(stage)).toHaveAccessibleDescription(
+        "Sprawdź: AI nie jest pewne.",
+      );
+    }
+    await userEvent.click(field("MVP"));
+    expect(field("Pomysł")).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("says what is missing, following the type", async () => {
+    await openFilled({ title: "Nabór" }, [], { url: undefined });
+    const missing = "AI nie znalazło tego w tekście.";
+    for (const label of [
+      "Rodzaj",
+      "Streszczenie",
+      "Organizator",
+      "Link do strony organizatora",
+    ]) {
+      expect(field(label)).toHaveAccessibleDescription(missing);
+    }
+    expect(field("Data rozpoczęcia")).not.toHaveAttribute("aria-describedby");
+    await userEvent.selectOptions(field("Rodzaj"), "Wydarzenie");
+    expect(field("Data rozpoczęcia")).toHaveAccessibleDescription(missing);
+    expect(field("Miejsce")).toHaveAccessibleDescription(missing);
+    await userEvent.click(field("Online"));
+    expect(field("Miejsce")).not.toHaveAttribute("aria-describedby");
+    await userEvent.selectOptions(field("Rodzaj"), "Konkurs");
+    expect(field("Data rozpoczęcia")).not.toHaveAttribute("aria-describedby");
+    expect(field("Termin zapisów lub zgłoszeń")).toHaveAccessibleDescription(
+      missing,
+    );
+  });
+
+  it("says that an end was added by the rule", async () => {
+    await openFilled({ ...FOUND, start: { date: "2027-05-10" } });
+    expect(field("Data zakończenia")).toHaveValue("2027-05-10");
+    const note = "Dodane automatycznie: ten sam dzień co początek.";
+    expect(field("Data zakończenia")).toHaveAccessibleDescription(note);
+    expect(field("Godzina zakończenia")).toHaveAccessibleDescription(note);
+    change("Data zakończenia", "2027-05-11");
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it("fills an untouched form when the result arrives, without moving focus", async () => {
+    mocks.item = rawItem({ state: "waiting_ai" });
+    const view = openRaw();
+    (await title()).focus();
+    await arrive(view, filled(FOUND));
+    expect(field("Tytuł")).toHaveValue("Spotkanie");
+    expect(field("Tytuł")).toHaveAccessibleDescription("Z AI");
+    expect(field("Tytuł")).toHaveFocus();
+  });
+
+  it("changes nothing when the result arrives after a change", async () => {
+    mocks.item = rawItem({ state: "waiting_ai" });
+    const view = openRaw();
+    await userEvent.type(await title(), "Mój");
+    await arrive(view, filled(FOUND));
+    expect(field("Tytuł")).toHaveValue("Mój");
+    expect(field("Streszczenie")).toHaveValue("");
+    expect(screen.queryByText(/AI/)).not.toBeInTheDocument();
+  });
+
+  it("changes nothing when a date is half-typed as the result arrives", async () => {
+    mocks.item = rawItem({ state: "waiting_ai" });
+    const view = openRaw();
+    await title();
+    halfType("Data rozpoczęcia");
+    await arrive(view, filled(FOUND));
+    expect(field("Data rozpoczęcia")).toHaveValue("");
+    expect(field("Tytuł")).toHaveValue("");
+  });
+
+  it("takes no result while saving", async () => {
+    let fail: (error: Error) => void = () => {};
+    mocks.create.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    const view = await openFilled();
+    await userEvent.click(button("Zapisz jako szkic"));
+    await arrive(view, filled({ ...FOUND, title: "Inny" }, [], 2));
+    expect(field("Tytuł")).toHaveValue("Spotkanie");
+    // Nothing was saved and nothing was changed, so the newer result then applies.
+    await act(() => {
+      fail(new Error("offline"));
+      return Promise.resolve();
+    });
+    expect(field("Tytuł")).toHaveValue("Inny");
+  });
+
+  it("saves the fields and nothing about the result", async () => {
+    await openFilled(FOUND, [{ field: "title", reason: "unsure" }]);
+    await userEvent.click(button("Zapisz jako szkic"));
+    expect(sentFields()).toStrictEqual(
+      expect.objectContaining({ title: "Spotkanie", type: "event" }),
+    );
+    expect(JSON.stringify(sentFields())).not.toMatch(/unsure|doubt|AI/);
+  });
 });
