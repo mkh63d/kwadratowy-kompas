@@ -321,7 +321,7 @@ range across New Year, shows no year. `<time dateTime>` as in `mainDate`.
   (`on-paper`).
 - **Header card:** type, labels, `BigText`, `h1`, summary, organizer. "Zobacz aktualne okazje" (no such
   entry), the error card and the offline text are in it too, under the `h1`.
-- **Facts card:** a `dl` with "Kwota", "Miejsce", then "Termin: Bez terminu" (no closing date, not for news),
+- **Facts card:** a `dl` with "Kwota", "Miejsce", then "Termin: Bez terminu" (no main date, not for news),
   "Początek", "Koniec", "Zapisy do" or "Zgłoszenia do", "Opublikowano"; then the organizer link with
   `buttonClass("primary")`, in the archive `"secondary"`, and the host it leads to. With no fact and no link
   there is no card and no second column.
@@ -354,8 +354,9 @@ range across New Year, shows no year. `<time dateTime>` as in `mainDate`.
 
 ### 5.5 States
 
-Loading: "Wczytuję…" in the live region, plus still, `aria-hidden` placeholder rows (under the header card on
-the entry page). Empty, offline and error: a card with the text, and a button where there is one. A failed query shows "Coś poszło
+Loading: "Wczytuję…" in the live region, plus one still, `aria-hidden` placeholder row (under the header card
+on the entry page, which meanwhile keeps room above the `h1`). One row, because after Back a taller loading
+page lets the browser restore a position that hides the focused `h1`. Empty, offline and error: a card with the text, and a button where there is one. A failed query shows "Coś poszło
 nie tak. Spróbuj ponownie." with "Wczytaj ponownie" on `/`, `/w/:slug` and `/newsy`. Disconnected: the banner
 from N1. The copy of before N2 stays, except "Wszystkie
 okazje" for the list heading. New words: "Okazje" (the back link), "Szczegóły", "Kwota", "Termin" and the

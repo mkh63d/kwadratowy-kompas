@@ -445,15 +445,15 @@ hit its cap is shown as "200+" or "1000+", and the cost as "co najmniej".
 
 ### 5.2 States
 
-| State         | Behaviour                                                                                                                                      |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading       | text in a `role="status"` region; layout and heading are already there                                                                         |
-| Empty         | a sentence and, where it helps, one action                                                                                                     |
-| Error         | a failed query → `RouteError` (exists); a failed mutation → message next to the form, input kept                                               |
-| Offline       | no Convex URL: heading plus one sentence; no Convex hook is called                                                                             |
-| Disconnected  | the banner (`BackendStatus`) also appears when the connection is lost for more than 10 s later on; a save in progress says it is still waiting |
-| Signed out    | prompt with a link to `/konto?powrot=<path>`; only a path that starts with `/panel` is accepted                                                |
-| No permission | message and the name of the needed role                                                                                                        |
+| State         | Behaviour                                                                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading       | text in a `role="status"` region; layout and heading are already there                                                                                          |
+| Empty         | a sentence and, where it helps, one action                                                                                                                      |
+| Error         | a failed query → `RouteError` (exists), on the reader pages a retry ([new-look.md](new-look.md) §5.5); a failed mutation → message next to the form, input kept |
+| Offline       | no Convex URL: heading plus one sentence; no Convex hook is called                                                                                              |
+| Disconnected  | the banner (`BackendStatus`) also appears when the connection is lost for more than 10 s later on; a save in progress says it is still waiting                  |
+| Signed out    | prompt with a link to `/konto?powrot=<path>`; only a path that starts with `/panel` is accepted                                                                 |
+| No permission | message and the name of the needed role                                                                                                                         |
 
 ### 5.3 Polish copy
 
