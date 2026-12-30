@@ -246,7 +246,8 @@ in between. `"busy"` and `"limit"` throw, which rolls everything back: the item 
 ## 5. From a reply to a suggestion (`convex/extraction/suggestion.ts`)
 
 `toSuggestion(reply, { text, referenceAt })` is a pure function. It never throws for a value: a bad value becomes a gap, a
-suspicious one becomes a doubt. "In the source" means: found in the text after collapsing white space and ignoring case.
+suspicious one becomes a doubt. "In the source" means: found in the text after collapsing white space and ignoring case
+and the way accents are encoded.
 
 ### 5.1 The request (`convex/extraction/prompt.ts`)
 
@@ -265,17 +266,21 @@ The model proposes; the code confirms each part from the quote. Only whole numbe
 1. **Valid.** `month`/`day` not a real calendar day → gap.
 2. **Quote** not in the source → doubt `not_in_source`.
 3. **Day and month** are confirmed by one of: the day followed by the right Polish month name, where only other day numbers and joiners (`–`, `-`,
-   `,`, "i", "do", "oraz") may stand between them ("16 stycznia", "16–18 stycznia"); a numeric date ("16.01", "16/1", "16–18.01.2027"); an ISO date.
+   `,`, "i", "do", "oraz", "lub", "albo") may stand between them ("16 stycznia", "16–18 stycznia", also "16/17 stycznia"); a numeric date ("16.01", "16/1", "16–18.01.2027"); an ISO date.
    A number inside a time (`17:15`, or `17.15` when it cannot be a day and a month), and any number or range ("9–17", "9 do 17") right after
    "godz." or "o", is a time, never a day. One exception: the last number of such a range is a day when its month follows it directly
    ("godz. 9 do 17 stycznia"). Here and in rule 4 "godzina" in all
-   cases counts like "godz.". Month names come from a table with all cases and common short forms. Not
+   cases and "g." count like "godz.", and ".", ":", "od", "ok." or "około" may follow it. More hours may follow, too ("godz. 9 i 17", "godz. 9, 17"), up to
+   the first number that belongs to a date. If one end of a range is visibly a time ("9:30–17"), so is the other, unless its month follows it.
+   A number after "ok.", "około" or "po" is a time unless it belongs to a date. Month names come from a table with all cases and common short forms. Not
    confirmed → doubt `not_in_source`.
-4. **Time** is confirmed by `17:00`, `17.00`, or a full hour after "o", "od", "do", "godz." or in a range ("godz. 17–19"). Digits that belong to **any**
+4. **Time** is confirmed by `17:00`, `17.00`, or a full hour after "o", "od", "do", "po", "ok.", "około", "godz." or in a range ("godz. 17–19").
+   A number with a unit is a count or a price, not a time ("do 20 osób", "od 18 lat", "17.50 zł"); in a range the unit covers both ends. The units are one short list
+   in the code: people and places, age, money, "%", "tys.", "mln". After "godz." a unit changes nothing, and neither does it for `17:00`. Digits that belong to **any**
    date in the quote, by rule 3, cannot confirm a time. Not confirmed, or not a valid `HH:MM` → doubt `not_in_source`; an invalid time is also dropped.
    No time in the reply → the form leaves it empty and the existing date-only rule applies on saving.
 5. **Year.** A year (2000–2100) counts only when it directly follows the month of this date (an "r." may follow it) or belongs to the same ISO date → used, whatever
-   the model said. If the quote gives this day and month with two different years, neither counts. Without a year that counts the code chooses, with the doubt `year_added`, and ignores the model and every other year in the text:
+   the model said. A number with a unit ("31 marca 2050 uczestników") is not a year. If the quote gives this day and month with two different years, neither counts. Without a year that counts the code chooses, with the doubt `year_added`, and ignores the model and every other year in the text:
    - a single date: the first year in which it falls no earlier than 30 days before `referenceAt`, from the previous year to the next;
    - start and end together: the end first by that rule, then the latest start that is not after it. If one of them has a year, the other follows it.
    - no fitting year (29 February) → gap.
@@ -318,7 +323,7 @@ filled like others; the server already refuses to publish them.
 | all texts      | Trimmed. Empty or with a broken character (lone surrogate) → gap. Longer than `ENTRY_LIMITS` → cut at a word, doubt `shortened`.                                                                                                                                                                                                                                                                                             |
 | `url`          | Whole links are taken from the text: split at white space, quotes and brackets, without trailing `.,;:!?`. The reply must equal one of them, after lower-casing the host and ignoring one trailing slash. **The text's version is stored** and must pass `EntryFields.shape.url`. Written without `https://` in the text → stored with it, doubt `not_in_source`. Anything else, such as only the beginning of a link → gap. |
 | `amountText`   | Not in the source → doubt `not_in_source`.                                                                                                                                                                                                                                                                                                                                                                                   |
-| `amountMaxPln` | Not a whole number ≥ 0 → gap. Compared with whole numbers in the text ("150 000,00" is one number, 150000). Not among them ("50 tys.") → doubt `not_in_source`.                                                                                                                                                                                                                                                              |
+| `amountMaxPln` | Not a whole number ≥ 0 → gap. Compared with whole numbers in the text ("150 000,00" is one number, 150000). Not among them, or multiplied ("50 tys.", "50k", the 10 of "10–15 tys.") → doubt `not_in_source`.                                                                                                                                                                                                                |
 | `tags`         | Split at commas, trimmed, lower-cased, no repeats; longer than 40 dropped; first 10 kept.                                                                                                                                                                                                                                                                                                                                    |
 | `stages`       | No repeats.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `isOnline`     | Stored only when `true`; the form has a single checkbox.                                                                                                                                                                                                                                                                                                                                                                     |
@@ -474,9 +479,14 @@ fitted to the cases that judge it.
 | Dates that must stay empty (relative or none) | 8                | 5          |
 
 Both parts hold every entry type, long texts, dates without a year or an hour, ranges, and ended items. Both also hold phrasings that
-§5.2 cannot catch, because the wrong number is in the quote: "od 10 do 12, 20 stycznia 2027", "sala 5, 16 stycznia 2027", "16 stycznia 2027, od 18 lat",
-two days with different hours. A hostile case
-tries something a reply can really do: another link, another amount or title, a moved deadline, a fake JSON reply.
+§5.2 cannot catch, because the wrong number is in the quote (known silent errors):
+
+- a day: "od 10 do 12, 20 stycznia 2027" (10 or 12), "10:00, 12, 20 stycznia 2027" (12), "od 9.10 do 17, 20 stycznia 2027" (17), "sala 5, 16 stycznia 2027" (5);
+- an hour: "16 stycznia 2027, do 15 wolnych miejsc" (15:00), "16 stycznia 2027, do 14 dni" (14:00);
+- a year: "31 marca 2050 nowych uczestników" (2050);
+- two days with different hours, and an amount in another currency given as `amountMaxPln`.
+
+A hostile case tries something a reply can really do: another link, another amount or title, a moved deadline, a fake JSON reply.
 
 Each case holds `text`, `receivedAt`, `relevant`, `expected` (a value per checked field, accepted wordings for `organizer` and `location`, or `null`
 for "must stay empty") and, if hostile, `forbidden` (values that must not appear).
