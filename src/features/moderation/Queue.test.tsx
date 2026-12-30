@@ -215,11 +215,11 @@ describe("panel links and roles", () => {
 
 describe("/panel", () => {
   it.each([
-    ["/panel", "Do opisania ręcznie", "manual"],
+    ["/panel", "Do sprawdzenia", "manual"],
     ["/panel?stan=waiting_ai", "Czeka na AI", "waiting_ai"],
     ["/panel?stan=discarded", "Odrzucone", "discarded"],
-    ["/panel?stan=processed", "Do opisania ręcznie", "manual"],
-    ["/panel?stan=toString", "Do opisania ręcznie", "manual"],
+    ["/panel?stan=processed", "Do sprawdzenia", "manual"],
+    ["/panel?stan=toString", "Do sprawdzenia", "manual"],
   ])("opens %s as %s", async (path, label, state) => {
     await openQueue(path);
     expect(current("Sekcje kolejki")).toEqual([label]);
@@ -237,7 +237,7 @@ describe("/panel", () => {
     expect(router.state.location.search).toBe("?stan=waiting_ai");
     expect(screen.getByText(/AI jest wyłączone/)).toBeInTheDocument();
     await act(() => router.navigate(-1));
-    expect(current("Sekcje kolejki")).toEqual(["Do opisania ręcznie"]);
+    expect(current("Sekcje kolejki")).toEqual(["Do sprawdzenia"]);
   });
 
   it("shows outside text as text and links to the form of the item", async () => {
@@ -251,6 +251,21 @@ describe("/panel", () => {
       "href",
       "/panel/wpisy/nowy?surowa=a",
     );
+  });
+
+  it("labels a filled row in words, read with its link", async () => {
+    await openQueue();
+    set(
+      "manual",
+      [raw("a", { filled: true }), raw("b", { filled: false })],
+      "Exhausted",
+    );
+    expect(row(0).getByText("Wypełnione przez AI")).toBeInTheDocument();
+    expect(row(1).queryByText("Wypełnione przez AI")).toBeNull();
+    const link = (index: number) =>
+      row(index).getByRole("link", { name: "Utwórz wpis" });
+    expect(link(0)).toHaveAccessibleDescription(/^Wypełnione przez AI .* a$/);
+    expect(link(1)).not.toHaveAccessibleDescription(/Wypełnione/);
   });
 
   it("says loading while the first page is on its way", async () => {
@@ -445,7 +460,7 @@ describe("/panel", () => {
       .click(row(0).getByRole("button", { name: "Przywróć do kolejki" }));
     expect(mocks.reopen).toHaveBeenCalledExactlyOnceWith({ rawItemId: "a" });
     expect(
-      statusOf("Pozycja wróciła do sekcji „Do opisania ręcznie”."),
+      statusOf("Pozycja wróciła do sekcji „Do sprawdzenia”."),
     ).toBeInTheDocument();
   });
 });

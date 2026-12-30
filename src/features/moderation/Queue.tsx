@@ -35,6 +35,7 @@ type Actions = {
 // Source name and excerpt come from outside: text only, never markup.
 function RawRow({ item, actions }: { item: Row; actions: Actions }) {
   const textId = `raw-${item._id}`;
+  const filledId = `filled-${item._id}`;
   const busy = actions.busy.has(item._id);
   // The second click of a double click may land on the row that moved up.
   const once = (action: () => void) => (event: { detail: number }) => {
@@ -47,6 +48,16 @@ function RawRow({ item, actions }: { item: Row; actions: Actions }) {
         <ItemDate item={item} />
         {item.discardReason && ` · ${DISCARD_LABELS[item.discardReason]}`}
       </p>
+      {item.filled && (
+        <p className="text-sm">
+          <span
+            id={filledId}
+            className="border-control inline-block rounded-xl border px-2 font-bold"
+          >
+            Wypełnione przez AI
+          </span>
+        </p>
+      )}
       <p id={textId} className="line-clamp-10 text-sm whitespace-pre-wrap">
         {item.erased ? "Treść tej pozycji została usunięta." : item.excerpt}
       </p>
@@ -66,7 +77,7 @@ function RawRow({ item, actions }: { item: Row; actions: Actions }) {
         <div className="flex flex-wrap items-center gap-4">
           <Link
             to={`/panel/wpisy/nowy?${new URLSearchParams({ surowa: item._id })}`}
-            aria-describedby={textId}
+            aria-describedby={item.filled ? `${filledId} ${textId}` : textId}
             className={`text-sm ${LINK_CLASS}`}
           >
             Utwórz wpis

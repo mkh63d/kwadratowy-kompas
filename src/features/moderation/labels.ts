@@ -77,7 +77,7 @@ export const ENTRY_STATE_LABELS: Record<EntryStatus, string> = {
 export type QueueState = Exclude<RawItemState, "processed">;
 
 export const QUEUE_LABELS: Record<QueueState, string> = {
-  manual: "Do opisania ręcznie",
+  manual: "Do sprawdzenia",
   waiting_ai: "Czeka na AI",
   discarded: "Odrzucone",
 };
