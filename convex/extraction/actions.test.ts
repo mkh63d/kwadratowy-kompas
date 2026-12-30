@@ -2,10 +2,13 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../_generated/api";
+import configSource from "../ai/config.ts?raw";
 import { EntryExtraction } from "../ai/schemas/entryExtraction";
 import schema from "../schema";
-import { SAMPLE_TEXT } from "./actions";
+import { AI_ENV_NAMES, SAMPLE_TEXT } from "./actions";
 import { EXTRACTION_SYSTEM_PROMPT } from "./prompt";
+
+declare const process: { env: Record<string, string | undefined> };
 
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
 
@@ -47,10 +50,10 @@ const completion = (content: string) =>
     }),
   );
 
-async function mockReply() {
+async function mockReply(): Promise<unknown> {
   const result = await preview();
   if (!result.ok) throw new Error("expected a reply");
-  return result.reply as unknown;
+  return result.reply;
 }
 
 const consoleSpies = () =>
@@ -163,6 +166,49 @@ describe("preview", () => {
     ]);
     expect(body.max_tokens).toBe(1500);
     expect(body).not.toHaveProperty("tools");
+  });
+
+  it("reads the configuration where process.env lists no keys", async () => {
+    const values: Record<string, string> = {
+      AI_PROVIDER: "openai-compatible",
+      AI_BASE_URL: "https://llm.example.com/v1",
+      AI_MODEL: "test-model",
+      AI_API_KEY: DUMMY_VALUE,
+    };
+    const env = new Proxy(
+      {},
+      { get: (_target, name) => values[name as string] },
+    );
+    vi.stubGlobal("process", { ...process, env });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(completion("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await preview();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads every variable the AI config knows", () => {
+    const known = new Set(configSource.match(/\bAI_[A-Z_]+\b/g));
+
+    expect([...AI_ENV_NAMES].sort()).toEqual([...known].sort());
+  });
+
+  it("replaces a lone surrogate, which Convex could not return", async () => {
+    const reply = await mockReply();
+    useRealProvider();
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        completion(
+          JSON.stringify({ ...(reply as object), title: "a\ud800b 😀" }),
+        ),
+      ),
+    );
+
+    await expect(preview()).resolves.toMatchObject({
+      ok: true,
+      reply: { title: "a\uFFFDb 😀" },
+    });
   });
 
   it("measures the provider call in ms", async () => {
