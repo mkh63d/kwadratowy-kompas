@@ -381,8 +381,15 @@ Po kolei. Dopóki któryś punkt nie jest spełniony, `ai` ma być wyłączone.
 
 Zrób to przy wyłączonym `ai`, we własnym terminalu. **Klucz nigdy nie trafia na czat, do repozytorium, do pliku ani do historii terminala**: komenda z `AI_API_KEY` nie ma wartości i sama o nią pyta.
 
+Najpierw sprawdź przełącznik. Odpowiedź ma być `false`, inaczej nie idź dalej:
+
 ```bash
-npx convex run --prod switches/queries:get '{"key":"ai"}'   # ma być `false`, inaczej nie idź dalej
+npx convex run --prod switches/queries:get '{"key":"ai"}'
+```
+
+Potem wklejaj komendy **po jednej**. Przy całym bloku następna linia mogłaby trafić do pytania o klucz.
+
+```bash
 npx convex env set AI_BASE_URL https://api.eu.mistral.ai/v1 --prod
 npx convex env set AI_MODEL mistral-small-2603 --prod
 npx convex env set AI_API_KEY --prod

@@ -47,7 +47,7 @@ flowchart LR
 | `extraction`        | model czyta wiadomość, proponuje wartości  | działa na `mock`, model nieoceniony |
 | `discord`           | kolejka i wysyłka                          | wysyłka pusta                       |
 
-Katalog `api/` to funkcje Vercel (MCP, podgląd linków, RSS, iCal, sitemap); na razie odpowiadają 501. Z `convex/` wolno w nich importować jako wartość tylko `_generated/api.js`, resztę przez `import type`. Importy względne mają rozszerzenie `.js`, a testy leżą w `api/_tests/`.
+Katalog `api/` to funkcje Vercel (MCP, podgląd linków, RSS, iCal, sitemap); działają RSS i iCal, pozostałe na razie odpowiadają 501. Z `convex/` wolno w nich importować jako wartość tylko `_generated/api.js`, resztę przez `import type`. Importy względne mają rozszerzenie `.js`, a testy leżą w `api/_tests/`.
 
 We froncie `src/features/entries/` to strony dla czytelników (lista na `/`, wpis na `/w/:slug`), a `src/features/moderation/` to panel (`/panel`). Reguły, które obie strony muszą rozumieć tak samo, mają po jednym miejscu:
 
