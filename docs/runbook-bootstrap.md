@@ -364,6 +364,8 @@ npx convex run --prod switches/cli:set '{"key":"ai","enabled":false,"reason":"pr
 - Analizy, które już trwają, kończą się i zapisują wynik, bo za wywołanie i tak płacimy.
 - Na produkcji **nie przełączaj dostawcy z powrotem na `mock`**: przy włączonym `ai` formularze wypełniłyby się danymi testowymi. Wyłączaj `ai`.
 
+Ekran **Przełączniki** pisze przy `ai`, że „Ta funkcja jeszcze nie działa”. Ten tekst jest nieaktualny, dopóki ekran nie pozwoli włączać `ai`. Wyłączanie na nim działa.
+
 ### Zanim włączysz na produkcji
 
 Po kolei. Dopóki któryś punkt nie jest spełniony, `ai` ma być wyłączone.
@@ -380,6 +382,7 @@ Po kolei. Dopóki któryś punkt nie jest spełniony, `ai` ma być wyłączone.
 Zrób to przy wyłączonym `ai`, we własnym terminalu. **Klucz nigdy nie trafia na czat, do repozytorium, do pliku ani do historii terminala**: komenda z `AI_API_KEY` nie ma wartości i sama o nią pyta.
 
 ```bash
+npx convex run --prod switches/queries:get '{"key":"ai"}'   # ma być `false`, inaczej nie idź dalej
 npx convex env set AI_BASE_URL https://api.eu.mistral.ai/v1 --prod
 npx convex env set AI_MODEL mistral-small-2603 --prod
 npx convex env set AI_API_KEY --prod
@@ -391,7 +394,7 @@ npx convex env set AI_COST_PER_ITEM_USD "<koszt z oceny>" --prod
 npx convex env set AI_PROVIDER openai-compatible --prod
 ```
 
-`AI_PROVIDER` ustaw na końcu. Znaczenie zmiennych opisuje [ai-providers.md](ai-providers.md).
+`AI_PROVIDER` ustaw na końcu. Znaczenie zmiennych opisuje [ai-providers.md](ai-providers.md). Wyjątek to `AI_COST_PER_ITEM_USD`: szacowany koszt jednej analizy w USD, z którego ekran **Przełączniki** liczy koszt przeczytania czekających wiadomości przy włączaniu `ai` (dziś z ekranu włączyć się nie da).
 
 Potem jedno próbne wywołanie. Wysyła wymyśloną wiadomość wbudowaną w kod, niczego nie zapisuje, działa przy wyłączonym `ai` i kosztuje jak jedna analiza:
 
@@ -424,27 +427,28 @@ Potem otwórzcie we dwoje każdą wypełnioną pozycję, porównajcie z tekstem 
 
 ### Komunikaty na ekranie
 
-Formularz działa ręcznie przy każdym z nich.
+Formularz działa ręcznie przy każdym z nich, chyba że pozycję już ktoś obsłużył.
 
-| Komunikat                                                             | Co zrobić                                                                                                                |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| „Pozycja czeka, aż AI ją przeczyta…”                                  | Poczekaj, kliknij **Wypełnij przez AI** albo wypełnij sam.                                                               |
-| „AI czyta tekst…”                                                     | Poczekaj albo pisz. Tego, co wpiszesz, wynik nie zmieni. Po najwyżej 10 minutach analiza kończy się wynikiem lub błędem. |
-| „AI jest wyłączone…”                                                  | Wypełnij ręcznie. Jeśli to niespodzianka, zapytaj administratora.                                                        |
-| „AI skończyło czytać tekst.”                                          | **Uzupełnij puste pola** wpisze propozycje tylko w puste pola, których nikt wcześniej nie zmieniał.                      |
-| „AI wypełniło pola: …”                                                | Porównaj pola z tekstem źródła (**Pokaż tekst źródła**).                                                                 |
-| „AI nie dodało żadnego pola…”                                         | Wypełnij ręcznie.                                                                                                        |
-| „AI nie jest pewne, czy ta pozycja pasuje do Kompasu.”                | Zdecyduj sam: opublikuj albo **Odrzuć pozycję**.                                                                         |
-| „To dane testowe… Nie publikuj ich.”                                  | Nie publikuj. Na produkcji to znak, że działa `mock`: wyłącz `ai` i sprawdź `AI_PROVIDER`.                               |
-| „Daty tej pozycji już minęły.”                                        | Sprawdź daty. Zakończonej pozycji nie da się opublikować: odrzuć ją.                                                     |
-| „…model nie odpowiada…”                                               | Kliknij **Spróbuj ponownie** za chwilę. Jeśli się powtarza, sprawdź stronę statusu dostawcy.                             |
-| „…odpowiedź była nieczytelna…”                                        | Spróbuj ponownie. Jeśli się powtarza przy wielu pozycjach, administrator uruchamia `preview`.                            |
-| „…błąd ustawień, daj znać administratorowi…”                          | Administrator uruchamia `preview` i poprawia zmienne lub klucz.                                                          |
-| „…wykorzystano dzienny limit…”, „Dzienny limit AI jest wykorzystany…” | Wypełnij ręcznie albo wróć po wyzerowaniu limitu.                                                                        |
-| „…praca została przerwana…”                                           | Spróbuj ponownie.                                                                                                        |
-| „Tę pozycję właśnie czyta AI albo ktoś już ją obsłużył.”              | Poczekaj na wynik albo wróć do kolejki.                                                                                  |
-| „Ta pozycja została już obsłużona.”                                   | Ktoś był szybszy. Wróć do kolejki.                                                                                       |
-| „Nie ma połączenia z serwerem. Zapytamy AI, gdy wróci.”               | Sprawdź internet. Nie zamykaj strony, jeśli chcesz, żeby prośba poszła.                                                  |
+| Komunikat                                                             | Co zrobić                                                                                                                   |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| „Pozycja czeka, aż AI ją przeczyta…”                                  | Poczekaj, kliknij **Wypełnij przez AI** albo wypełnij sam.                                                                  |
+| „AI czyta tekst…”                                                     | Poczekaj albo pisz. Tego, co wpiszesz, wynik nie zmieni. Po najwyżej 10 minutach analiza kończy się wynikiem lub błędem.    |
+| „AI jest wyłączone…”                                                  | Wypełnij ręcznie. Jeśli to niespodzianka, zapytaj administratora.                                                           |
+| „AI skończyło czytać tekst.”                                          | **Uzupełnij puste pola** wpisze propozycje tylko w puste pola, których nikt wcześniej nie zmieniał.                         |
+| „AI wypełniło pola: …”                                                | Porównaj pola z tekstem źródła (**Pokaż tekst źródła**).                                                                    |
+| „AI nie dodało żadnego pola…”                                         | Wypełnij ręcznie.                                                                                                           |
+| „AI nie jest pewne, czy ta pozycja pasuje do Kompasu.”                | Zdecyduj sam: opublikuj albo **Odrzuć pozycję**.                                                                            |
+| „To dane testowe… Nie publikuj ich.”                                  | Nie publikuj. Na produkcji to znak, że działa `mock`: wyłącz `ai` i sprawdź `AI_PROVIDER`.                                  |
+| „Daty tej pozycji już minęły.”                                        | Sprawdź daty. Zakończonej pozycji nie da się opublikować: odrzuć ją.                                                        |
+| „…model nie odpowiada…”                                               | Kliknij **Spróbuj ponownie** za chwilę. Jeśli się powtarza, sprawdź stronę statusu dostawcy i limity swojego konta u niego. |
+| „…odpowiedź była nieczytelna…”                                        | Spróbuj ponownie. Jeśli się powtarza przy wielu pozycjach, administrator uruchamia `preview`.                               |
+| „…błąd ustawień, daj znać administratorowi…”                          | Administrator uruchamia `preview` i poprawia zmienne lub klucz.                                                             |
+| „…wykorzystano dzienny limit…”, „Dzienny limit AI jest wykorzystany…” | Wypełnij ręcznie albo wróć po wyzerowaniu limitu.                                                                           |
+| „…praca została przerwana…”                                           | Spróbuj ponownie.                                                                                                           |
+| „Tę pozycję właśnie czyta AI albo ktoś już ją obsłużył.”              | Poczekaj na wynik albo wróć do kolejki.                                                                                     |
+| „Ta pozycja została już obsłużona.”                                   | Ktoś był szybszy. Wróć do kolejki.                                                                                          |
+| „Nie ma połączenia z serwerem. Zapytamy AI, gdy wróci.”               | Sprawdź internet. Nie zamykaj strony, jeśli chcesz, żeby prośba poszła.                                                     |
+| „Coś poszło nie tak. Spróbuj ponownie.”                               | Spróbuj ponownie. Jeśli się powtarza, daj znać administratorowi.                                                            |
 
 Gdy `ai` jest wyłączone, przy błędzie nie ma przycisku **Spróbuj ponownie**.
 
@@ -452,4 +456,6 @@ Przy polach:
 
 - **Z AI**: wartość od modelu.
 - **Sprawdź: …**: model albo kod mają wątpliwość. Porównaj z tekstem i popraw albo kliknij **Zgadza się**.
+- **Sprawdzone**: ktoś kliknął **Zgadza się** przy tym polu w otwartym formularzu.
+- **Dodane automatycznie: ten sam dzień co początek.**: końca nie było, więc formularz wstawił go sam. Popraw, jeśli wydarzenie trwa dłużej.
 - **AI nie znalazło tego w tekście.**: uzupełnij ręcznie, jeśli wiesz.

@@ -658,7 +658,7 @@ test data.
 **PO** marks what the product owner does by hand. Before step 6 production sends nothing to a model; step 6 sends one invented message, and
 source texts go out only from step 7.
 
-1. All PRs except F2 merged and deployed, `ai` still off. Open an old item: the form works by hand.
+1. All PRs except F2 merged and deployed, `ai` still off. Open an old item: the form works by hand. `ai` is on by default: check that it is off before merging.
 2. **PO** Mistral account on pay-as-you-go. In Admin → Privacy turn off "Anonymous improvement data" for the API. Set a monthly spending limit.
 3. **PO** Read the data processing addendum. Ask support for zero data retention and for the default storage time.
 4. **PO** Name the AI provider in the privacy policy (plan item 0.7), and say that text already sent to it cannot be erased from Kompas. Without this, stop here.

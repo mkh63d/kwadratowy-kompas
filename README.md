@@ -4,7 +4,7 @@ Kwadratowy Kompas ma zbierać w jednym miejscu to, co dzieje się w Łodzi: dofi
 
 ## Stan projektu
 
-Działa lista okazji na stronie głównej i strona wpisu, logowanie e-mailem oraz panel moderacji: ręczne dodawanie, edycja, publikacja i wycofywanie wpisów. Backend przyjmuje surowe wiadomości przez `/ingest`, ma role i przełączniki (te na razie bez ekranów) oraz warstwę dostawców AI (mock i adapter zgodny z OpenAI). Analizy AI, strony z newsami, wyszukiwarki, RSS i iCal jeszcze nie ma. Plan i specyfikacje kolejnych etapów są w katalogu [specs/](specs/).
+Działa lista okazji na stronie głównej i strona wpisu, logowanie e-mailem oraz panel moderacji: ręczne dodawanie, edycja, publikacja i wycofywanie wpisów. Backend przyjmuje surowe wiadomości przez `/ingest`, ma role i przełączniki oraz warstwę dostawców AI (mock i adapter zgodny z OpenAI). AI proponuje wartości w formularzu moderatora, ale na produkcji ma być wyłączone, dopóki model nie przejdzie oceny ([runbook §8](docs/runbook-bootstrap.md#8-ai-w-formularzu-wpisu)). Plan i specyfikacje kolejnych etapów są w katalogu [specs/](specs/).
 
 ## Spis treści
 
@@ -111,7 +111,7 @@ Zasada: funkcje dodają pliki, nie edytują wspólnych. Nową funkcję dodaje si
 
 ## Dostawcy AI
 
-Domyślnie działa `mock`, który jest też siatką bezpieczeństwa, gdy prawdziwy model zawiedzie. Prawdziwy model (dowolny endpoint zgodny z OpenAI) włącza się przez `AI_PROVIDER=openai-compatible` oraz `AI_BASE_URL`, `AI_MODEL` i `AI_API_KEY` w środowisku Convex. Klucze nigdy nie trafiają do `VITE_*` ani do `.env.local`. Między prawdziwymi dostawcami nie ma automatycznego przełączania.
+Domyślnie działa `mock`, który jest też siatką bezpieczeństwa, gdy prawdziwy model zawiedzie (nie na produkcji: tam wyłącz przełącznik `ai`). Prawdziwy model (dowolny endpoint zgodny z OpenAI) włącza się przez `AI_PROVIDER=openai-compatible` oraz `AI_BASE_URL`, `AI_MODEL` i `AI_API_KEY` w środowisku Convex. Klucze nigdy nie trafiają do `VITE_*` ani do `.env.local`. Między prawdziwymi dostawcami nie ma automatycznego przełączania. Zanim ustawisz prawdziwego dostawcę, wyłącz przełącznik `ai`, bo domyślnie jest włączony ([runbook §8](docs/runbook-bootstrap.md#8-ai-w-formularzu-wpisu)).
 
 **Bielik i PLLuM.** Modele polskie podłącza się przez ten sam adapter zgodny z OpenAI. Chmura Convex nie dosięgnie prywatnego adresu WireGuard, więc są trzy drogi: (1) uwierzytelniona brama HTTPS przed modelem, (2) osobny worker w sieci modelu, który tylko wychodzi do Convex, (3) bezpośredni, osiągalny endpoint. Zaimplementowana jest droga 3, drogi 1 i 2 są opisane w dokumentacji. Nigdy nie otwieraj portu modelu do internetu. Licencje PLLuM różnią się między modelami, więc sprawdź kartę modelu. Szczegóły, tryby strukturalne i bezpieczeństwo: [docs/ai-providers.md](docs/ai-providers.md).
 

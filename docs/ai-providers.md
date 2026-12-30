@@ -11,6 +11,14 @@ npx convex env set AI_PROVIDER mock
 npx convex env set AI_PROVIDER openai-compatible
 ```
 
+**Przed ustawieniem prawdziwego dostawcy wyłącz przełącznik `ai`, na każdym wdrożeniu.** Jest domyślnie włączony, więc następna wiadomość przyjęta przez `/ingest` od razu trafiłaby do modelu. Sprawdź to (odpowiedź ma być `false`):
+
+```bash
+npx convex run switches/queries:get '{"key":"ai"}'
+```
+
+Na produkcji dopisz `--prod`. Jak wyłączyć i z powrotem włączyć: [runbook §8](runbook-bootstrap.md#8-ai-w-formularzu-wpisu).
+
 | Zmienna               | Domyślnie     | Opis                                                                                                                                                               |
 | --------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `AI_PROVIDER`         | `mock`        | `mock` albo `openai-compatible`. Puste i brak oznaczają `mock`.                                                                                                    |
@@ -45,7 +53,7 @@ Scenariusze wybiera znacznik w dowolnym miejscu promptu:
 
 `convex/extraction/` wysyła treść wiadomości do modelu (bez linku, dat i nazwy źródła), sprawdza odpowiedź i zapisuje propozycję, którą moderator widzi w formularzu. Limit odpowiedzi to 1500 tokenów, a limit dzienny 200 analiz. Projekt: [specs/ai-form-fill.md](../specs/ai-form-fill.md), obsługa i wdrożenie: [runbook §8](runbook-bootstrap.md#8-ai-w-formularzu-wpisu).
 
-Próbne wywołanie niczego nie zapisuje i działa także przy wyłączonym `ai`. Bez argumentu wysyła wbudowaną, wymyśloną wiadomość, a własny tekst podajesz jako `text`:
+Zanim ustawisz prawdziwego dostawcę, także u siebie, wyłącz `ai` i sprawdź, że `switches/queries:get` odpowiada `false` ([wyżej](#wybór-dostawcy-i-zmienne), [runbook §8](runbook-bootstrap.md#8-ai-w-formularzu-wpisu)). Próbne wywołanie niczego nie zapisuje i działa także przy wyłączonym `ai`. Bez argumentu wysyła wbudowaną, wymyśloną wiadomość, a własny tekst podajesz jako `text`:
 
 ```bash
 npx convex run extraction/actions:preview

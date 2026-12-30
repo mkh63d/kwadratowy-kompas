@@ -38,7 +38,7 @@ flowchart LR
 | Katalog w `convex/` | Co robi                                    | Stan                                |
 | ------------------- | ------------------------------------------ | ----------------------------------- |
 | `accounts`          | konta, role (`user`, `moderator`, `admin`) | działa, ekran `/konto`              |
-| `switches`          | przełączniki kroków przepływu              | działa (bez ekranów)                |
+| `switches`          | przełączniki kroków przepływu              | działa, ekran `/panel/przelaczniki` |
 | `sources`           | źródła, tokeny i raporty z przebiegów      | działa                              |
 | `health`            | `ping` dla banera o braku połączenia       | działa                              |
 | `entries`           | wpisy i publiczne zapytania                | lista, strona wpisu, archiwizacja   |
