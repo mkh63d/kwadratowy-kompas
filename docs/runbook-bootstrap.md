@@ -118,7 +118,7 @@ Administrator robi to bez terminala (`<adres strony>` to `SITE_URL` z sekcji 2):
 1. Włącz przełącznik `registration` ([sekcja 4](#4-przełączniki)).
 2. Nowa osoba zakłada konto na `<adres strony>/konto` i potwierdza kod z e-maila.
 3. Od razu wyłącz `registration`. Dopóki jest włączona, ekran **Konta** o tym przypomina.
-4. Zaloguj się, kliknij **Panel** w stopce, a w menu panelu **Konta**. Przy koncie tej osoby: **Zmień rolę**, wybierz rolę, **Zapisz rolę**. Listę od najnowszych kont dalej ładuje **Pokaż więcej**.
+4. Zaloguj się, kliknij **Panel** w menu, a potem w menu panelu **Konta**. Przy koncie tej osoby: **Zmień rolę**, wybierz rolę, **Zapisz rolę**. Listę od najnowszych kont dalej ładuje **Pokaż więcej**.
 
 Wyższą rolę dostanie tylko konto z potwierdzonym e-mailem. Ostatniego administratora nie da się zdegradować.
 
@@ -284,7 +284,7 @@ Gdy źródło prosi o usunięcie treści, zachowaj kolejność: **najpierw wycof
 
 Potrzebne jest konto z rolą `moderator` albo `admin` ([sekcja 3](#3-pierwszy-administrator)). `<adres strony>` to wartość `SITE_URL` z sekcji 2.
 
-1. Wejdź na `<adres strony>/konto` i zaloguj się. Kliknij **Panel** w stopce, a w menu panelu **Wpisy**.
+1. Wejdź na `<adres strony>/konto` i zaloguj się. Kliknij **Panel** w menu, a potem w menu panelu **Wpisy**.
 2. Wybierz **Opublikowane** i kliknij tytuł wpisu. Lista pokazuje po 20 wpisów, więc zanim uznasz, że wpisu nie ma, klikaj **Pokaż więcej**, aż przycisk zniknie. Potem tak samo sprawdź **Archiwum** (zarchiwizowany wpis nadal ma publiczną stronę) i **Szkice**.
 3. W sekcji **Wycofanie** wybierz w polu **Powód wycofania** pozycję **Prośba prawna**, kliknij **Wycofaj wpis**, a potem **Tak, wycofaj na zawsze**.
 4. Po komunikacie „Wycofano wpis.” wpis znika ze strony od razu. Wycofania nie da się cofnąć.
