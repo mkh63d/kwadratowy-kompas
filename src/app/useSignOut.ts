@@ -8,6 +8,7 @@ export function useSignOut() {
   const [status, setStatus] = useState<"idle" | "busy" | "failed">("idle");
   const pending = useRef(false);
 
+  /** Resolves to true when this call failed. */
   async function run() {
     if (pending.current) return;
     pending.current = true;
@@ -17,6 +18,7 @@ export function useSignOut() {
       setStatus("idle");
     } catch {
       setStatus("failed");
+      return true;
     } finally {
       pending.current = false;
     }

@@ -191,7 +191,7 @@ describe("panel links and roles", () => {
   );
 
   it.each(["moderator", "admin"])(
-    "gives a %s the footer link and the panel menu",
+    "gives a %s the menu link and the panel menu",
     async (role) => {
       mocks.role = role;
       await openQueue();

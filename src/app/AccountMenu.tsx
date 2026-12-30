@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { NavLink } from "react-router";
 import { MENU_LINK_CLASS } from "./menuLinkClass";
 import type { RouteLink } from "./Layout";
@@ -7,17 +7,36 @@ import type { Viewer } from "./useViewer";
 
 const SIGN_IN_LABEL = "Zaloguj się";
 
-function SignOutButton({ onPress }: { onPress: () => void }) {
+function SignOutButton({
+  onPress,
+  onFail,
+  onRemovedFocused,
+}: {
+  onPress: () => void;
+  onFail: () => void;
+  onRemovedFocused: () => void;
+}) {
   const { busy, failed, signOut } = useSignOut();
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const element = button.current;
+    // A layout cleanup still runs with the button in the page, so its focus can be read.
+    return () => {
+      if (document.activeElement === element) onRemovedFocused();
+    };
+  }, [onRemovedFocused]);
   return (
     <>
       <button
+        ref={button}
         type="button"
         aria-busy={busy}
         aria-disabled={busy}
         onClick={() => {
           onPress();
-          void signOut();
+          void signOut().then((failure) => {
+            if (failure) onFail();
+          });
         }}
         className={`${MENU_LINK_CLASS} aria-disabled:border-control border-2 border-transparent not-aria-disabled:cursor-pointer aria-disabled:border-dashed max-md:hidden`}
       >
@@ -42,10 +61,14 @@ export function AccountMenu({
   viewer: Viewer;
 }) {
   const signIn = useRef<HTMLAnchorElement>(null);
-  const signingOut = useRef(false);
+  const refocus = useRef(false);
+  // Stable: the button's cleanup must run only when the button goes away.
+  const askRefocus = useCallback(() => {
+    refocus.current = true;
+  }, []);
   useEffect(() => {
-    if (state !== "signedOut" || !signingOut.current) return;
-    signingOut.current = false;
+    if (state !== "signedOut" || !refocus.current) return;
+    refocus.current = false;
     // The button that had the focus is gone. A page that moves the focus itself wins.
     if (document.activeElement === document.body) signIn.current?.focus();
   }, [state]);
@@ -69,9 +92,11 @@ export function AccountMenu({
             {account.label}
           </NavLink>
           <SignOutButton
-            onPress={() => {
-              signingOut.current = true;
+            onPress={askRefocus}
+            onFail={() => {
+              refocus.current = false;
             }}
+            onRemovedFocused={askRefocus}
           />
         </>
       )}

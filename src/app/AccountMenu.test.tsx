@@ -61,8 +61,8 @@ const features = collectFeatures({
   },
 });
 
-function open(path = "/", { offline = false } = {}) {
-  const router = createMemoryRouter(buildRoutes(features, offline), {
+function open(path = "/", { offline = false, registered = features } = {}) {
+  const router = createMemoryRouter(buildRoutes(registered, offline), {
     initialEntries: [path],
   });
   render(
@@ -156,6 +156,16 @@ describe("items by visitor", () => {
     ).toBeInTheDocument();
   });
 
+  it("has the account items when no other link needs a role", () => {
+    signInAs("user");
+    open("/", {
+      registered: collectFeatures({
+        "../features/account/feature.tsx": { default: account },
+      }),
+    });
+    expect(items()).toEqual(["Start", "Konto", "Wyloguj"]);
+  });
+
   it("has no account items offline", () => {
     signInAs("admin");
     open("/", { offline: true });
@@ -234,6 +244,34 @@ describe("signing out from the menu", () => {
     open("/newsy");
     endSession();
     expect(item("Zaloguj się")).not.toHaveFocus();
+  });
+
+  it("leaves the focus where the visitor moved it while signing out", async () => {
+    signInAs("user");
+    mocks.signOut.mockReturnValue(new Promise<void>(() => {}));
+    open("/newsy");
+    await userEvent.click(signOutButton());
+    act(() => item("Start").focus());
+    endSession();
+    expect(item("Start")).toHaveFocus();
+  });
+
+  it("forgets a failed sign-out when the session ends later", async () => {
+    signInAs("user");
+    mocks.signOut.mockRejectedValueOnce(new Error("storage"));
+    open("/newsy");
+    await userEvent.click(signOutButton());
+    act(() => signOutButton().blur());
+    endSession();
+    expect(item("Zaloguj się")).not.toHaveFocus();
+  });
+
+  it("keeps the focus in the menu when the session ends elsewhere under it", () => {
+    signInAs("user");
+    open("/newsy");
+    act(() => signOutButton().focus());
+    endSession();
+    expect(item("Zaloguj się")).toHaveFocus();
   });
 
   it("says a failure in words and allows another try", async () => {
