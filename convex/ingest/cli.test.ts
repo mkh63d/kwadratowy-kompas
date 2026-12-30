@@ -1,6 +1,6 @@
 import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { insertEntry } from "../lib/entries";
@@ -18,6 +18,15 @@ const ITEM = {
   text: "Nabór wniosków, kontakt: Jan Przykładowy",
   url: "https://example.org/calls/example",
 };
+
+// Nothing scheduled runs by itself.
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function setup() {
   const t = convexTest(schema, modules);

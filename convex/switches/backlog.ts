@@ -3,6 +3,7 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../_generated/server";
+import { EXTRACT_SPACING_MS } from "../extraction/pacing";
 import { pauseInScope, releasePaused } from "../lib/discordOutbox";
 import { appError } from "../lib/errors";
 import { transitionRawItem } from "../lib/rawItems";
@@ -17,7 +18,6 @@ import { switchesTables } from "./tables";
 const BATCH_SIZE = 100;
 // A `rawItems` row can be about 64 KiB, and `onlyNew` reads each one again to move it.
 const AI_BATCH_SIZE = 50;
-const EXTRACT_SPACING_MS = 2000;
 
 type Mode = BacklogMode | "pause";
 
@@ -68,7 +68,7 @@ const processWaiting: BatchHandler = async (ctx, batch) => {
   for (const [index, item] of page.entries()) {
     await ctx.scheduler.runAt(
       batch.chosenAt + (batch.position + index) * EXTRACT_SPACING_MS,
-      internal.extraction.actions.extract,
+      internal.extraction.mutations.start,
       { rawItemId: item._id },
     );
   }

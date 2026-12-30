@@ -1,5 +1,13 @@
 import { convexTest } from "convex-test";
-import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { internal } from "../_generated/api";
 import crons from "../crons";
 import { generateIngestToken } from "../lib/ingestToken";
@@ -40,7 +48,13 @@ const CONSOLE_METHODS = [
   "trace",
 ] as const;
 
+// Nothing scheduled runs by itself.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -651,7 +665,7 @@ describe("POST /ingest storing", () => {
   });
 
   it("sets receivedAt in the mutation: the handler passes none", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(NOW);
     const { t, token } = await scraperTest();
 
