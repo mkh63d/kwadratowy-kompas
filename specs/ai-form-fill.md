@@ -352,6 +352,7 @@ inputs, never as HTML. A bad link that **is** in the text can appear in the fiel
    otherwise replace it.
 5. **Empty** also means: an end that `applyDateOnlyRule` added (`endImplied`). The suggested end replaces it. While it stands, its note is
    "Dodane automatycznie: ten sam dzień co początek."
+   The note shows only after a result was taken; without one the form looks as today.
 6. The link: the item's own `url` if allowed, else the suggested one.
 7. Saving sends the form's fields as today. Nothing about AI is stored in the entry.
 8. **Notes belong to the values in the form, not to the stored suggestion.** The form keeps its own copy of the values it took and of
@@ -381,7 +382,8 @@ Editing either one removes the note.
 **"Zgadza się"** is a button beside every note that starts with "Sprawdź"; its accessible name adds the field's name. It removes the doubt from the field and from
 "Do sprawdzenia". The button then disappears, so focus moves to the note "Sprawdzone" (not to the input, which would open the keyboard on a phone).
 Editing the field later removes the note, as for any other. A date and its time are confirmed together. For `conflict` the form's own check still
-blocks saving. Reloading the page brings the doubts back.
+blocks saving. Its words stand only while both dates in the form are the model's own from one result; otherwise the date
+that is left keeps a doubt as `unsure`. Reloading the page brings the doubts back.
 
 **Missing** is shown only where an empty field matters: `type`, `title` and `summary` always; `organizer` and the link always; start
 date and place (unless online) for events; the deadline for calls. News needs no date. It follows a change of type.
