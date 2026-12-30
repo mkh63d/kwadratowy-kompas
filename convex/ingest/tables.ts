@@ -1,6 +1,47 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
-import { discardReasonValidator, rawItemStateValidator } from "../lib/enums";
+import {
+  costValidator,
+  discardReasonValidator,
+  doubtReasonValidator,
+  entryTypeValidator,
+  rawItemStateValidator,
+  stageValidator,
+  suggestedFieldValidator,
+} from "../lib/enums";
+
+// The format of the form's date and time inputs, not an instant.
+const momentValidator = v.object({
+  date: v.string(),
+  time: v.optional(v.string()),
+});
+
+export const suggestionValidator = v.object({
+  fields: v.object({
+    type: v.optional(entryTypeValidator),
+    title: v.optional(v.string()),
+    summary: v.optional(v.string()),
+    organizer: v.optional(v.string()),
+    location: v.optional(v.string()),
+    url: v.optional(v.string()),
+    amountText: v.optional(v.string()),
+    isOnline: v.optional(v.boolean()),
+    tags: v.optional(v.array(v.string())),
+    stages: v.optional(v.array(stageValidator)),
+    amountMaxPln: v.optional(v.number()),
+    cost: v.optional(costValidator),
+    start: v.optional(momentValidator),
+    end: v.optional(momentValidator),
+    deadline: v.optional(momentValidator),
+  }),
+  doubts: v.array(
+    v.object({
+      field: suggestedFieldValidator,
+      reason: doubtReasonValidator,
+      quote: v.optional(v.string()),
+    }),
+  ),
+});
 
 export const ingestTables = {
   rawItems: defineTable({
@@ -32,6 +73,7 @@ export const ingestTables = {
         }),
       ),
     ),
+    suggestion: v.optional(suggestionValidator),
     extractionStartedAt: v.optional(v.number()),
     entryId: v.optional(v.id("entries")),
     submittedBy: v.optional(v.id("users")),

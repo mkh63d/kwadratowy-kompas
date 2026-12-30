@@ -28,8 +28,17 @@ const PROPERTIES = [
   "startsAt",
   "endsAt",
   "deadline",
+  "unsure",
 ];
-const NOT_NULLABLE = ["relevant", "confidence", "tags", "stages"];
+const NOT_NULLABLE = ["relevant", "confidence", "tags", "stages", "unsure"];
+const DATES = ["startsAt", "endsAt", "deadline"];
+const date = {
+  year: null,
+  month: 1,
+  day: 16,
+  time: null,
+  quote: "16 stycznia",
+};
 
 const empty = {
   ...Object.fromEntries(PROPERTIES.map((name) => [name, null])),
@@ -37,6 +46,7 @@ const empty = {
   confidence: 0,
   tags: [],
   stages: [],
+  unsure: [],
 };
 
 const accepts = (patch: Record<string, unknown>) =>
@@ -88,13 +98,56 @@ describe("EntryExtraction", () => {
     expect(accepts({ confidence: 1.1 })).toBe(false);
   });
 
-  it.each(["startsAt", "endsAt", "deadline"])(
-    "takes %s only as a date-time with an offset",
-    (name) => {
-      expect(accepts({ [name]: "2027-03-31T23:59:00+02:00" })).toBe(true);
-      expect(accepts({ [name]: "2027-03-31T21:59:00Z" })).toBe(true);
-      expect(accepts({ [name]: "2027-03-31T23:59:00" })).toBe(false);
-      expect(accepts({ [name]: "2027-03-31" })).toBe(false);
+  it.each(DATES)("takes %s as date parts with a quote", (name) => {
+    expect(accepts({ [name]: date })).toBe(true);
+    expect(accepts({ [name]: { ...date, year: 2027, time: "17:00" } })).toBe(
+      true,
+    );
+    expect(accepts({ [name]: "2027-03-31T23:59:00+02:00" })).toBe(false);
+    expect(accepts({ [name]: { ...date, extra: 1 } })).toBe(false);
+  });
+
+  it.each(Object.keys(date))("rejects a date without %s", (part) => {
+    const rest: Record<string, unknown> = { ...date };
+    delete rest[part];
+    expect(accepts({ deadline: rest })).toBe(false);
+  });
+
+  it.each(Object.keys(date))(
+    "treats a null date %s per the contract",
+    (part) => {
+      expect(accepts({ deadline: { ...date, [part]: null } })).toBe(
+        part === "year" || part === "time",
+      );
     },
   );
+
+  it("leaves date ranges to the code", () => {
+    expect(
+      accepts({ deadline: { ...date, month: 13, day: 40, time: "99:99" } }),
+    ).toBe(true);
+  });
+
+  it("is accepted by a strict structured-output API", () => {
+    const limits =
+      /"(minimum|maximum|exclusiveMinimum|exclusiveMaximum|multipleOf|minLength|maxLength|minItems|maxItems|pattern|format)":/;
+    const json = z.toJSONSchema(EntryExtraction);
+    expect(JSON.stringify(json)).not.toMatch(limits);
+
+    let objects = 0;
+    const visit = (node: unknown) => {
+      if (typeof node !== "object" || node === null) return;
+      const schema = node as Record<string, unknown>;
+      if (schema.type === "object") {
+        objects++;
+        expect(schema.additionalProperties).toBe(false);
+        expect(schema.required).toStrictEqual(
+          Object.keys(schema.properties as object),
+        );
+      }
+      Object.values(schema).forEach(visit);
+    };
+    visit(json);
+    expect(objects).toBe(1 + DATES.length);
+  });
 });

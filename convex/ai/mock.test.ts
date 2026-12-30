@@ -162,6 +162,8 @@ describe("mock provider markers", () => {
     { variant: "irrelevant", relevant: false, confidence: 0.9 },
     { variant: "lowconf", relevant: false, confidence: 0.4 },
     { variant: "partial", relevant: true, confidence: 0.8 },
+    { variant: "doubtful", relevant: true, confidence: 0.7 },
+    { variant: "hostile", relevant: true, confidence: 0.99 },
   ])(
     "selects the $variant fixture from a marker inside the prompt",
     async ({ variant, relevant, confidence }) => {
@@ -169,6 +171,25 @@ describe("mock provider markers", () => {
       expect(data).toMatchObject({ relevant, confidence, deadline: null });
     },
   );
+
+  it("gives a date without a year and an unsure field in doubtful", async () => {
+    const { data } = await extract("[mock:variant=doubtful]");
+    expect(data.startsAt).toMatchObject({ year: null, month: 1, day: 16 });
+    expect(data.unsure).toEqual(["location"]);
+    expect(data.location).not.toBeNull();
+  });
+
+  it("gives HTML, a link and an amount to distrust in hostile", async () => {
+    const { data } = await extract("[mock:variant=hostile]");
+    expect(data.title).toContain("<img");
+    expect(data.url).toMatch(/^https:\/\/example\.org\//);
+    expect(data.amountText).not.toBeNull();
+  });
+
+  it("does not quote the prompt for an unknown variant", async () => {
+    const error = await failure(extract("[mock:variant=Jan Przykładowy]"));
+    expect(error.message).not.toContain("Przykładowy");
+  });
 
   it.each([
     { marker: "[mock:error]", code: "unavailable" },

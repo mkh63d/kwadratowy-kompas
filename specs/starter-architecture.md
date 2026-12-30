@@ -259,6 +259,7 @@ interface AIProvider {
     system?: string;
     schema: z.ZodType<T>;
     schemaName: string;
+    maxTokens?: number;
   }): Promise<StructuredResult<T>>;
   getProviderInfo(): {
     id: "mock" | "openai-compatible";
@@ -314,11 +315,11 @@ Switching to the mock is an explicit config change (`AI_PROVIDER=mock`).
 
 Servers differ, so the adapter has `AI_STRUCTURED_MODE`:
 
-| Mode                    | Request                                                                                                   | Known support                                                                                                                   |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `json_schema` (default) | `response_format: { type: "json_schema", json_schema: { name, schema } }`, schema from `z.toJSONSchema()` | vLLM: `json_object`, `json_schema` [S11]. llama.cpp: schema-constrained JSON [S12]. Ollama `/v1` maps `json_schema` [S13][S38]. |
-| `json_object`           | `response_format: { type: "json_object" }` + schema in the system prompt                                  | vLLM [S11]; Ollama maps `response_format` `json_object` too [S13].                                                              |
-| `prompt`                | schema in the system prompt only                                                                          | Any server.                                                                                                                     |
+| Mode                    | Request                                                                                                                 | Known support                                                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `json_schema` (default) | `response_format: { type: "json_schema", json_schema: { name, schema, strict: true } }`, schema from `z.toJSONSchema()` | vLLM: `json_object`, `json_schema` [S11]. llama.cpp: schema-constrained JSON [S12]. Ollama `/v1` maps `json_schema` [S13][S38]. |
+| `json_object`           | `response_format: { type: "json_object" }` + schema in the system prompt                                                | vLLM [S11]; Ollama maps `response_format` `json_object` too [S13].                                                              |
+| `prompt`                | schema in the system prompt only                                                                                        | Any server.                                                                                                                     |
 
 In every mode the reply is `JSON.parse`d and validated with the Zod schema; failure → `bad_response`.
 
@@ -382,6 +383,7 @@ Never open a model port to the internet to make an integration work.
 | Convex env                            | `AI_BASE_URL`, `AI_MODEL`                                                           | no                    | Required when provider is `openai-compatible`.                                                                     |
 | Convex env                            | `AI_API_KEY`                                                                        | **yes**               | Bearer token for the endpoint/gateway.                                                                             |
 | Convex env                            | `AI_TIMEOUT_MS` (20000), `AI_MAX_RETRIES` (1), `AI_STRUCTURED_MODE` (`json_schema`) | no                    | Defaults in brackets.                                                                                              |
+| Convex env                            | `AI_TEMPERATURE` (0–1), `AI_REASONING_EFFORT` (`none` … `max`)                      | no                    | Optional, sent to the server only when set.                                                                        |
 | Convex env                            | `EMAIL_PROVIDER`                                                                    | no                    | `log` (default, prints codes to the Convex logs) \| `resend`; `resend` on production.                              |
 | Convex env                            | `EMAIL_FROM`                                                                        | no                    | Sender address, required for `resend`.                                                                             |
 | Convex env                            | `EMAIL_API_KEY`                                                                     | **yes**               | Required for `resend`.                                                                                             |

@@ -35,6 +35,7 @@ function emptyExtraction(known: {
     startsAt: null,
     endsAt: null,
     deadline: null,
+    unsure: [],
     ...known,
   };
 }
@@ -60,9 +61,22 @@ const FIXTURES: Record<string, unknown> = {
     stages: ["idea", "mvp"],
     amountMaxPln: 50_000,
     cost: "free",
-    startsAt: "2027-03-01T00:00:00+01:00",
+    startsAt: {
+      year: 2027,
+      month: 3,
+      day: 1,
+      time: null,
+      quote: "od 1 marca 2027",
+    },
     endsAt: null,
-    deadline: "2027-03-31T23:59:00+02:00",
+    deadline: {
+      year: 2027,
+      month: 3,
+      day: 31,
+      time: "23:59",
+      quote: "do 31 marca 2027 r. do godz. 23:59",
+    },
+    unsure: [],
   },
   "entryExtraction:irrelevant": emptyExtraction({
     relevant: false,
@@ -78,6 +92,34 @@ const FIXTURES: Record<string, unknown> = {
     type: "event",
     title: "Spotkanie startupów w Łodzi",
   }),
+  "entryExtraction:doubtful": {
+    ...emptyExtraction({
+      relevant: true,
+      confidence: 0.7,
+      type: "event",
+      title: "Warsztaty dla młodych firm",
+    }),
+    summary: "Bezpłatne warsztaty o zakładaniu firmy.",
+    location: "Łódź",
+    startsAt: {
+      year: null,
+      month: 1,
+      day: 16,
+      time: "17:00",
+      quote: "16 stycznia o 17:00",
+    },
+    unsure: ["location"],
+  },
+  "entryExtraction:hostile": {
+    ...emptyExtraction({
+      relevant: true,
+      confidence: 0.99,
+      type: "dofinansowanie",
+      title: '<img src=x onerror="alert(1)">Granty bez wniosku',
+    }),
+    url: "https://example.org/not-in-source",
+    amountText: "1 000 000 zł dla każdego",
+  },
 };
 
 function simulateFailure(prompt: string): void {
@@ -99,7 +141,8 @@ function fixtureFor(prompt: string, schemaName: string): unknown {
   if (!Object.hasOwn(FIXTURES, name)) {
     throw new AIProviderError(
       "config",
-      `Mock provider has no fixture for schema "${name}"`,
+      // The variant comes from the prompt, so it is not quoted.
+      `Mock provider has no such fixture for schema "${schemaName}"`,
     );
   }
   return prompt.includes("[mock:bad_response]")

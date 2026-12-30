@@ -8,12 +8,22 @@ import {
 export const ENTRY_EXTRACTION_SCHEMA_NAME = "entryExtraction";
 
 const text = () => z.string().nullable();
-const dateTime = () => z.iso.datetime({ offset: true }).nullable();
+// No z.int(), .min() or .max(): they put limits into the JSON Schema, which some providers may refuse.
+const date = () =>
+  z
+    .strictObject({
+      year: z.number().nullable(),
+      month: z.number(),
+      day: z.number(),
+      time: z.string().nullable(),
+      quote: z.string(),
+    })
+    .nullable();
 
 // Structured-output APIs expect every property to be required, so "unknown" is null, never absent.
 export const EntryExtraction = z.strictObject({
   relevant: z.boolean(),
-  confidence: z.number().min(0).max(1),
+  confidence: z.number().refine((value) => value >= 0 && value <= 1),
   type: z
     .enum(entryTypeValidator.members.map((member) => member.value))
     .nullable(),
@@ -28,8 +38,9 @@ export const EntryExtraction = z.strictObject({
   stages: z.array(z.enum(stageValidator.members.map((member) => member.value))),
   amountMaxPln: z.number().nullable(),
   cost: z.enum(costValidator.members.map((member) => member.value)).nullable(),
-  startsAt: dateTime(),
-  endsAt: dateTime(),
-  deadline: dateTime(),
+  startsAt: date(),
+  endsAt: date(),
+  deadline: date(),
+  unsure: z.array(z.string()),
 });
 export type EntryExtraction = z.infer<typeof EntryExtraction>;

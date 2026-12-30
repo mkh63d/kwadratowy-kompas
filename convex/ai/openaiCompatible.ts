@@ -174,13 +174,22 @@ export function createOpenAICompatibleProvider(
     };
   }
 
+  const tuning = {
+    ...(config.temperature !== undefined && {
+      temperature: config.temperature,
+    }),
+    ...(config.reasoningEffort !== undefined && {
+      reasoning_effort: config.reasoningEffort,
+    }),
+  };
+
   async function complete(
     body: Record<string, unknown>,
     mode?: StructuredMode,
   ) {
     for (let n = 0; ; n++) {
       try {
-        return await attempt(body, mode);
+        return await attempt({ ...body, ...tuning }, mode);
       } catch (error) {
         const canRetry =
           error instanceof AIProviderError &&
@@ -219,6 +228,7 @@ export function createOpenAICompatibleProvider(
       system?: string;
       schema: z.ZodType<T>;
       schemaName: string;
+      maxTokens?: number;
     }): Promise<StructuredResult<T>> {
       const jsonSchema = z.toJSONSchema(input.schema);
       const mode = config.structuredMode;
@@ -233,10 +243,17 @@ export function createOpenAICompatibleProvider(
         {
           model: config.model,
           messages: toMessages(input.prompt, system),
+          ...(input.maxTokens !== undefined && {
+            max_tokens: input.maxTokens,
+          }),
           ...(mode === "json_schema" && {
             response_format: {
               type: "json_schema",
-              json_schema: { name: input.schemaName, schema: jsonSchema },
+              json_schema: {
+                name: input.schemaName,
+                schema: jsonSchema,
+                strict: true,
+              },
             },
           }),
           ...(mode === "json_object" && {

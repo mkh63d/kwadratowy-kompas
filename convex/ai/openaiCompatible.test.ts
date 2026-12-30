@@ -309,6 +309,7 @@ describe("openai-compatible structured output", () => {
     const body = requestBody(fetchMock);
     expect(body.response_format?.type).toBe("json_schema");
     expect(body.response_format?.json_schema?.name).toBe("notesSummary");
+    expect(body.response_format?.json_schema).toHaveProperty("strict", true);
     expect(body.response_format?.json_schema?.schema.properties).toHaveProperty(
       "keyPoints",
     );
@@ -362,6 +363,32 @@ describe("openai-compatible structured output", () => {
     expect(error.code).toBe("bad_response");
   });
 
+  it("rejects content sent as a list of chunks with bad_response", async () => {
+    const { provider } = setup(
+      {},
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              content: [
+                { type: "thinking", thinking: [] },
+                { type: "text", text: JSON.stringify(good) },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const error = await failure(
+      provider.generateStructuredOutput({
+        prompt: "x",
+        schema: notesSummary,
+        schemaName: "notesSummary",
+      }),
+    );
+    expect(error.code).toBe("bad_response");
+  });
+
   it("rejects a schema mismatch with bad_response and does not retry", async () => {
     const { provider, fetchMock } = setup(
       {},
@@ -377,5 +404,66 @@ describe("openai-compatible structured output", () => {
     expect(error.code).toBe("bad_response");
     expect(error.retryable).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("openai-compatible optional parameters", () => {
+  const good = { summary: "Krótko", keyPoints: [] };
+  const structured = { prompt: "x", schema: notesSummary, schemaName: "n" };
+
+  it("sends none of them when not set", async () => {
+    const { provider, fetchMock } = setup(
+      {},
+      jsonResponse(completion(JSON.stringify(good))),
+    );
+    await provider.generateStructuredOutput(structured);
+    expect(Object.keys(requestBody(fetchMock))).toEqual([
+      "model",
+      "messages",
+      "response_format",
+    ]);
+  });
+
+  it.each(["json_schema", "json_object", "prompt"] as const)(
+    "sends max_tokens, temperature and reasoning_effort as set in %s mode",
+    async (structuredMode) => {
+      const { provider, fetchMock } = setup(
+        { structuredMode, temperature: 0, reasoningEffort: "none" },
+        jsonResponse(completion(JSON.stringify(good))),
+      );
+      await provider.generateStructuredOutput({
+        ...structured,
+        maxTokens: 1500,
+      });
+      expect(requestBody(fetchMock)).toMatchObject({
+        max_tokens: 1500,
+        temperature: 0,
+        reasoning_effort: "none",
+      });
+    },
+  );
+
+  it("sends the configured ones with plain text and on a retry", async () => {
+    const { provider, fetchMock } = setup(
+      { temperature: 0.5, reasoningEffort: "low" },
+      jsonResponse({}, 500),
+      jsonResponse(completion("ok")),
+    );
+    await provider.generateText({ prompt: "x" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(JSON.parse(init?.body as string)).toMatchObject({
+        temperature: 0.5,
+        reasoning_effort: "low",
+      });
+    }
+  });
+
+  it("reports a reply cut at max_tokens as bad_response", async () => {
+    const { provider } = setup({}, jsonResponse(completion('{"summary":"Kró')));
+    const error = await failure(
+      provider.generateStructuredOutput({ ...structured, maxTokens: 5 }),
+    );
+    expect(error.code).toBe("bad_response");
   });
 });
