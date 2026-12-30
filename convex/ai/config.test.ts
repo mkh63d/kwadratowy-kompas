@@ -29,6 +29,34 @@ describe("parseAIConfig", () => {
     });
   });
 
+  // The Convex runtime answers process.env reads by name but lists no keys.
+  it("reads every variable from an env that lists no keys", () => {
+    const values: Record<string, string> = {
+      ...valid,
+      AI_TIMEOUT_MS: "5000",
+      AI_MAX_RETRIES: "0",
+      AI_STRUCTURED_MODE: "prompt",
+      AI_TEMPERATURE: "0.3",
+      AI_REASONING_EFFORT: "low",
+    };
+    const env = new Proxy<Record<string, string>>(
+      {},
+      { get: (_, name: string) => values[name] },
+    );
+    expect(Object.keys(env)).toEqual([]);
+    expect(parseAIConfig(env)).toEqual({
+      provider: "openai-compatible",
+      baseUrl: "https://ai.test.invalid/v1",
+      model: "bielik",
+      apiKey: SECRET,
+      timeoutMs: 5000,
+      maxRetries: 0,
+      structuredMode: "prompt",
+      temperature: 0.3,
+      reasoningEffort: "low",
+    });
+  });
+
   it("applies defaults for openai-compatible", () => {
     expect(parseAIConfig(valid)).toEqual({
       provider: "openai-compatible",

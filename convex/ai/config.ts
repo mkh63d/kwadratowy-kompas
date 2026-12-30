@@ -89,12 +89,17 @@ const schema = z.discriminatedUnion("AI_PROVIDER", [
   }),
 ]);
 
+const variableNames = new Set(
+  schema.options.flatMap((option) => Object.keys(option.shape)),
+);
+
+// Reads by name: on Convex, process.env answers reads but lists no keys.
 // Empty strings count as unset so `npx convex env set X ""` behaves like no value.
 function normalize(env: Record<string, string | undefined>) {
   const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (key.startsWith("AI_") && value !== undefined && value !== "")
-      out[key] = value;
+  for (const name of variableNames) {
+    const value = env[name];
+    if (value !== undefined && value !== "") out[name] = value;
   }
   out.AI_PROVIDER ??= "mock";
   return out;
