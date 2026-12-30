@@ -49,6 +49,7 @@ const UNITS = Object.keys(UNIT_FIELDS) as SuggestedField[];
 
 type Doubt = { reason: DoubtReason; quote?: string };
 type Mark = { doubt?: Doubt; confirmed?: boolean };
+type Marks = Partial<Record<SuggestedField, Mark>>;
 
 export type FormFill = {
   values: FormValues;
@@ -57,7 +58,7 @@ export type FormFill = {
   /** Inputs the person typed in, emptied, confirmed or left half-typed. */
   touched: ReadonlySet<FieldName>;
   /** One for each value in the form that came from a result and was not edited since. */
-  marks: Partial<Record<SuggestedField, Mark>>;
+  marks: Marks;
   takenAt: number | null;
   /** How many suggested fields the last taken result filled. */
   filledCount: number;
@@ -154,6 +155,13 @@ function withTouched(form: FormFill, names: readonly string[]): FormFill {
   return { ...form, touched: new Set([...form.touched, ...added]) };
 }
 
+// The words for a conflict speak of two dates the model gave, so one left alone cannot keep them.
+function dropConflict(marks: Marks, unit: "start" | "end") {
+  if (marks[unit]?.doubt?.reason === "conflict") {
+    marks[unit] = { doubt: { reason: "unsure" } };
+  }
+}
+
 /** `incomplete` holds the date inputs that are half-typed; their value reads as empty. */
 export function fillableUnits(
   form: FormFill,
@@ -196,6 +204,10 @@ export function fillEmpty(
       ? { doubt: { reason: found.reason, quote: found.quote } }
       : {};
   }
+  if (!(units.includes("start") && units.includes("end"))) {
+    if (units.includes("start")) dropConflict(marks, "start");
+    if (units.includes("end")) dropConflict(marks, "end");
+  }
   const movesEnd = units.some((unit) => unit === "type" || unit === "start");
   // The rule must not bring back an end the person emptied.
   if (movesEnd && !isTouched(current, "end")) {
@@ -235,11 +247,12 @@ export function editFill(
 ): FormFill {
   const names = Object.keys(patch) as FieldName[];
   const marks = { ...form.marks };
-  for (const unit of UNITS) {
-    if (UNIT_FIELDS[unit].some((name) => names.includes(name))) {
-      delete marks[unit];
-    }
-  }
+  const edited = UNITS.filter((unit) =>
+    UNIT_FIELDS[unit].some((name) => names.includes(name)),
+  );
+  for (const unit of edited) delete marks[unit];
+  if (edited.includes("start")) dropConflict(marks, "end");
+  if (edited.includes("end")) dropConflict(marks, "start");
   return {
     ...withTouched(form, names),
     values: updateValues(form.values, patch, incomplete),

@@ -319,11 +319,12 @@ describe("4: what counts as changed", () => {
   it("skips a date that is half-typed when the button is used", () => {
     const form = fillEmpty(
       editFill(newFill(), { title: "Mój" }),
-      result(EVENT),
+      result({ ...EVENT, deadline: { date: "2027-05-01" } }),
       { deadlineDate: "Uzupełnij datę do końca." },
     );
 
     expect(isTouched(form, "deadline")).toBe(true);
+    expect(form.values.deadlineDate).toBe("");
   });
 });
 
@@ -468,6 +469,80 @@ describe("filling again", () => {
       endDate: "2027-05-10",
       endImplied: true,
     });
+  });
+});
+
+describe("a conflict between the dates", () => {
+  const BOTH: FillResult["doubts"] = [
+    { field: "start", reason: "conflict", quote: "11 maja" },
+    { field: "end", reason: "conflict", quote: "10 maja" },
+  ];
+  const conflicting = () => opened(EVENT, BOTH);
+  const reasonOf = (form: FormFill, unit: "start" | "end") => {
+    const note = noteFor(form, unit);
+    return note?.kind === "doubt" ? note.reason : note?.kind;
+  };
+  const SIDES = [
+    ["start", "end", { startDate: "2027-05-09" }],
+    ["end", "start", { endDate: "2027-05-12" }],
+  ] as const;
+
+  it("is said of both while both are the model's", () => {
+    const form = conflicting();
+
+    expect(reasonOf(form, "start")).toBe("conflict");
+    expect(reasonOf(form, "end")).toBe("conflict");
+  });
+
+  it.each(SIDES)(
+    "turns into plain doubt once the %s is edited",
+    (edited, other, patch) => {
+      const form = editFill(conflicting(), patch);
+
+      expect(noteFor(form, edited)).toBeNull();
+      expect(noteFor(form, other)).toStrictEqual({
+        kind: "doubt",
+        reason: "unsure",
+      });
+    },
+  );
+
+  it.each(SIDES)(
+    "is not said when the %s is the person's own",
+    (typed, other, patch) => {
+      const form = fillEmpty(editFill(newFill(), patch), result(EVENT, BOTH));
+
+      expect(noteFor(form, typed)).toBeNull();
+      expect(reasonOf(form, other)).toBe("unsure");
+    },
+  );
+
+  it.each(SIDES)(
+    "stays on the other date when the %s is confirmed",
+    (confirmed, other, patch) => {
+      const form = confirmDoubt(conflicting(), confirmed);
+
+      expect(reasonOf(form, other)).toBe("conflict");
+      expect(reasonOf(editFill(form, patch), other)).toBe("unsure");
+    },
+  );
+
+  it("stays when filling again touches neither date", () => {
+    const edited = editFill(conflicting(), { body: "Treść" });
+
+    const form = fillEmpty(edited, later({ cost: "free" }));
+
+    expect(reasonOf(form, "start")).toBe("conflict");
+    expect(reasonOf(form, "end")).toBe("conflict");
+  });
+
+  it("leaves another doubt as it was", () => {
+    const form = editFill(
+      opened(EVENT, [{ field: "end", reason: "year_added" }]),
+      { startDate: "2027-05-09" },
+    );
+
+    expect(reasonOf(form, "end")).toBe("year_added");
   });
 });
 
