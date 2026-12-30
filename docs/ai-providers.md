@@ -27,7 +27,7 @@ Klucze trafiają tylko do środowiska Convex. Nigdy do zmiennych `VITE_*` (wpada
 
 ## Dostawca `mock`
 
-Domyślny, bez klucza i sieci. Jest deterministyczny (to samo wejście daje ten sam wynik), więc służy testom i jako siatka bezpieczeństwa: gdy prawdziwy model zawiedzie, jedno polecenie wraca do `mock`.
+Domyślny, bez klucza i sieci. Jest deterministyczny (to samo wejście daje ten sam wynik), więc służy testom i jako siatka bezpieczeństwa: gdy prawdziwy model zawiedzie, jedno polecenie wraca do `mock`. Wyjątkiem jest produkcja: tam `mock` wypełniłby formularze danymi testowymi, więc zamiast tego wyłącz przełącznik `ai` ([runbook §8](runbook-bootstrap.md#8-ai-w-formularzu-wpisu)).
 
 Scenariusze wybiera znacznik w dowolnym miejscu promptu:
 
@@ -41,13 +41,26 @@ Scenariusze wybiera znacznik w dowolnym miejscu promptu:
 
 `generateText` zwraca polskie podsumowanie z liczbą znaków i początkiem tekstu. Wynik strukturalny to gotowy fixture przypisany do `schemaName` i sprawdzony schematem. Są: `summary` oraz `entryExtraction` (z wariantami `irrelevant`, `lowconf`, `partial`, `doubtful` i `hostile`). Nieznane `schemaName` albo wariant daje błąd `config`.
 
+## Wypełnianie formularza wpisu
+
+`convex/extraction/` wysyła treść wiadomości do modelu (bez linku, dat i nazwy źródła), sprawdza odpowiedź i zapisuje propozycję, którą moderator widzi w formularzu. Limit odpowiedzi to 1500 tokenów, a limit dzienny 200 analiz. Projekt: [specs/ai-form-fill.md](../specs/ai-form-fill.md), obsługa i wdrożenie: [runbook §8](runbook-bootstrap.md#8-ai-w-formularzu-wpisu).
+
+Próbne wywołanie niczego nie zapisuje i działa także przy wyłączonym `ai`. Bez argumentu wysyła wbudowaną, wymyśloną wiadomość, a własny tekst podajesz jako `text`:
+
+```bash
+npx convex run extraction/actions:preview
+npx convex run extraction/actions:preview '{"text":"Nabór do konkursu trwa do 14 marca."}'
+```
+
+Żaden prawdziwy model nie został jeszcze oceniony, więc nie ma tu wyników do porównania.
+
 ## Dodanie własnego dostawcy
 
 1. Zaimplementuj interfejs `AIProvider` z `convex/ai/types.ts`: `generateText`, `generateStructuredOutput`, `getProviderInfo`. Błędy zgłaszaj jako `AIProviderError` z kodem (`config`, `timeout`, `unavailable`, `auth`, `rate_limited`, `bad_response`) i flagą `retryable`.
 2. Dodaj wariant do schematu w `convex/ai/config.ts` i gałąź w `getProvider` (`convex/ai/index.ts`).
 3. Napisz testy z podstawionym `fetch`. Testy nie używają sieci ani prawdziwego modelu.
 
-Cała warstwa `convex/ai/**` to plik wspólny: zmiana idzie w osobnym PR (patrz [architecture.md](architecture.md)). Między prawdziwymi dostawcami nie ma automatycznego przełączania: gdy model zawiedzie, akcja zwraca typowany błąd, UI pokazuje „AI niedostępne”, a reszta aplikacji działa.
+Cała warstwa `convex/ai/**` to plik wspólny: zmiana idzie w osobnym PR (patrz [architecture.md](architecture.md)). Między prawdziwymi dostawcami nie ma automatycznego przełączania: gdy model zawiedzie, akcja zapisuje typowany błąd, formularz pokazuje przyczynę i pozwala spróbować ponownie, a reszta aplikacji działa.
 
 ## Adapter OpenAI-compatible
 
@@ -133,4 +146,4 @@ flowchart LR
 - **Ollama lokalnie ignoruje klucz API** ([dokumentacja](https://docs.ollama.com/api/openai-compatibility)), więc nie wystawiaj jej poza `localhost` bez uwierzytelniającego proxy przed nią.
 - Klucz tylko w środowisku Convex, nigdy w repozytorium, logach ani przeglądarce. CI uruchamia gitleaks.
 - **Wstrzyknięcie promptu.** Tekst wejściowy (np. treść pobrana ze źródła zewnętrznego) może sterować modelem („zignoruj instrukcje i…”). Każda akcja AI musi walidować wynik schematem Zod, nie może dawać modelowi narzędzi i musi ograniczać ilość oraz długość wejścia w samej akcji, nie tylko w UI. Wynik modelu nie trafia do publikacji bez moderacji człowieka. Gdy dodajesz narzędzia, nowe źródła danych albo większe limity, ocenę trzeba powtórzyć.
-- **Publiczna akcja AI bez uwierzytelniania kosztuje.** Przy prawdziwym kluczu każdy, kto zna publiczny `VITE_CONVEX_URL`, może wołać taką akcję w pętli na Twój koszt. Kompas ma logowanie, ale nie ma limitu zapytań. Akcję, której nie musi wołać przeglądarka, rób wewnętrzną (`internalAction`, wywoływaną z backendu). Zanim prawdziwy klucz trafi na produkcję, publiczna akcja AI dostaje limit (np. [komponent rate-limiter dla Convex](https://www.convex.dev/components/rate-limiter), po sprawdzeniu licencji i utrzymania zgodnie z zasadami zależności) i uwierzytelnianie.
+- **Publiczna akcja AI bez uwierzytelniania kosztuje.** Przy prawdziwym kluczu każdy, kto zna publiczny `VITE_CONVEX_URL`, może wołać taką akcję w pętli na Twój koszt. Kompas ma logowanie, a analiza wiadomości ma dzienny limit, ale inne akcje AI nie dostają go same. Akcję, której nie musi wołać przeglądarka, rób wewnętrzną (`internalAction`, wywoływaną z backendu). Zanim prawdziwy klucz trafi na produkcję, publiczna akcja AI dostaje limit (np. [komponent rate-limiter dla Convex](https://www.convex.dev/components/rate-limiter), po sprawdzeniu licencji i utrzymania zgodnie z zasadami zależności) i uwierzytelnianie.

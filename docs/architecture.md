@@ -35,17 +35,17 @@ flowchart LR
 
 ## Funkcje i ich backend
 
-| Katalog w `convex/` | Co robi                                    | Stan                               |
-| ------------------- | ------------------------------------------ | ---------------------------------- |
-| `accounts`          | konta, role (`user`, `moderator`, `admin`) | działa, ekran `/konto`             |
-| `switches`          | przełączniki kroków przepływu              | działa (bez ekranów)               |
-| `sources`           | źródła, tokeny i raporty z przebiegów      | działa                             |
-| `health`            | `ping` dla banera o braku połączenia       | działa                             |
-| `entries`           | wpisy i publiczne zapytania                | lista, strona wpisu, archiwizacja  |
-| `moderation`        | kolejka, edycja i statusy wpisów           | działa, ekrany `/panel`            |
-| `ingest`            | przyjmowanie wpisów                        | `/ingest` i `/ingest/run` działają |
-| `extraction`        | analiza AI                                 | pusta akcja                        |
-| `discord`           | kolejka i wysyłka                          | wysyłka pusta                      |
+| Katalog w `convex/` | Co robi                                    | Stan                                |
+| ------------------- | ------------------------------------------ | ----------------------------------- |
+| `accounts`          | konta, role (`user`, `moderator`, `admin`) | działa, ekran `/konto`              |
+| `switches`          | przełączniki kroków przepływu              | działa (bez ekranów)                |
+| `sources`           | źródła, tokeny i raporty z przebiegów      | działa                              |
+| `health`            | `ping` dla banera o braku połączenia       | działa                              |
+| `entries`           | wpisy i publiczne zapytania                | lista, strona wpisu, archiwizacja   |
+| `moderation`        | kolejka, edycja i statusy wpisów           | działa, ekrany `/panel`             |
+| `ingest`            | przyjmowanie wpisów                        | `/ingest` i `/ingest/run` działają  |
+| `extraction`        | model czyta wiadomość, proponuje wartości  | działa na `mock`, model nieoceniony |
+| `discord`           | kolejka i wysyłka                          | wysyłka pusta                       |
 
 Katalog `api/` to funkcje Vercel (MCP, podgląd linków, RSS, iCal, sitemap); na razie odpowiadają 501. Z `convex/` wolno w nich importować jako wartość tylko `_generated/api.js`, resztę przez `import type`. Importy względne mają rozszerzenie `.js`, a testy leżą w `api/_tests/`.
 

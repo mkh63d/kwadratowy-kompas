@@ -12,6 +12,7 @@ Na produkcji nie idź po numerach sekcji, tylko tak:
 2. **Pierwszy deploy** ([deployment.md](deployment.md)). Dopiero teraz logowanie trafia na produkcję.
 3. **Seed** (sekcja 1): `npx convex run sources/seed:run --prod`.
 4. **Pierwszy administrator** (sekcja 3, z `--prod`).
+5. **AI:** zaraz po pierwszym deployu wyłącz przełącznik `ai`, bo domyślnie jest włączony ([sekcja 8](#8-ai-w-formularzu-wpisu)).
 
 ## Zanim zaczniesz
 
@@ -126,7 +127,7 @@ Wyższą rolę dostanie tylko konto z potwierdzonym e-mailem. Ostatniego adminis
 
 Administrator zmienia przełączniki na ekranie `/panel/przelaczniki` (w menu panelu: **Przełączniki**). Są tam też stan źródeł (ostatni przebieg i błąd) oraz historia zmian.
 
-**Na ekranie** każdy przełącznik można włączyć i wyłączyć, z opcjonalnym powodem. Wyjątek: `ai` i `discord*` można tylko wyłączyć, bo te funkcje jeszcze nie działają.
+**Na ekranie** każdy przełącznik można włączyć i wyłączyć, z opcjonalnym powodem. Wyjątek: `ai` i `discord*` można tylko wyłączyć. `ai` włącza się na razie z terminala ([sekcja 8](#8-ai-w-formularzu-wpisu)), a wysyłki na Discorda jeszcze nie ma.
 
 **Tylko z terminala:** włączenie `ai` i `discord*` oraz włączenie `registration`, gdy nie ma jeszcze żadnego administratora ([sekcja 3](#3-pierwszy-administrator)).
 
@@ -146,7 +147,7 @@ Każda zmiana trafia do tabeli `switchLog`. Pole `reason` jest opcjonalne.
 - `promo.source:*`: wyłączony zdejmuje ze strony notkę o źródle pod wpisem. Podpis źródła zostaje.
 - `ingest.source:*`: wyłączony sprawia, że `/ingest` nie zapisuje niczego od tego źródła (rodzaj `whatsapp` albo `scraper`). Dla `manual` i `form` nic nie zmienia.
 - `scraping` i `scraping.source:*`: dotyczą tylko źródeł `scraper`. Wyłączone, sprawiają, że `/ingest` nie przyjmuje ich wpisów, a `/ingest/run` odpowiada, żeby nie pobierać.
-- `ai`: decyduje, czy `/ingest` zleca analizę zapisanych wpisów (sama analiza to na razie pusta akcja).
+- `ai`: decyduje, czy model czyta wiadomości i proponuje wartości do formularza ([sekcja 8](#8-ai-w-formularzu-wpisu)).
 - `discord*`: zmiany wpisów z panelu trafiają do kolejki Discorda tylko dla skonfigurowanych kanałów. Przełącznik decyduje, czy nowa pozycja czeka wstrzymana. Wysyłki jeszcze nie ma.
 - `reminders`, `digest`, `mcp`, `submitForm`: nic ich jeszcze nie słucha, ustawienie tylko się zapisuje.
 
@@ -330,3 +331,125 @@ npx convex run ingest/cli:eraseRawItem '{"sourceKey":"example-scraper","external
   ```bash
   npx convex run switches/cli:set '{"key":"ingest.source:example-scraper","enabled":false,"reason":"prośba źródła"}'
   ```
+
+## 8. AI w formularzu wpisu
+
+Gdy przełącznik `ai` jest włączony, model czyta każdą nową wiadomość z `/ingest` i proponuje wartości do formularza w **Kolejce**. Niczego nie publikuje, nie tworzy wpisów i nie usuwa pozycji z kolejki. Moderator otwiera pozycję z sekcji **Do sprawdzenia**, porównuje pola z tekstem źródła i sam publikuje. Wypełnione pozycje mają w kolejce napis **Wypełnione przez AI**.
+
+**Żadnej odpowiedzi prawdziwego modelu nikt jeszcze nie ocenił.** Cały przepływ sprawdzono na `mock`, czyli na danych testowych.
+
+Komendy poniżej są dla produkcji (`--prod`). Uruchamiaj je w Git Bash, a lokalnie pomiń `--prod`.
+
+### Jak sprawdzić, co jest ustawione
+
+```bash
+npx convex run --prod switches/queries:get '{"key":"ai"}'
+npx convex env get AI_PROVIDER --prod
+```
+
+- Pierwsza komenda odpowiada `true` (włączone) albo `false`. **`ai` jest domyślnie włączone, także na produkcji**, dopóki ktoś go nie wyłączy.
+- Druga pokazuje dostawcę. `mock` albo odpowiedź `not found` (zmienna nieustawiona) oznaczają dane testowe.
+
+Nie używaj `npx convex env list` przy innych ludziach ani do wklejania wyniku: pokazuje też klucze.
+
+### Wyłączenie
+
+Administrator może to zrobić na ekranie **Przełączniki** ([sekcja 4](#4-przełączniki)). Z terminala:
+
+```bash
+npx convex run --prod switches/cli:set '{"key":"ai","enabled":false,"reason":"przerwa"}'
+```
+
+- Nowe wiadomości czekają wtedy w sekcji **Czeka na AI**. Można je opisać ręcznie.
+- Analizy, które już trwają, kończą się i zapisują wynik, bo za wywołanie i tak płacimy.
+- Na produkcji **nie przełączaj dostawcy z powrotem na `mock`**: przy włączonym `ai` formularze wypełniłyby się danymi testowymi. Wyłączaj `ai`.
+
+### Zanim włączysz na produkcji
+
+Po kolei. Dopóki któryś punkt nie jest spełniony, `ai` ma być wyłączone.
+
+1. Wyłącz `ai` (komenda wyżej), **zanim** wdrożysz wersję, która czyta wiadomości. Inaczej od razu po wdrożeniu formularze wypełnią się danymi z `mock`.
+2. Po wdrożeniu otwórz starą pozycję z kolejki: formularz ma działać ręcznie.
+3. Model przeszedł ocenę z [ai-form-fill.md §9](../specs/ai-form-fill.md), a wyniki są zapisane. **Tej oceny jeszcze nie było.**
+4. U dostawcy (Mistral) jest konto pay-as-you-go. W Admin → Privacy wyłączone jest „Anonymous improvement data” dla API, a miesięczny limit wydatków ustawiony.
+5. Przeczytana jest umowa powierzenia danych (DPA). Do pomocy technicznej poszło pytanie o zerową retencję i o domyślny czas przechowywania danych.
+6. Polityka prywatności wymienia dostawcę AI i mówi, że tekstu już do niego wysłanego nie da się usunąć z Kompasu. **Bez tego nie włączaj.**
+
+### Ustawienie modelu
+
+Zrób to przy wyłączonym `ai`, we własnym terminalu. **Klucz nigdy nie trafia na czat, do repozytorium, do pliku ani do historii terminala**: komenda z `AI_API_KEY` nie ma wartości i sama o nią pyta.
+
+```bash
+npx convex env set AI_BASE_URL https://api.eu.mistral.ai/v1 --prod
+npx convex env set AI_MODEL mistral-small-2603 --prod
+npx convex env set AI_API_KEY --prod
+npx convex env set AI_REASONING_EFFORT none --prod
+npx convex env set AI_TEMPERATURE 0 --prod
+npx convex env set AI_TIMEOUT_MS 30000 --prod
+npx convex env set AI_MAX_RETRIES 1 --prod
+npx convex env set AI_COST_PER_ITEM_USD "<koszt z oceny>" --prod
+npx convex env set AI_PROVIDER openai-compatible --prod
+```
+
+`AI_PROVIDER` ustaw na końcu. Znaczenie zmiennych opisuje [ai-providers.md](ai-providers.md).
+
+Potem jedno próbne wywołanie. Wysyła wymyśloną wiadomość wbudowaną w kod, niczego nie zapisuje, działa przy wyłączonym `ai` i kosztuje jak jedna analiza:
+
+```bash
+npx convex run --prod extraction/actions:preview
+```
+
+Dobra odpowiedź ma `ok: true` i pola o programie „Zielony Próg”. Pola o czymś innym znaczą, że nadal działa `mock`. Przy `ok: false` czytaj `errorCode` i `message` (kody: [ai-providers.md](ai-providers.md#błędy-i-ponawianie)).
+
+### Włączenie
+
+Z ekranu się jeszcze nie da, tylko z terminala:
+
+```bash
+npx convex run --prod switches/cli:set '{"key":"ai","enabled":true,"backlog":"process"}'
+```
+
+- `"backlog":"process"`: czekające wiadomości zostaną przeczytane, jedna co 2 sekundy. Powyżej dziennego limitu dostaną błąd „wykorzystano dzienny limit”.
+- `"backlog":"onlyNew"`: czekające trafią do **Do sprawdzenia** bez wypełnienia, a model przeczyta tylko nowe.
+- Jeśli `ai` było już włączone, ta komenda nic nie robi.
+
+Potem otwórzcie we dwoje każdą wypełnioną pozycję, porównajcie z tekstem źródła i zapiszcie błędy. Dobre opublikujcie. Po tygodniu sprawdź rachunek.
+
+### Koszt i dzienny limit
+
+- **Limit:** 200 analiz na dobę. Doba liczy się w UTC, więc licznik zeruje się o 1:00 (zimą) albo 2:00 (latem) czasu polskiego. Liczy się każda rozpoczęta analiza, także nieudana i uruchomiona przyciskiem. Próbne `preview` się nie liczy.
+- **Licznika na ekranie nie ma.** O wyczerpaniu limitu dowiesz się z komunikatu przy pozycji.
+- **Koszt:** w panelu rozliczeń dostawcy. Liczbę tokenów każdej analizy pokazują logi Convex (`Extraction finished`).
+- Szacunek dla Mistral Small z cen z 29.12.2026: przy pełnym limicie najwyżej ok. 1,20 USD na dobę. Drugą barierą jest limit wydatków u dostawcy.
+
+### Komunikaty na ekranie
+
+Formularz działa ręcznie przy każdym z nich.
+
+| Komunikat                                                             | Co zrobić                                                                                                                |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| „Pozycja czeka, aż AI ją przeczyta…”                                  | Poczekaj, kliknij **Wypełnij przez AI** albo wypełnij sam.                                                               |
+| „AI czyta tekst…”                                                     | Poczekaj albo pisz. Tego, co wpiszesz, wynik nie zmieni. Po najwyżej 10 minutach analiza kończy się wynikiem lub błędem. |
+| „AI jest wyłączone…”                                                  | Wypełnij ręcznie. Jeśli to niespodzianka, zapytaj administratora.                                                        |
+| „AI skończyło czytać tekst.”                                          | **Uzupełnij puste pola** wpisze propozycje tylko w puste pola, których nikt wcześniej nie zmieniał.                      |
+| „AI wypełniło pola: …”                                                | Porównaj pola z tekstem źródła (**Pokaż tekst źródła**).                                                                 |
+| „AI nie dodało żadnego pola…”                                         | Wypełnij ręcznie.                                                                                                        |
+| „AI nie jest pewne, czy ta pozycja pasuje do Kompasu.”                | Zdecyduj sam: opublikuj albo **Odrzuć pozycję**.                                                                         |
+| „To dane testowe… Nie publikuj ich.”                                  | Nie publikuj. Na produkcji to znak, że działa `mock`: wyłącz `ai` i sprawdź `AI_PROVIDER`.                               |
+| „Daty tej pozycji już minęły.”                                        | Sprawdź daty. Zakończonej pozycji nie da się opublikować: odrzuć ją.                                                     |
+| „…model nie odpowiada…”                                               | Kliknij **Spróbuj ponownie** za chwilę. Jeśli się powtarza, sprawdź stronę statusu dostawcy.                             |
+| „…odpowiedź była nieczytelna…”                                        | Spróbuj ponownie. Jeśli się powtarza przy wielu pozycjach, administrator uruchamia `preview`.                            |
+| „…błąd ustawień, daj znać administratorowi…”                          | Administrator uruchamia `preview` i poprawia zmienne lub klucz.                                                          |
+| „…wykorzystano dzienny limit…”, „Dzienny limit AI jest wykorzystany…” | Wypełnij ręcznie albo wróć po wyzerowaniu limitu.                                                                        |
+| „…praca została przerwana…”                                           | Spróbuj ponownie.                                                                                                        |
+| „Tę pozycję właśnie czyta AI albo ktoś już ją obsłużył.”              | Poczekaj na wynik albo wróć do kolejki.                                                                                  |
+| „Ta pozycja została już obsłużona.”                                   | Ktoś był szybszy. Wróć do kolejki.                                                                                       |
+| „Nie ma połączenia z serwerem. Zapytamy AI, gdy wróci.”               | Sprawdź internet. Nie zamykaj strony, jeśli chcesz, żeby prośba poszła.                                                  |
+
+Gdy `ai` jest wyłączone, przy błędzie nie ma przycisku **Spróbuj ponownie**.
+
+Przy polach:
+
+- **Z AI**: wartość od modelu.
+- **Sprawdź: …**: model albo kod mają wątpliwość. Porównaj z tekstem i popraw albo kliknij **Zgadza się**.
+- **AI nie znalazło tego w tekście.**: uzupełnij ręcznie, jeśli wiesz.

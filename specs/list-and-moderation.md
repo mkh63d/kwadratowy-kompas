@@ -397,18 +397,18 @@ every call and take effect at once.
 
 ### 5.1 Routes
 
-| Route                   | Who       | Content                                                                                                                                                                |
-| ----------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                     | everyone  | search, type filter, featured section (up to 3), opportunity list; RSS and calendar links                                                                              |
-| `/w/:slug`              | everyone  | entry page                                                                                                                                                             |
-| `/newsy`                | everyone  | news, newest first; menu item "Newsy"                                                                                                                                  |
-| `/konto`                | everyone  | sign in, reset, code, sign-up; signed in: e-mail, role, "Wyloguj", links to the panel (from `links`, by role)                                                          |
-| `/panel`                | moderator | queue: "Do opisania ręcznie" (`manual`; "Do sprawdzenia" from PR F1 of [ai-form-fill.md](ai-form-fill.md) on), "Czeka na AI" (`waiting_ai`), "Odrzucone" (`discarded`) |
-| `/panel/wpisy`          | moderator | entries by status, `?status=`                                                                                                                                          |
-| `/panel/wpisy/nowy`     | moderator | form; `?surowa=<rawItemId>` shows the raw text above it                                                                                                                |
-| `/panel/wpisy/:entryId` | moderator | form, actions, history                                                                                                                                                 |
-| `/panel/przelaczniki`   | admin     | switches, source status, history                                                                                                                                       |
-| `/panel/konta`          | admin     | accounts and roles                                                                                                                                                     |
+| Route                   | Who       | Content                                                                                                       |
+| ----------------------- | --------- | ------------------------------------------------------------------------------------------------------------- |
+| `/`                     | everyone  | search, type filter, featured section (up to 3), opportunity list; RSS and calendar links                     |
+| `/w/:slug`              | everyone  | entry page                                                                                                    |
+| `/newsy`                | everyone  | news, newest first; menu item "Newsy"                                                                         |
+| `/konto`                | everyone  | sign in, reset, code, sign-up; signed in: e-mail, role, "Wyloguj", links to the panel (from `links`, by role) |
+| `/panel`                | moderator | queue: "Do sprawdzenia" (`manual`), "Czeka na AI" (`waiting_ai`), "Odrzucone" (`discarded`)                   |
+| `/panel/wpisy`          | moderator | entries by status, `?status=`                                                                                 |
+| `/panel/wpisy/nowy`     | moderator | form; `?surowa=<rawItemId>` shows the raw text above it                                                       |
+| `/panel/wpisy/:entryId` | moderator | form, actions, history                                                                                        |
+| `/panel/przelaczniki`   | admin     | switches, source status, history                                                                              |
+| `/panel/konta`          | admin     | accounts and roles                                                                                            |
 
 The panel is loaded lazily, so readers do not download it. Hiding a screen is only convenience; the
 wrappers are the protection.
