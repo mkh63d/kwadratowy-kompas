@@ -105,7 +105,7 @@ export function EntryPage() {
         className={`gap-cards desk:items-start grid wrap-break-word ${columns}`}
       >
         <header
-          className={`rounded-card bg-card p-card desk:col-start-1 flex min-w-0 flex-col justify-between forced-colors:border [&_[role=alert]]:pt-4 [&_[role=alert]>div]:p-0 ${entry ? "desk:min-h-105" : ""}`}
+          className={`rounded-card bg-card p-card desk:col-start-1 flex min-w-0 flex-col justify-between forced-colors:border [&_[role=alert]]:pt-4 [&_[role=alert]>div]:p-0 ${entry ? "desk:min-h-105" : ""} ${loading ? "desk:pt-64 pt-40 md:pt-56" : ""}`}
         >
           {entry && <EntryKind entry={entry} now={now} />}
           <div>

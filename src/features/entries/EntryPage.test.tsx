@@ -586,6 +586,23 @@ describe("entry page", () => {
   });
 
   it.each([
+    ["an entry", () => serve({})],
+    ["an unknown entry", () => (server.entries = new Map())],
+    ["a failed query", () => (server.failing = true)],
+  ])("keeps room above the heading only until %s arrives", (_, arrive) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.loading = true;
+    open();
+    const header = h1().closest("header");
+    expect(header).toHaveClass("pt-40");
+    live(() => {
+      server.loading = false;
+      arrive();
+    });
+    expect(header).not.toHaveClass("pt-40");
+  });
+
+  it.each([
     [false, "bg-accent"],
     [true, "bg-raised"],
   ])(
