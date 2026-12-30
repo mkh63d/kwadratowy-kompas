@@ -414,11 +414,11 @@ wrappers are the protection.
 the featured section is hidden; the query waits 300 ms after the last key. State lives in the URL
 (`?q=`, `?typ=`). A featured entry also stays in its normal place in the list.
 
-**Card:** type, title (link), summary, organizer, main date, amount, labels. **Main date:** events →
-start or range; calls → "Do <deadline>"; none → "Bez terminu". Dates always in `Europe/Warsaw`.
+**Layout** of `/`, `/w/:slug` and `/newsy`, with what each card, row and page shows:
+[new-look.md](new-look.md) §5. **Main date:** events → start or range; calls → "Do <deadline>"; none → "Bez terminu". Dates always in `Europe/Warsaw`.
 
-**Entry page:** everything on the card plus body, location, link to the organiser, all dates,
-attribution ("Źródło: …") and, below it, the source's promo line when `promos` has one.
+**Attribution** on the entry page: "Źródło: …" and, below it, the source's promo line when `promos` has
+one.
 
 **Raw item in the form.** The full text is shown as plain text, never as HTML, with its source, date and
 link. The form is prefilled only with the item's `url`, if it passes the `url` rule. Buttons: "Opublikuj"
@@ -525,7 +525,8 @@ admin turns it off and raises the role in `/panel/konta`. No terminal needed.
 - Labels are text, never colour alone. Dates use `<time dateTime>`.
 - Code field: `autocomplete="one-time-code"`, `inputmode="numeric"`; passwords use `current-password`
   and `new-password`.
-- Usable at 360 px width without horizontal scrolling.
+- Width, enlarged text, contrast, focus, target size, reduced motion and forced colours:
+  [new-look.md](new-look.md) §6.
 
 ---
 
