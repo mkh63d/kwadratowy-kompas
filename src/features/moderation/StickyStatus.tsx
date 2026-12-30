@@ -1,16 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { uncoverFocus } from "./focusCover";
 import { useStickyHeight } from "./useStickyHeight";
-
-// A new message can appear on top of the element that already has the focus.
-function uncoverFocus(strip: HTMLElement) {
-  const focused = document.activeElement;
-  if (!(focused instanceof HTMLElement) || strip.contains(focused)) return;
-  const cover = strip.getBoundingClientRect();
-  const box = focused.getBoundingClientRect();
-  if (box.top < cover.bottom && box.bottom > cover.top) {
-    focused.scrollIntoView({ block: "nearest" });
-  }
-}
 
 /**
  * The result of an action, kept in view below the header. `scroll-padding-top`
@@ -22,6 +12,7 @@ export function StickyStatus({ children }: { children: ReactNode }) {
 
   useStickyHeight(strip);
 
+  // A new message can appear on top of the element that already has the focus.
   // No dependencies, for the same reason as in the measuring.
   useLayoutEffect(() => {
     const text = strip.current!.textContent;

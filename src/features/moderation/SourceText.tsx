@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { Button } from "../../components/ui/Button";
+import { useKeepsFocusClear } from "./useKeepsFocusClear";
 import { useStickyHeight } from "./useStickyHeight";
 
 // Focusing something inside the stuck strip must not scroll the page to clear the strip.
@@ -21,6 +22,17 @@ export function SourceText({
   const toggle = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useStickyHeight(strip);
+  useKeepsFocusClear(strip);
+
+  // The item can be erased while the focus is on the button or in its text.
+  useLayoutEffect(() => {
+    const own = strip.current!;
+    return () => {
+      if (!own.contains(document.activeElement)) return;
+      const fields = own.parentElement!;
+      fields.querySelector<HTMLElement>("select, input")?.focus();
+    };
+  }, []);
 
   // The page behind hides its own copy while this one is open.
   useLayoutEffect(() => () => onOpenChange(false), [onOpenChange]);
