@@ -257,7 +257,11 @@ describe("/panel", () => {
     await openQueue();
     set(
       "manual",
-      [raw("a", { filled: true }), raw("b", { filled: false })],
+      [
+        raw("a", { filled: true }),
+        raw("b", { filled: false }),
+        raw("c", { filled: true }),
+      ],
       "Exhausted",
     );
     expect(row(0).getByText("Wypełnione przez AI")).toBeInTheDocument();
@@ -266,6 +270,7 @@ describe("/panel", () => {
       row(index).getByRole("link", { name: "Utwórz wpis" });
     expect(link(0)).toHaveAccessibleDescription(/^Wypełnione przez AI .* a$/);
     expect(link(1)).not.toHaveAccessibleDescription(/Wypełnione/);
+    expect(link(2)).toHaveAccessibleDescription(/^Wypełnione przez AI .* c$/);
   });
 
   it("says loading while the first page is on its way", async () => {
