@@ -46,7 +46,9 @@ Raporty: [`research/deploy-koszty.md`](research/deploy-koszty.md) · [`research/
                                                                          v
                                         rawItems -> ekstrakcja AI (action, model z env)
                                                                          v
-                                        entries (pending) -> kolejka moderacji (na żywo w panelu)
+                                        kolejka moderacji (rawItems + propozycja, na żywo w panelu)
+                                                                         v
+                                        entries (tworzy je moderator)
                                                                          |
                                                         publikacja / wyróżnienie (mutacja)
                                                                          |
@@ -57,6 +59,7 @@ Raporty: [`research/deploy-koszty.md`](research/deploy-koszty.md) · [`research/
 ```
 
 - **Jedno wejście** (`/ingest`) dla WhatsAppa, scraperów i formularza.
+- **AI nie tworzy wpisów:** dokłada do pozycji w kolejce propozycję pól, a wpis tworzy moderator ([ai-form-fill.md](ai-form-fill.md)).
 - **Wysyłka na Discord jest planowana w tej samej mutacji co publikacja.** Zaplanowanie funkcji w Convexie jest częścią transakcji. Tabela `discordOutbox` służy tylko do pokazania stanu i historii prób w panelu.
 - **Crony Convexa:** ponowienia wysyłek, przypomnienia o terminach, wygaszanie `featuredUntil`, scrapery, archiwizacja po terminie.
 - **Uprawnienia w kodzie:** każda funkcja publiczna jest opakowana w `publicQuery` / `userMutation` / `moderatorMutation` / `adminMutation`. Funkcja bez opakowania nie przechodzi przez CI.
@@ -340,7 +343,7 @@ Każde zadanie z fal 3–5, które dodaje krok przepływu, ma w kryteriach akcep
 2. **Uprawnienia w kodzie zamiast w bazie** (Convex): stąd opakowania, testy i reguła w CI (2.1).
 3. **Uzależnienie od Convexa:** backend da się hostować samemu (licencja FSL-Apache-2.0), ale wyjście z Convexa oznacza przepisanie warstwy danych.
 4. **Sekrety w otwartym repo:** token bota, klucze AI, Convexa i dostawcy e-mail, sesja WhatsApp tylko w zmiennych środowiskowych (klucze AI tylko w env Convexa, nigdy w `VITE_*`). Obecny `config.json` relaya nie może trafić do repo.
-5. **Dane osobowe a dostawca AI:** usuwamy je przed wysłaniem do modelu. Miejsce przetwarzania jest jednym z kryteriów wyboru modelu (0.10). Z dostawcami potrzebne umowy powierzenia (DPA).
+5. **Dane osobowe a dostawca AI:** nazwy i numery nadawców z czatu są usuwane u źródła (wa-worker), a pozostałe teksty (formularz, scrapery) trafiają do modelu bez zmian (D25 w [foundation.md](foundation.md)). Miejsce przetwarzania jest jednym z kryteriów wyboru modelu (0.10). Z dostawcami potrzebne umowy powierzenia (DPA).
 6. **Ręczny „Publish” na Discordzie** może wypchnąć treści StartupywPolsce.pl poza nasze kanały. Bot tego nie zrobi, ale moderatorzy muszą znać zasadę.
 7. **Komercyjność na Vercel Hobby:** regulamin jej nie definiuje. Sponsorzy oznaczają Pro albo przeniesienie.
 8. **Polskie wyszukiwanie:** tokenizer Convexa nie zna odmiany słów (np. „dofinansowanie” nie trafi na „dofinansowania”). Na start filtry + tagi, później wyszukiwanie wektorowe.
