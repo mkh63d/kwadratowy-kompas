@@ -18,8 +18,19 @@ const REFUSALS = {
 export function useAskAi(item: RawItemDetails | undefined) {
   const request = useMutation(api.moderation.mutations.fillRawItem);
   const { busy, submit } = useSubmit();
-  const [refused, setRefused] = useState<{ message: string; after?: number }>();
-  const resultAt = item?.fill.status === "filled" ? item.fill.at : undefined;
+  const [refused, setRefused] = useState<{ message: string; seen?: string }>();
+  const fill = item?.fill;
+  const shown = [
+    fill?.status,
+    item?.canFill,
+    fill?.status === "filled" && fill.at,
+  ].join();
+  // A refusal is about the state it was first shown in.
+  if (refused && refused.seen !== shown) {
+    setRefused(
+      refused.seen === undefined ? { ...refused, seen: shown } : undefined,
+    );
+  }
 
   function ask() {
     if (!item) return;
@@ -37,16 +48,10 @@ export function useAskAi(item: RawItemDetails | undefined) {
           code === "switch_off"
             ? REFUSALS[code]
             : serverMessage(error);
-        setRefused({ message, after: resultAt });
+        setRefused({ message });
       },
     );
   }
 
-  // A newer result makes the refusal old news.
-  const outdated = resultAt !== undefined && resultAt !== refused?.after;
-  return {
-    ask,
-    asking: busy,
-    refusal: outdated ? undefined : refused?.message,
-  };
+  return { ask, asking: busy, refusal: refused?.message };
 }

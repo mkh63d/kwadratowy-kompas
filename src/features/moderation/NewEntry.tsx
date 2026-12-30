@@ -135,9 +135,11 @@ function Editor({
               item={item}
               form={entry.form}
               open={isOpen(item.state)}
+              used={!!usedMeanwhile}
               now={openedAt}
               saving={busy}
               asking={ai.asking}
+              offline={ai.asking && !isWebSocketConnected}
               refusal={ai.refusal}
               onAsk={() => {
                 if (!busy) ai.ask();

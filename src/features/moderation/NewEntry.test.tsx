@@ -1350,6 +1350,34 @@ describe("the summary above the form", () => {
       [],
     ],
     [
+      "an end that has passed",
+      {
+        state: "manual",
+        fill: filled({
+          ...FOUND,
+          start: { date: "2020-05-10" },
+          end: { date: "2020-05-11" },
+        }),
+      },
+      [taken(6), ENDED_DATES],
+      [],
+    ],
+    [
+      "a future start with an end that has passed",
+      {
+        state: "manual",
+        fill: filled({ ...FOUND, end: { date: "2020-05-11" } }),
+      },
+      [taken(6), ENDED_DATES],
+      [],
+    ],
+    [
+      "an empty reply",
+      { state: "manual", fill: filled({}) },
+      ["AI nie dodało żadnego pola. Wypełnij formularz ręcznie."],
+      [],
+    ],
+    [
       "a passed deadline without a type",
       { state: "manual", fill: filled({ deadline: { date: "2020-05-10" } }) },
       [taken(1), ENDED_DATES],
@@ -1395,7 +1423,41 @@ describe("the summary above the form", () => {
       state: "manual",
       fill: { status: "failed", errorCode: "lost" },
     });
+    expect(said()).toEqual([
+      "AI nie wypełniło formularza: praca została przerwana. Wypełnij go ręcznie.",
+    ]);
     expect(offered()).toEqual([]);
+  });
+
+  it("says that the button filled nothing", async () => {
+    const view = await show({ fill: { status: "running" } });
+    await userEvent.type(field("Tytuł"), "Mój");
+    await arrive(view, { fill: filled({ title: "Inny" }) });
+    await userEvent.click(button("Uzupełnij puste pola"));
+    expect(said()).toEqual([
+      "AI nie dodało żadnego pola. Wypełnij formularz ręcznie.",
+    ]);
+  });
+
+  it("says that a request waits for the connection, until it is back", async () => {
+    mocks.ask.mockReturnValue(new Promise(() => {}));
+    const view = await show({ state: "manual", canFill: true });
+    await userEvent.click(button("Wypełnij przez AI"));
+    expect(said()).toEqual([]);
+    mocks.connected = false;
+    await view.refresh();
+    expect(said()).toEqual([
+      "Nie ma połączenia z serwerem. Zapytamy AI, gdy wróci.",
+    ]);
+    mocks.connected = true;
+    await view.refresh();
+    expect(said()).toEqual([]);
+  });
+
+  it("says nothing of the connection without a request", async () => {
+    mocks.connected = false;
+    await show({ state: "manual", canFill: true });
+    expect(said()).toEqual([]);
   });
 
   it.each<[string, Patch]>([
@@ -1577,6 +1639,10 @@ describe("the summary above the form", () => {
     expect(field("Organizator")).toHaveValue("");
 
     await arrive(view, { fill: { status: "none" }, canFill: true });
+    expect(button("Wypełnij przez AI")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await user.click(button("Wypełnij przez AI"));
     expect(mocks.ask).not.toHaveBeenCalled();
   });
@@ -1634,32 +1700,54 @@ describe("the summary above the form", () => {
     expect(field("Tytuł")).toHaveValue("Mój");
   });
 
-  it("drops the refusal on the next try and when a newer result comes", async () => {
-    mocks.ask.mockRejectedValueOnce(appError("rate_limited"));
+  it.each<[string, Patch]>([
+    ["the run state", { fill: { status: "running" }, canFill: true }],
+    ["whether AI can be asked", { fill: { status: "none" }, canFill: false }],
+    ["the result", { fill: filled(FOUND, [], 2), canFill: true }],
+  ])("drops the refusal when %s changes", async (what, patch) => {
+    mocks.ask.mockRejectedValue(appError("conflict"));
     const view = await show({
       state: "manual",
-      fill: { ...filled(FOUND), test: true },
+      fill:
+        what === "the result"
+          ? { ...filled(FOUND), test: true }
+          : { status: "none" },
       canFill: true,
     });
     await userEvent.click(button("Wypełnij przez AI"));
-    expect(said()).toHaveLength(3);
-    await arrive(view, { fill: filled(FOUND, [], 2), canFill: true });
-    expect(said()).toEqual([taken(5)]);
+    const refusal = "Tę pozycję właśnie czyta AI albo ktoś już ją obsłużył.";
+    await view.refresh();
+    expect(said()).toContain(refusal);
+    await arrive(view, patch);
+    expect(said()).not.toContain(refusal);
+  });
 
-    mocks.ask.mockRejectedValueOnce(appError("conflict"));
-    await arrive(view, { fill: { status: "none" }, canFill: true });
+  it("drops the refusal on the next try", async () => {
+    mocks.ask.mockRejectedValueOnce(appError("rate_limited"));
+    await show({ state: "manual", canFill: true });
     await userEvent.click(button("Wypełnij przez AI"));
     expect(said()).toHaveLength(1);
     await userEvent.click(button("Wypełnij przez AI"));
     expect(said()).toEqual([]);
   });
 
-  it("offers nothing once someone else used the item", async () => {
-    const view = await show({ fill: { status: "running" } });
-    await userEvent.type(field("Tytuł"), "Mój");
-    await arrive(view, { state: "processed", fill: filled(FOUND) });
-    expect(said()).toEqual([]);
+  it("says and offers nothing once someone else used the item", async () => {
+    mocks.ask.mockRejectedValue(appError("rate_limited"));
+    const view = await show({
+      state: "manual",
+      fill: filled(FOUND, [{ field: "title", reason: "unsure" }]),
+      canFill: false,
+    });
+    expect(list("Do sprawdzenia")).toEqual(["Tytuł"]);
+    button("Tytuł").focus();
+    await arrive(view, {
+      state: "discarded",
+      fill: { status: "failed", errorCode: "lost" },
+    });
+    expect(region()).toBeEmptyDOMElement();
+    expect(region()).toHaveFocus();
     expect(offered()).toEqual([]);
+    expect(screen.queryByRole("heading", { name: /^Do / })).toBeNull();
     expect(
       screen.getByText("Ta pozycja została już obsłużona."),
     ).toBeInTheDocument();

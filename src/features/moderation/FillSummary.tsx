@@ -25,7 +25,7 @@ const FAILURES: Record<string, string> = {
 };
 
 function sentences(
-  { fill }: RawItemDetails,
+  { fill, canFill }: RawItemDetails,
   form: FormFill,
   open: boolean,
   now: number,
@@ -47,17 +47,22 @@ function sentences(
       break;
     case "failed": {
       const why = FAILURES[fill.errorCode] ?? "praca została przerwana";
+      const retry = canFill ? " albo spróbuj ponownie" : "";
       said.push(
-        `AI nie wypełniło formularza: ${why}. Wypełnij go ręcznie albo spróbuj ponownie.`,
+        `AI nie wypełniło formularza: ${why}. Wypełnij go ręcznie${retry}.`,
       );
       break;
     }
     case "filled":
-      if (form.takenAt === fill.at) {
+      if (form.takenAt !== fill.at) {
+        if (open) said.push("AI skończyło czytać tekst.");
+      } else if (form.filledCount === 0) {
+        said.push("AI nie dodało żadnego pola. Wypełnij formularz ręcznie.");
+      } else {
         said.push(
           `AI wypełniło pola: ${form.filledCount}. Porównaj je z tekstem źródła.`,
         );
-      } else if (open) said.push("AI skończyło czytać tekst.");
+      }
       if (fill.unsureRelevant) {
         said.push("AI nie jest pewne, czy ta pozycja pasuje do Kompasu.");
       }
@@ -87,9 +92,11 @@ export function FillSummary({
   item,
   form,
   open,
+  used,
   now,
   saving,
   asking,
+  offline,
   refusal,
   onAsk,
   onFillEmpty,
@@ -99,9 +106,13 @@ export function FillSummary({
   form: FormFill;
   /** Nobody has used the item yet. */
   open: boolean;
+  /** Someone else used the item: there is nothing left to help with. */
+  used: boolean;
   now: number;
   saving: boolean;
   asking: boolean;
+  /** The request to the model waits for the connection. */
+  offline: boolean;
   refusal?: string;
   onAsk: () => void;
   onFillEmpty: () => void;
@@ -109,9 +120,13 @@ export function FillSummary({
   const id = useId();
   const status = useRef<HTMLDivElement>(null);
   const focusStatus = useCallback(() => status.current?.focus(), []);
-  const ask = askLabel(item);
+  const ask = used ? undefined : askLabel(item);
   const fillable =
     open && item.fill.status === "filled" && item.fill.at !== form.takenAt;
+  const said = used ? [] : sentences(item, form, open, now);
+  if (offline && !used) {
+    said.push("Nie ma połączenia z serwerem. Zapytamy AI, gdy wróci.");
+  }
 
   function goTo(unit: SuggestedField) {
     const input = formRef.current!.querySelector<HTMLElement>(
@@ -142,8 +157,12 @@ export function FillSummary({
       </section>
     );
 
+  // The browser's scroll anchoring would follow a list button that moves up a row.
   return (
-    <KeepsPlace form={formRef} className="space-y-2 not-has-[p,button]:mb-0">
+    <KeepsPlace
+      form={formRef}
+      className="space-y-2 [overflow-anchor:none] not-has-[p,button]:mb-0"
+    >
       {/* Mounted while empty: screen readers often skip a region that appears with its text. */}
       <div
         ref={status}
@@ -151,10 +170,10 @@ export function FillSummary({
         tabIndex={-1}
         className="space-y-2 rounded text-sm wrap-anywhere empty:mb-0"
       >
-        {sentences(item, form, open, now).map((sentence) => (
+        {said.map((sentence) => (
           <p key={sentence}>{sentence}</p>
         ))}
-        {refusal && <p className="error-text">{refusal}</p>}
+        {refusal && !used && <p className="error-text">{refusal}</p>}
       </div>
       {(fillable || ask) && (
         <div className="flex flex-wrap gap-2">
@@ -184,8 +203,8 @@ export function FillSummary({
           )}
         </div>
       )}
-      {list("check", "Do sprawdzenia", unitsToCheck(form))}
-      {list("complete", "Do uzupełnienia", unitsToComplete(form))}
+      {list("check", "Do sprawdzenia", used ? [] : unitsToCheck(form))}
+      {list("complete", "Do uzupełnienia", used ? [] : unitsToComplete(form))}
     </KeepsPlace>
   );
 }
