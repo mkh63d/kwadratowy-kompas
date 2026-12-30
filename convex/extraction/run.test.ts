@@ -51,6 +51,7 @@ function setup() {
   return t;
 }
 type T = ReturnType<typeof setup>;
+type Run = { rawItemId: Id<"rawItems">; claimedAt: number };
 
 const insertItem = (
   t: T,
@@ -686,6 +687,41 @@ describe("races", () => {
     expect(await read(t, run.rawItemId)).toEqual(lost);
   });
 
+  it("expires a dead run while ai is off", async () => {
+    const t = setup();
+    const run = await startedRun(t);
+    await setAi(t, false);
+
+    await t.mutation(expire, run);
+
+    expect(await read(t, run.rawItemId)).toMatchObject({
+      state: "manual",
+      extraction: { errorCode: "lost" },
+    });
+  });
+
+  it.each([
+    [
+      "a result",
+      (t: T, run: Run) => t.mutation(finish, { ...run, outcome: FOUND }),
+    ],
+    [
+      "an error",
+      (t: T, run: Run) => t.mutation(finish, { ...run, outcome: FAILED }),
+    ],
+    ["a dead run", (t: T, run: Run) => t.mutation(expire, run)],
+  ])("stores when %s was processed", async (_name, end) => {
+    const t = setup();
+    const run = await startedRun(t);
+    vi.setSystemTime(NOW + 1234);
+
+    await end(t, run);
+
+    expect((await read(t, run.rawItemId)).extraction?.processedAt).toBe(
+      NOW + 1234,
+    );
+  });
+
   it("lets a new run finish after the old one expired", async () => {
     const t = setup();
     const old = await startedRun(t);
@@ -767,6 +803,7 @@ describe("no publishing and no leaks", () => {
         "Extraction finished",
         {
           rawItemId: good.rawItemId,
+          result: "stored",
           ms: 4321,
           inputTokens: 900,
           outputTokens: 200,
@@ -774,8 +811,32 @@ describe("no publishing and no leaks", () => {
       ],
       [
         "Extraction failed",
-        { rawItemId: bad.rawItemId, errorCode: "auth", ms: 0 },
+        {
+          rawItemId: bad.rawItemId,
+          errorCode: "auth",
+          result: "stored",
+          ms: 0,
+        },
       ],
+    ]);
+  });
+
+  it.each([
+    ["a reply", undefined, "Extraction finished"],
+    ["an error", new Error(DUMMY_VALUE), "Extraction failed"],
+  ])("logs that %s was dropped", async (_name, error, message) => {
+    const spies = consoleSpies();
+    const t = setup();
+    const run = await startedRun(t);
+    calls.during = async () => {
+      await t.run((ctx) => transitionRawItem(ctx, run.rawItemId, "manual"));
+      if (error) throw error;
+    };
+
+    await t.action(extract, run);
+
+    expect(spies.flatMap((spy) => spy.mock.calls)).toEqual([
+      [message, expect.objectContaining({ result: "superseded" }) as unknown],
     ]);
   });
 

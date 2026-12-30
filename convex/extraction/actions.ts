@@ -31,34 +31,43 @@ export const extract = internalAction({
       const { data, usage } = await provider.generateStructuredOutput(
         extractionRequest(input.text),
       );
-      await ctx.runMutation(internal.extraction.mutations.finish, {
-        ...run,
-        outcome: {
-          ok: true,
-          ...model,
-          relevant: data.relevant,
-          confidence: data.confidence,
-          suggestion: toSuggestion(data, input),
+      const result: string = await ctx.runMutation(
+        internal.extraction.mutations.finish,
+        {
+          ...run,
+          outcome: {
+            ok: true,
+            ...model,
+            relevant: data.relevant,
+            confidence: data.confidence,
+            suggestion: toSuggestion(data, input),
+          },
         },
-      });
+      );
       console.info("Extraction finished", {
         rawItemId: run.rawItemId,
+        result,
         ms: Date.now() - startedAt,
         ...usage,
       });
     } catch (error) {
       const errorCode =
         error instanceof AIProviderError ? error.code : "internal";
-      // The error itself is not logged: it may quote the source text or the reply.
-      console.warn("Extraction failed", {
-        rawItemId: run.rawItemId,
-        errorCode,
-        ms: Date.now() - startedAt,
-      });
-      await ctx.runMutation(internal.extraction.mutations.finish, {
-        ...run,
-        outcome: { ok: false, ...model, errorCode },
-      });
+      let result = "not_stored";
+      try {
+        result = await ctx.runMutation(internal.extraction.mutations.finish, {
+          ...run,
+          outcome: { ok: false, ...model, errorCode },
+        });
+      } finally {
+        // The error itself is not logged: it may quote the source text or the reply.
+        console.warn("Extraction failed", {
+          rawItemId: run.rawItemId,
+          errorCode,
+          result,
+          ms: Date.now() - startedAt,
+        });
+      }
     }
     return null;
   },
