@@ -17,6 +17,8 @@ import {
 import {
   confirmDoubt,
   editFill,
+  fillableUnits,
+  fillEmpty,
   newFill,
   receiveResult,
   UNIT_FIELDS,
@@ -63,15 +65,24 @@ export function useNewEntry(item: RawItemDetails | undefined) {
     if (next === form) return false;
     setForm(next);
     if (next.takenAt !== form.takenAt) {
-      const filled = (Object.keys(next.marks) as SuggestedField[]).flatMap(
-        (unit) => UNIT_FIELDS[unit],
-      );
-      setOutdated((previous) => ({
-        of: problem,
-        names: [...(previous?.of === problem ? previous.names : []), ...filled],
-      }));
+      dropErrors(Object.keys(next.marks) as SuggestedField[]);
     }
     return true;
+  }
+
+  function dropErrors(units: SuggestedField[]) {
+    const filled = units.flatMap((unit) => UNIT_FIELDS[unit]);
+    setOutdated((previous) => ({
+      of: problem,
+      names: [...(previous?.of === problem ? previous.names : []), ...filled],
+    }));
+  }
+
+  /** "Uzupełnij puste pola". */
+  function fillBlanks(result: FillResult, incomplete: FieldErrors) {
+    if (busy) return;
+    dropErrors(fillableUnits(form, result, incomplete));
+    setForm(fillEmpty(form, result, incomplete));
   }
 
   const confirm = (unit: SuggestedField) =>
@@ -120,6 +131,7 @@ export function useNewEntry(item: RawItemDetails | undefined) {
     form,
     values,
     takeResult,
+    fillBlanks,
     confirm,
     errors,
     change,

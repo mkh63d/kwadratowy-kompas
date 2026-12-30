@@ -99,3 +99,5 @@ export const REASON_LABELS: Record<ArchiveReason | WithdrawReason, string> = {
   legal: "Prośba prawna",
   duplicate: "Duplikat",
 };
+
+export const AI_OFF = "AI jest wyłączone. Wypełnij formularz ręcznie.";

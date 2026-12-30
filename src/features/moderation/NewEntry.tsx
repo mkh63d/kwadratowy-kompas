@@ -11,6 +11,7 @@ import { api } from "../../../convex/_generated/api";
 import type { RawItemState } from "../../../convex/lib/enums";
 import { SubmitButton } from "../account/SubmitButton";
 import { EntryForm } from "./EntryForm";
+import { FillSummary } from "./FillSummary";
 import { holdFocus } from "./focusCover";
 import {
   incompleteDates,
@@ -20,6 +21,7 @@ import {
 import { LINK_CLASS } from "./linkClass";
 import { RawItem, type RawItemDetails } from "./RawItem";
 import { SourceText } from "./SourceText";
+import { useAskAi } from "./useAskAi";
 import { useNewEntry, type Done } from "./useNewEntry";
 
 const isOpen = (state: RawItemState) =>
@@ -67,6 +69,8 @@ function Editor({
   onSourceOpenChange?: (open: boolean) => void;
 }) {
   const entry = useNewEntry(item);
+  const ai = useAskAi(item);
+  const [openedAt] = useState(() => Date.now());
   const [focusOnMount] = useState(takeFocus);
   const { problem, done, busy } = entry;
   const { isWebSocketConnected } = useConvexConnectionState();
@@ -125,6 +129,25 @@ function Editor({
           onSubmit={(event) => event.preventDefault()}
           className="space-y-4"
         >
+          {item && (
+            <FillSummary
+              formRef={form}
+              item={item}
+              form={entry.form}
+              open={isOpen(item.state)}
+              now={openedAt}
+              saving={busy}
+              asking={ai.asking}
+              refusal={ai.refusal}
+              onAsk={() => {
+                if (!busy) ai.ask();
+              }}
+              onFillEmpty={() => {
+                if (item.fill.status !== "filled") return;
+                entry.fillBlanks(item.fill, incompleteDates(form.current!));
+              }}
+            />
+          )}
           {item && !item.erased && onSourceOpenChange && (
             <SourceText
               text={item.text}

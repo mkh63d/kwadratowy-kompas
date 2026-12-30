@@ -85,6 +85,21 @@ describe("holdFocus", () => {
     expect(input).toHaveFocus();
   });
 
+  it("does not scroll for a focused element that the change removed", () => {
+    document.body.innerHTML = `<form><button>Tytuł</button></form>`;
+    const form = document.querySelector("form")!;
+    const button = form.querySelector("button")!;
+    box(button, () => (button.isConnected ? 300 : 0));
+    vi.stubGlobal("scrollBy", vi.fn());
+    button.focus();
+
+    const settle = holdFocus(form)!;
+    button.remove();
+    settle();
+
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
   it("does nothing without the focus in the form", () => {
     const { form, input } = page(100);
     input.blur();

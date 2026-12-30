@@ -32,7 +32,9 @@ export function holdFocus(form: HTMLElement) {
 
   return () => {
     const shift = anchor.getBoundingClientRect().top - top;
-    if (seen && shift) window.scrollBy({ top: shift, behavior: "instant" });
+    // A removed element has no place to keep.
+    if (seen && shift && anchor.isConnected)
+      window.scrollBy({ top: shift, behavior: "instant" });
     if (!focused.isConnected) {
       const note = unit?.querySelector<HTMLElement>("[data-note]");
       (note ?? control)?.focus({ preventScroll: true });

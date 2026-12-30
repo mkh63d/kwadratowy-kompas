@@ -1,6 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../convex/_generated/api";
-import { isEventType } from "../../../convex/lib/entryDates";
+import { hasEnded, isEventType } from "../../../convex/lib/entryDates";
 import {
   stageValidator,
   type DoubtReason,
@@ -128,6 +128,23 @@ export function suggestedValues(fields: FillResult["fields"]): FormValues {
     deadlineDate: deadline.date,
     deadlineTime: deadline.time,
   };
+}
+
+/** By the same rule that refuses to publish. Without a type the dates count as an event's. */
+export function datesHavePassed(values: FormValues, now: number) {
+  const at = (date: string, time: string, boundary: DateBoundary) => {
+    const parsed = fromWarsawInput({ date, time }, boundary);
+    return parsed.ok ? parsed.timestamp : undefined;
+  };
+  return hasEnded(
+    {
+      type: values.type || "event",
+      startsAt: at(values.startDate, values.startTime, "start"),
+      endsAt: at(values.endDate, values.endTime, "end"),
+      deadline: at(values.deadlineDate, values.deadlineTime, "end"),
+    },
+    now,
+  );
 }
 
 function isBlank(values: FormValues, unit: SuggestedField) {
