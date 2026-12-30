@@ -8,6 +8,11 @@ import { CLAIM_TTL_MS, transitionRawItem } from "../lib/rawItems";
 import { createUser } from "../lib/testing/fixtures";
 import schema from "../schema";
 
+vi.mock("../lib/rawItems", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/rawItems")>();
+  return { ...actual, transitionRawItem: vi.fn(actual.transitionRawItem) };
+});
+
 const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
 
 const { extract } = internal.extraction.actions;
@@ -838,6 +843,35 @@ describe("no publishing and no leaks", () => {
     expect(spies.flatMap((spy) => spy.mock.calls)).toEqual([
       [message, expect.objectContaining({ result: "superseded" }) as unknown],
     ]);
+  });
+
+  it("logs not_stored when the result cannot be written at all", async () => {
+    const spies = consoleSpies();
+    const t = setup();
+    const run = await startedRun(t);
+    calls.during = () => {
+      // Once for the reply, once for the error that reports the first failure.
+      for (let n = 0; n < 2; n++)
+        vi.mocked(transitionRawItem).mockRejectedValueOnce(
+          new Error(DUMMY_VALUE),
+        );
+      return Promise.resolve();
+    };
+
+    await expect(t.action(extract, run)).rejects.toThrow();
+
+    expect(spies.flatMap((spy) => spy.mock.calls)).toEqual([
+      [
+        "Extraction failed",
+        {
+          rawItemId: run.rawItemId,
+          errorCode: "internal",
+          result: "not_stored",
+          ms: 0,
+        },
+      ],
+    ]);
+    expect((await read(t, run.rawItemId)).state).toBe("waiting_ai");
   });
 
   it("hides the message of an unexpected error in the logs", async () => {
