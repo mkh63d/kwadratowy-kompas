@@ -9,6 +9,7 @@ import {
   channelKindValidator,
   costValidator,
   discardReasonValidator,
+  doubtReasonValidator,
   entryStatusValidator,
   entryTypeValidator,
   moderationActionValidator,
@@ -21,6 +22,7 @@ import {
   roleValidator,
   sourceKindValidator,
   stageValidator,
+  suggestedFieldValidator,
   withdrawReasonValidator,
 } from "./lib/enums";
 import schema from "./schema";
@@ -127,6 +129,30 @@ const ENUMS = {
   Cost: oneOf("free", "subsidised", "paid"),
   Role: oneOf("user", "moderator", "admin"),
   SourceKind: oneOf("manual", "form", "whatsapp", "scraper"),
+  SuggestedField: oneOf(
+    "type",
+    "title",
+    "summary",
+    "organizer",
+    "location",
+    "url",
+    "amountText",
+    "isOnline",
+    "tags",
+    "stages",
+    "amountMaxPln",
+    "cost",
+    "start",
+    "end",
+    "deadline",
+  ),
+  DoubtReason: oneOf(
+    "unsure",
+    "year_added",
+    "not_in_source",
+    "shortened",
+    "conflict",
+  ),
   RawItemState: oneOf("waiting_ai", "processed", "manual", "discarded"),
   DiscardReason: oneOf("prefilter", "irrelevant", "dismissed"),
   ChannelKind: oneOf("text", "announcement"),
@@ -158,6 +184,32 @@ const ENUMS = {
     "other",
   ),
 };
+
+const MOMENT = "{ date: string; time?: string }";
+
+const SUGGESTED_FIELDS = {
+  type: ENUMS.EntryType,
+  title: "string",
+  summary: "string",
+  organizer: "string",
+  location: "string",
+  url: "string",
+  amountText: "string",
+  isOnline: "boolean",
+  tags: "string[]",
+  stages: `${ENUMS.Stage}[]`,
+  amountMaxPln: "float64",
+  cost: ENUMS.Cost,
+  start: MOMENT,
+  end: MOMENT,
+  deadline: MOMENT,
+};
+
+const SUGGESTION = `{ fields: { ${Object.entries(SUGGESTED_FIELDS)
+  .map(([field, type]) => `${field}?: ${type}`)
+  .join(
+    "; ",
+  )} }; doubts: { field: ${ENUMS.SuggestedField}; reason: ${ENUMS.DoubtReason}; quote?: string }[] }`;
 
 // Spec §4.2-4.9 field by field; a trailing "?" marks an optional field.
 const SPEC: Record<AppTable, Record<string, string>> = {
@@ -212,6 +264,7 @@ const SPEC: Record<AppTable, Record<string, string>> = {
     extraction:
       "{ ok: true; provider: string; model: string; relevant: boolean; confidence: float64; processedAt: float64 }" +
       " | { ok: false; provider: string; model: string; errorCode: string; processedAt: float64 }?",
+    suggestion: `${SUGGESTION}?`,
     extractionStartedAt: "float64?",
     entryId: "id:entries?",
     submittedBy: "id:users?",
@@ -443,6 +496,12 @@ const FIELD_RULES: { [T in AppTable]?: FieldRule[] } = {
       condition: (doc) => doc.state === "processed",
       mode: "iff",
     },
+    {
+      field: "suggestion",
+      condition: (doc) =>
+        (doc.extraction as { ok?: boolean } | undefined)?.ok === true,
+      mode: "onlyIf",
+    },
   ],
   sources: [
     {
@@ -584,6 +643,39 @@ const VALID_DOCS: {
           relevant: false,
           confidence: 0.95,
           processedAt: NOW,
+        },
+      },
+      {
+        ...common,
+        state: "manual",
+        extraction: {
+          ...extraction,
+          relevant: true,
+          confidence: 0.9,
+          processedAt: NOW,
+        },
+        suggestion: {
+          fields: {
+            type: "konkurs",
+            title: "Nabór",
+            summary: "Nabór do akceleratora",
+            organizer: "Miasto Łódź",
+            location: "Łódź",
+            url: "https://example.org/form-1",
+            amountText: "do 50 000 zł",
+            isOnline: true,
+            tags: ["grant"],
+            stages: ["idea"],
+            amountMaxPln: 50_000,
+            cost: "free",
+            start: { date: "2027-01-16", time: "17:00" },
+            end: { date: "2027-01-18" },
+            deadline: { date: "2027-01-31" },
+          },
+          doubts: [
+            { field: "start", reason: "year_added", quote: "16 stycznia" },
+            { field: "location", reason: "unsure" },
+          ],
         },
       },
     ];
@@ -813,6 +905,8 @@ describe("enums (§4.1)", () => {
     ["OutboxStatus", outboxStatusValidator],
     ["PostKind", postKindValidator],
     ["ProgramKind", programKindValidator],
+    ["SuggestedField", suggestedFieldValidator],
+    ["DoubtReason", doubtReasonValidator],
   ] as const)("%s has the spec values in spec order", (name, validator) => {
     expect(describeValidator(validator)).toBe(ENUMS[name]);
   });
@@ -909,6 +1003,11 @@ describe("fixtures", () => {
       "rawItems",
       { state: "discarded", discardReason: "irrelevant", entryId: "e" },
     ],
+    ["rawItems", { state: "manual", suggestion: {} }],
+    [
+      "rawItems",
+      { state: "manual", suggestion: {}, extraction: { ok: false } },
+    ],
     ["sources", { ingestTokenHash: "h" }],
     ["discordOutbox", { status: "failed", skipReason: "backlog_skipped" }],
     ["moderationLog", { action: "publish", reason: "manual" }],
@@ -995,6 +1094,42 @@ describe("documents (§4, CTO N2)", () => {
         extraction: without(failed, ["errorCode"]),
       }),
     ).rejects.toThrow(/Validator error/);
+  });
+
+  it("the suggested fields are exactly the SuggestedField values", () => {
+    expect(oneOf(...Object.keys(SUGGESTED_FIELDS))).toBe(ENUMS.SuggestedField);
+  });
+
+  it.each([
+    ["an empty suggestion", { fields: {}, doubts: [] }, true],
+    ["no doubts list", { fields: {} }, false],
+    ["no fields", { doubts: [] }, false],
+    ["an unknown field", { fields: { sponsored: true }, doubts: [] }, false],
+    ["a null value", { fields: { title: null }, doubts: [] }, false],
+    [
+      "a date without a day",
+      { fields: { start: { time: "17:00" } }, doubts: [] },
+      false,
+    ],
+    [
+      "a doubt about an unknown field",
+      { fields: {}, doubts: [{ field: "body", reason: "unsure" }] },
+      false,
+    ],
+    [
+      "an unknown doubt reason",
+      { fields: {}, doubts: [{ field: "title", reason: "guess" }] },
+      false,
+    ],
+  ])("rawItems, %s: accepted %s", async (_label, suggestion, accepted) => {
+    const { t, refs } = setup();
+    const doc = {
+      ...pick(VALID_DOCS.rawItems(await refs), (row) => row.state === "manual"),
+      suggestion,
+    };
+    const inserted = insertUnchecked(t, "rawItems", doc);
+    if (accepted) await expect(inserted).resolves.toBeTypeOf("string");
+    else await expect(inserted).rejects.toThrow(/Validator error/);
   });
 
   it("discordOutbox accepts a skipped row with skipReason recheck_refused", async () => {

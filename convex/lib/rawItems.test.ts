@@ -13,7 +13,9 @@ import { insertEntry } from "./entries";
 import type { RawItemState } from "./enums";
 import type { AppErrorCode } from "./errors";
 import {
+  CLAIM_TTL_MS,
   claimRawItem,
+  hasLiveClaim,
   IRRELEVANT_DISCARD_MIN_CONFIDENCE,
   transitionRawItem,
 } from "./rawItems";
@@ -27,6 +29,8 @@ function newTest() {
 type T = ReturnType<typeof newTest>;
 type Extra = NonNullable<Parameters<typeof transitionRawItem>[3]>;
 type Extraction = NonNullable<Extra["extraction"]>;
+type Analysed = Extract<Extraction, { ok: true }>;
+type Suggestion = NonNullable<Extra["suggestion"]>;
 type RawItem = Doc<"rawItems">;
 
 const ITEM = {
@@ -44,13 +48,21 @@ const ANALYSIS = {
   model: "mock-1",
   processedAt: 1_700_000_200_000,
 };
-const RELEVANT: Extraction = {
+const SUGGESTION: Suggestion = {
+  fields: {
+    type: "dofinansowanie",
+    title: "Grant dla startupów",
+    deadline: { date: "2027-01-16", time: "17:00" },
+  },
+  doubts: [{ field: "deadline", reason: "year_added", quote: "16 stycznia" }],
+};
+const RELEVANT: Analysed = {
   ok: true,
   ...ANALYSIS,
   relevant: true,
   confidence: 0.95,
 };
-const IRRELEVANT: Extraction = {
+const IRRELEVANT: Analysed = {
   ok: true,
   ...ANALYSIS,
   relevant: false,
@@ -123,7 +135,12 @@ function fieldsOf(item: RawItem) {
 }
 
 type Path =
-  "waiting_ai" | "processed" | "manual" | "discarded" | "manual_after_failure";
+  | "waiting_ai"
+  | "processed"
+  | "manual"
+  | "discarded"
+  | "manual_after_failure"
+  | "manual_filled";
 
 async function itemIn(t: T, path: Path): Promise<RawItem> {
   const waiting = await transition(t, null, "waiting_ai", { item: ITEM });
@@ -131,14 +148,20 @@ async function itemIn(t: T, path: Path): Promise<RawItem> {
     case "waiting_ai":
       return waiting;
     case "processed":
+      await transition(t, waiting._id, "manual");
       return transition(t, waiting._id, "processed", {
         entryId: await newEntry(t),
-        extraction: RELEVANT,
       });
     case "manual":
       return transition(t, waiting._id, "manual");
     case "manual_after_failure":
       return transition(t, waiting._id, "manual", { extraction: FAILED });
+    case "manual_filled":
+      await t.run((ctx) => claimRawItem(ctx, waiting._id));
+      return transition(t, waiting._id, "manual", {
+        extraction: RELEVANT,
+        suggestion: SUGGESTION,
+      });
     case "discarded":
       return transition(t, waiting._id, "discarded", {
         discardReason: "irrelevant",
@@ -184,6 +207,7 @@ describe("transitionRawItem: allowed transitions (§10.5)", () => {
       entryId,
       discardReason: "dismissed",
       extraction: RELEVANT,
+      suggestion: SUGGESTION,
     };
     const item = await transition(t, null, "waiting_ai", { item: wide });
     expect(fieldsOf(item)).toStrictEqual({
@@ -203,23 +227,6 @@ describe("transitionRawItem: allowed transitions (§10.5)", () => {
       ...ITEM,
       state: "discarded",
       discardReason: "prefilter",
-    });
-    expectSetIffRules(item);
-  });
-
-  it("waiting_ai → processed sets entryId and an { ok: true } extraction", async () => {
-    const t = await setup();
-    const waiting = await itemIn(t, "waiting_ai");
-    const entryId = await newEntry(t);
-    const item = await transition(t, waiting._id, "processed", {
-      entryId,
-      extraction: RELEVANT,
-    });
-    expect(fieldsOf(item)).toStrictEqual({
-      ...ITEM,
-      state: "processed",
-      entryId,
-      extraction: RELEVANT,
     });
     expectSetIffRules(item);
   });
@@ -251,6 +258,8 @@ describe("transitionRawItem: allowed transitions (§10.5)", () => {
     ["relevant:false with low confidence", LOW_CONFIDENCE],
     ["relevant:false just below the minimum", JUST_BELOW_MIN],
     ["a relevant reply", RELEVANT],
+    ["relevant:false at the minimum confidence", IRRELEVANT_AT_MIN],
+    ["relevant:false with high confidence", IRRELEVANT],
   ])(
     "waiting_ai → manual after %s keeps that extraction",
     async (_label, extraction) => {
@@ -294,6 +303,71 @@ describe("transitionRawItem: allowed transitions (§10.5)", () => {
     const item = await transition(t, waiting._id, "manual", {});
     expect(fieldsOf(item)).toStrictEqual({ ...ITEM, state: "manual" });
     expectSetIffRules(item);
+  });
+
+  it.each([
+    ["a relevant reply", RELEVANT],
+    ["a confident irrelevant reply", IRRELEVANT],
+  ])(
+    "waiting_ai → manual stores the suggestion of %s",
+    async (_label, extraction) => {
+      const t = await setup();
+      const waiting = await itemIn(t, "waiting_ai");
+      const item = await transition(t, waiting._id, "manual", {
+        extraction,
+        suggestion: SUGGESTION,
+      });
+      expect(fieldsOf(item)).toStrictEqual({
+        ...ITEM,
+        state: "manual",
+        extraction,
+        suggestion: SUGGESTION,
+      });
+      expectSetIffRules(item);
+    },
+  );
+
+  it.each(["manual", "manual_after_failure", "manual_filled"] as const)(
+    "manual → waiting_ai from %s leaves no field of the earlier run",
+    async (path) => {
+      const t = await setup();
+      const manual = await itemIn(t, path);
+      const item = await transition(t, manual._id, "waiting_ai");
+      expect(fieldsOf(item)).toStrictEqual({ ...ITEM, state: "waiting_ai" });
+      expectSetIffRules(item);
+    },
+  );
+
+  it("manual → waiting_ai drops a claim that was still live", async () => {
+    const t = await setup();
+    const manual = await itemIn(t, "manual_filled");
+    expect(manual.extractionStartedAt).toBeDefined();
+
+    await transition(t, manual._id, "waiting_ai");
+
+    await expect(t.run((ctx) => claimRawItem(ctx, manual._id))).resolves.toBe(
+      true,
+    );
+  });
+
+  it("manual → processed keeps the suggestion", async () => {
+    const t = await setup();
+    const manual = await itemIn(t, "manual_filled");
+    const entryId = await newEntry(t);
+    const item = await transition(t, manual._id, "processed", { entryId });
+    expect(item.suggestion).toStrictEqual(SUGGESTION);
+    expect(item.extraction).toStrictEqual(RELEVANT);
+  });
+
+  it("manual → discarded → manual keeps the suggestion", async () => {
+    const t = await setup();
+    const manual = await itemIn(t, "manual_filled");
+    const discarded = await transition(t, manual._id, "discarded", {
+      discardReason: "dismissed",
+    });
+    expect(discarded.suggestion).toStrictEqual(SUGGESTION);
+    const restored = await transition(t, manual._id, "manual");
+    expect(restored.suggestion).toStrictEqual(SUGGESTION);
   });
 
   it("manual → processed sets entryId and keeps the earlier extraction", async () => {
@@ -381,7 +455,7 @@ describe("transitionRawItem: forbidden transitions throw conflict and write noth
     ["insert", "processed", ENTRY],
     ["insert", "manual", {}],
     ["waiting_ai", "waiting_ai", {}],
-    ["manual", "waiting_ai", {}],
+    ["waiting_ai", "processed", ENTRY],
     ["manual", "manual", {}],
     ["discarded", "waiting_ai", {}],
     ["discarded", "processed", ENTRY],
@@ -462,40 +536,6 @@ describe("transitionRawItem: a wrong extra for an allowed transition is invalid 
       () => ({ discardReason: "prefilter" }),
     ],
     [
-      "waiting_ai → processed without entryId",
-      "waiting_ai",
-      "processed",
-      () => ({ extraction: RELEVANT }),
-    ],
-    [
-      "waiting_ai → processed without extraction",
-      "waiting_ai",
-      "processed",
-      (entryId) => ({ entryId }),
-    ],
-    [
-      "waiting_ai → processed with a failed extraction",
-      "waiting_ai",
-      "processed",
-      (entryId) => ({ entryId, extraction: FAILED }),
-    ],
-    [
-      "waiting_ai → processed with relevant:false",
-      "waiting_ai",
-      "processed",
-      (entryId) => ({ entryId, extraction: LOW_CONFIDENCE }),
-    ],
-    [
-      "waiting_ai → processed with a discardReason",
-      "waiting_ai",
-      "processed",
-      (entryId) => ({
-        entryId,
-        extraction: RELEVANT,
-        discardReason: "irrelevant",
-      }),
-    ],
-    [
       "waiting_ai → discarded below the minimum confidence",
       "waiting_ai",
       "discarded",
@@ -536,12 +576,6 @@ describe("transitionRawItem: a wrong extra for an allowed transition is invalid 
       }),
     ],
     [
-      "waiting_ai → manual with relevant:false at the minimum confidence",
-      "waiting_ai",
-      "manual",
-      () => ({ extraction: IRRELEVANT_AT_MIN }),
-    ],
-    [
       "waiting_ai → manual with a discardReason",
       "waiting_ai",
       "manual",
@@ -551,6 +585,54 @@ describe("transitionRawItem: a wrong extra for an allowed transition is invalid 
       "waiting_ai → manual with an entryId",
       "waiting_ai",
       "manual",
+      (entryId) => ({ entryId }),
+    ],
+    [
+      "waiting_ai → manual with a suggestion and a failed extraction",
+      "waiting_ai",
+      "manual",
+      // @ts-expect-error a suggestion needs extraction.ok: true
+      () => ({ extraction: FAILED, suggestion: SUGGESTION }),
+    ],
+    [
+      "waiting_ai → manual with a suggestion and no extraction",
+      "waiting_ai",
+      "manual",
+      // @ts-expect-error a suggestion needs extraction.ok: true
+      () => ({ suggestion: SUGGESTION }),
+    ],
+    [
+      "(insert) → waiting_ai with a suggestion",
+      "insert",
+      "waiting_ai",
+      () => ({ item: ITEM, extraction: RELEVANT, suggestion: SUGGESTION }),
+    ],
+    [
+      "waiting_ai → discarded with a suggestion",
+      "waiting_ai",
+      "discarded",
+      () => ({
+        discardReason: "irrelevant",
+        extraction: IRRELEVANT,
+        suggestion: SUGGESTION,
+      }),
+    ],
+    [
+      "manual → waiting_ai with an extraction",
+      "manual",
+      "waiting_ai",
+      () => ({ extraction: FAILED }),
+    ],
+    [
+      "manual → waiting_ai with a suggestion",
+      "manual",
+      "waiting_ai",
+      () => ({ extraction: RELEVANT, suggestion: SUGGESTION }),
+    ],
+    [
+      "manual → waiting_ai with an entryId",
+      "manual",
+      "waiting_ai",
       (entryId) => ({ entryId }),
     ],
     ["manual → processed without entryId", "manual", "processed", () => ({})],
@@ -601,19 +683,13 @@ describe("transitionRawItem: a wrong extra for an allowed transition is invalid 
 
   it("an entryId that does not exist is invalid", async () => {
     const t = await setup();
-    const waiting = await itemIn(t, "waiting_ai");
+    const manual = await itemIn(t, "manual");
     const entryId = await newEntry(t);
     await t.run((ctx) => ctx.db.delete(entryId));
-    await expectRefused(
-      t,
-      waiting._id,
-      "processed",
-      { entryId, extraction: RELEVANT },
-      "invalid",
-    );
+    await expectRefused(t, manual._id, "processed", { entryId }, "invalid");
   });
 
-  it("a NaN confidence fits neither discarded nor manual", async () => {
+  it("a NaN confidence cannot discard an item", async () => {
     const t = await setup();
     const waiting = await itemIn(t, "waiting_ai");
     const extraction: Extraction = { ...IRRELEVANT, confidence: Number.NaN };
@@ -624,7 +700,23 @@ describe("transitionRawItem: a wrong extra for an allowed transition is invalid 
       { discardReason: "irrelevant", extraction },
       "invalid",
     );
-    await expectRefused(t, waiting._id, "manual", { extraction }, "invalid");
+  });
+});
+
+describe("hasLiveClaim", () => {
+  const NOW = Date.UTC(2027, 0, 15);
+
+  it("lasts 10 minutes", () => {
+    expect(CLAIM_TTL_MS).toBe(10 * 60 * 1000);
+  });
+
+  it.each([
+    ["no claim", undefined, false],
+    ["a claim made now", NOW, true],
+    ["a claim 1 ms short of the limit", NOW - CLAIM_TTL_MS + 1, true],
+    ["a claim as old as the limit", NOW - CLAIM_TTL_MS, false],
+  ])("is right about %s", (_label, extractionStartedAt, live) => {
+    expect(hasLiveClaim({ extractionStartedAt }, NOW)).toBe(live);
   });
 });
 

@@ -97,6 +97,34 @@ export const discardReasonValidator = v.union(
 );
 export type DiscardReason = Infer<typeof discardReasonValidator>;
 
+export const suggestedFieldValidator = v.union(
+  v.literal("type"),
+  v.literal("title"),
+  v.literal("summary"),
+  v.literal("organizer"),
+  v.literal("location"),
+  v.literal("url"),
+  v.literal("amountText"),
+  v.literal("isOnline"),
+  v.literal("tags"),
+  v.literal("stages"),
+  v.literal("amountMaxPln"),
+  v.literal("cost"),
+  v.literal("start"),
+  v.literal("end"),
+  v.literal("deadline"),
+);
+export type SuggestedField = Infer<typeof suggestedFieldValidator>;
+
+export const doubtReasonValidator = v.union(
+  v.literal("unsure"),
+  v.literal("year_added"),
+  v.literal("not_in_source"),
+  v.literal("shortened"),
+  v.literal("conflict"),
+);
+export type DoubtReason = Infer<typeof doubtReasonValidator>;
+
 export const channelKindValidator = v.union(
   v.literal("text"),
   v.literal("announcement"),
