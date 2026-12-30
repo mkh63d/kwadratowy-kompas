@@ -1,7 +1,8 @@
 import { useQuery } from "convex/react";
 import { useId, useState } from "react";
 import { api } from "../../../convex/_generated/api";
-import { EntryCard } from "./EntryCard";
+import { Card } from "../../components/ui/Card";
+import { EntryRows, RowPlaceholders } from "./EntryRows";
 import type { OpportunityType } from "./labels";
 import { useNow } from "./useNow";
 
@@ -35,28 +36,23 @@ export function SearchResults({
 
   return (
     <section aria-labelledby={heading} className="space-y-4">
-      <h2 id={heading} className="text-xl font-bold">
+      <h2 id={heading} className="text-heading">
         Wyniki wyszukiwania
       </h2>
       <div role="status">
         {!results && <p>Wczytuję…</p>}
         {results?.length === 0 && (
-          <p className="wrap-break-word">
-            Nic nie znaleźliśmy dla „{query}”. Spróbuj krótszego hasła.
-          </p>
+          <Card className="wrap-break-word">
+            <p>Nic nie znaleźliśmy dla „{query}”. Spróbuj krótszego hasła.</p>
+          </Card>
         )}
         {results && results.length > 0 && count > 0 && (
           <p className="sr-only">Znalezione wyniki: {count}.</p>
         )}
       </div>
+      {!results && <RowPlaceholders />}
       {results && results.length > 0 && (
-        <ul aria-label="Wyniki wyszukiwania" className="space-y-4">
-          {results.map((entry) => (
-            <li key={entry.slug}>
-              <EntryCard entry={entry} now={now} headingLevel={3} />
-            </li>
-          ))}
-        </ul>
+        <EntryRows label="Wyniki wyszukiwania" entries={results} now={now} />
       )}
     </section>
   );

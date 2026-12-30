@@ -1,7 +1,14 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  type ComponentType,
+  type ReactNode,
+  type Ref,
+} from "react";
+import type { PublicEntry } from "../../../convex/lib/publicEntry";
 import type { EntryType } from "../../../convex/lib/enums";
 import { Button } from "../../components/ui/Button";
-import { EntryCard } from "./EntryCard";
+import { RowPlaceholders } from "./EntryRows";
 import { useNow } from "./useNow";
 import { useEntryList } from "./useEntryList";
 
@@ -16,12 +23,18 @@ export function EntryList({
   type,
   copy,
   emptyAction,
-  headingLevel,
+  list: List,
 }: {
   type: EntryType | undefined;
   copy: ListCopy;
   emptyAction?: ReactNode;
-  headingLevel?: 2 | 3;
+  /** Draws the entries; its title links sit in `h2` or `h3`. */
+  list: ComponentType<{
+    ref: Ref<HTMLUListElement>;
+    label: string;
+    entries: PublicEntry[];
+    now: number;
+  }>;
 }) {
   const { entries, busy, hasMore, lastRequest, showMore } = useEntryList(type);
   const now = useNow();
@@ -50,21 +63,21 @@ export function EntryList({
   return (
     <div className="space-y-4">
       {entries.length > 0 && (
-        <ul ref={list} aria-label={copy.label} className="space-y-4">
-          {entries.map((entry) => (
-            <li key={entry.slug}>
-              <EntryCard entry={entry} now={now} headingLevel={headingLevel} />
-            </li>
-          ))}
-        </ul>
+        <List ref={list} label={copy.label} entries={entries} now={now} />
       )}
-      {/* Stays mounted: screen readers often skip a region that appears with its text. */}
-      <div role="status">
-        {busy && <p>Wczytuję…</p>}
-        {empty && <p>{copy.empty}</p>}
-        {!busy && !empty && <p className="sr-only">{announcement}</p>}
+      {/* Not `Card`: swapping elements would mount the status region anew. */}
+      <div
+        className={`space-y-4 ${empty ? "rounded-card bg-card p-card" : ""}`}
+      >
+        {/* Stays mounted: screen readers often skip a region that appears with its text. */}
+        <div role="status">
+          {busy && <p>Wczytuję…</p>}
+          {empty && <p>{copy.empty}</p>}
+          {!busy && !empty && <p className="sr-only">{announcement}</p>}
+        </div>
+        {empty && emptyAction}
       </div>
-      {empty && emptyAction}
+      {busy && entries.length === 0 && <RowPlaceholders />}
       {entries.length > 0 && hasMore && (
         <Button
           variant="secondary"

@@ -10,6 +10,16 @@ export const TYPE_LABELS: Record<EntryType, string> = {
   ogloszenie: "Ogłoszenie",
 };
 
+export const TYPE_COLOURS: Record<EntryType, string> = {
+  dofinansowanie: "text-lime",
+  konkurs: "text-yellow",
+  hackathon: "text-coral",
+  szkolenie: "text-blue",
+  event: "text-mint",
+  news: "text-fg",
+  ogloszenie: "text-fg",
+};
+
 export type OpportunityType = Exclude<EntryType, "news">;
 
 export const OPPORTUNITY_TYPES = (

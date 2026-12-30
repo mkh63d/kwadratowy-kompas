@@ -18,8 +18,11 @@ export function ExternalLink({
       aria-describedby={describedBy}
       className={className}
     >
-      {children}
-      <span aria-hidden="true"> ↗</span>
+      {/* One box, so that a flex link keeps the arrow with its text. */}
+      <span>
+        {children}
+        <span aria-hidden="true">{"\u00a0↗"}</span>
+      </span>
       {!describedBy && <span className="sr-only"> (strona zewnętrzna)</span>}
     </a>
   );

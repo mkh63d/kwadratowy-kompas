@@ -1,6 +1,8 @@
+import { Card } from "../../components/ui/Card";
 import { PageHeading } from "../../components/ui/PageHeading";
 import { getEnv } from "../../lib/env";
 import { EntryList, type ListCopy } from "./EntryList";
+import { NewsCards } from "./NewsCards";
 import { QueryBoundary } from "./QueryBoundary";
 
 const COPY: ListCopy = {
@@ -12,13 +14,15 @@ const COPY: ListCopy = {
 
 export function NewsPage() {
   return (
-    <section className="mx-auto max-w-3xl space-y-4">
+    <section className="space-y-4">
       <PageHeading title="Newsy" />
       {getEnv().convexUrl === undefined ? (
-        <p>Ta strona potrzebuje połączenia z serwerem.</p>
+        <Card>
+          <p>Ta strona potrzebuje połączenia z serwerem.</p>
+        </Card>
       ) : (
         <QueryBoundary resetKey="news">
-          <EntryList type="news" copy={COPY} />
+          <EntryList type="news" copy={COPY} list={NewsCards} />
         </QueryBoundary>
       )}
     </section>

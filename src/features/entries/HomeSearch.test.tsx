@@ -131,7 +131,7 @@ describe("search on the home page", () => {
 
   it("shows results instead of the list and the featured section", async () => {
     await open();
-    expect(sections()).toEqual(["Wyróżnione", "Okazje"]);
+    expect(sections()).toEqual(["Wyróżnione", "Wszystkie okazje"]);
     await setup().type(field(), "k");
     expect(sections()).toEqual(["Wyniki wyszukiwania"]);
     expect(status()).toHaveTextContent("Wczytuję…");
@@ -143,13 +143,13 @@ describe("search on the home page", () => {
     ).toBeInTheDocument();
     await setup().clear(field());
     await wait(0);
-    expect(sections()).toEqual(["Wyróżnione", "Okazje"]);
+    expect(sections()).toEqual(["Wyróżnione", "Wszystkie okazje"]);
   });
 
   it("takes blank text for no search", async () => {
     const router = await open();
     await type("   ");
-    expect(sections()).toEqual(["Wyróżnione", "Okazje"]);
+    expect(sections()).toEqual(["Wyróżnione", "Wszystkie okazje"]);
     expect(router.state.location.search).toBe("");
     expect(server.search).not.toHaveBeenCalled();
     expect(field()).toHaveValue("   ");
@@ -170,6 +170,20 @@ describe("search on the home page", () => {
     act(() => server.refresh());
     expect(titles()).toEqual(["Kody C"]);
     expect(status()).toHaveTextContent("Znalezione wyniki: 1.");
+  });
+
+  it("draws still rows while searching, then the empty text on a card", async () => {
+    await open();
+    await type("żółć");
+    const still = () =>
+      document.querySelector('main [aria-hidden="true"] > div');
+    expect(still()).not.toBeNull();
+    server.answers.set("żółć", []);
+    act(() => server.refresh());
+    expect(still()).toBeNull();
+    expect(screen.getByText(/Nic nie znaleźliśmy/).parentElement).toHaveClass(
+      "bg-card",
+    );
   });
 
   it("says so when nothing matches, only once the answer is there", async () => {
@@ -229,7 +243,7 @@ describe("search on the home page", () => {
     await act(() => router.navigate(-1));
     expect(router.state.location.search).toBe("");
     expect(field()).toHaveValue("");
-    expect(sections()).toEqual(["Wyróżnione", "Okazje"]);
+    expect(sections()).toEqual(["Wyróżnione", "Wszystkie okazje"]);
     await act(() => router.navigate(1));
     expect(router.state.location.search).toBe("?q=kody");
     expect(field()).toHaveValue("kody");

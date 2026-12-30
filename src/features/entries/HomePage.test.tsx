@@ -171,8 +171,9 @@ describe("home page", () => {
     open("/", { offline: true });
     expect(h1()).toBeInTheDocument();
     expect(
-      screen.getByText("Ta strona potrzebuje połączenia z serwerem."),
-    ).toBeInTheDocument();
+      screen.getByText("Ta strona potrzebuje połączenia z serwerem.")
+        .parentElement,
+    ).toHaveClass("bg-card");
     expect(server.hook).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("navigation", { name: "Typ okazji" }),
@@ -545,6 +546,7 @@ describe("home page", () => {
       "Coś poszło nie tak. Spróbuj ponownie.",
     );
     expect(screen.queryByText("internal detail")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert").firstElementChild).toHaveClass("bg-card");
     expect(screen.getByRole("link", { name: "Start" })).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Kod źródłowy" }),
@@ -606,9 +608,39 @@ describe("home page", () => {
     expect(titles()).toEqual(["<img src=x onerror=alert(1)>"]);
     expect(screen.getByText("<b>bold</b>")).toBeInTheDocument();
     expect(document.querySelector("img, b")).toBeNull();
-    expect(screen.getByText("A".repeat(200)).closest("li > div")).toHaveClass(
+    expect(screen.getByText(/A{200}/).closest("li")).toHaveClass(
       "wrap-break-word",
     );
+  });
+
+  const placeholders = () =>
+    document.querySelector('main [aria-hidden="true"] > div');
+
+  it("draws still rows only until the first entries arrive", async () => {
+    server.hold = true;
+    server.pages = [entries(20), entries(1, 21)];
+    open();
+    expect(placeholders()).not.toBeNull();
+    act(() => server.release?.());
+    expect(placeholders()).toBeNull();
+    await userEvent.click(moreButton()!);
+    expect(screen.getByText("Wczytuję…")).toBeInTheDocument();
+    expect(placeholders()).toBeNull();
+  });
+
+  it("puts the empty text on a card, in the same live region", async () => {
+    server.hold = true;
+    server.pages = [[]];
+    open("/?typ=konkurs");
+    const region = screen.getByText("Wczytuję…").closest('[role="status"]');
+    act(() => server.release?.());
+    await settle();
+    expect(region).toHaveTextContent("Brak okazji tego typu.");
+    expect(region?.parentElement).toHaveClass("bg-card");
+    expect(region?.parentElement).toContainElement(
+      screen.getByRole("button", { name: "Pokaż wszystkie" }),
+    );
+    expect(placeholders()).toBeNull();
   });
 
   describe("featured section", () => {
@@ -640,7 +672,30 @@ describe("home page", () => {
       open();
       await settle();
       expect(section()).not.toBeInTheDocument();
-      expect(sectionHeadings()).toEqual(["Okazje"]);
+      expect(sectionHeadings()).toEqual(["Wszystkie okazje"]);
+    });
+
+    const cards = () =>
+      [...screen.getByRole("list", { name: "Wyróżnione okazje" }).children].map(
+        (card) => card.classList.contains("col-span-full"),
+      );
+
+    it.each([
+      [1, [true]],
+      [2, [true, true]],
+      [3, [true, false, false]],
+      [5, [true, false, false]],
+    ])("lays out %i featured entries", async (count, wide) => {
+      server.featured = [entries(count)];
+      open();
+      await settle();
+      expect(featured()).toEqual(
+        entries(Math.min(count, 3)).map((item) => item.title),
+      );
+      expect(cards()).toEqual(wide);
+      expect(screen.getByRole("heading", { name: "Wyróżnione" })).toHaveClass(
+        "sr-only",
+      );
     });
 
     it("reads on over short pages and shows at most 3", async () => {
@@ -648,7 +703,7 @@ describe("home page", () => {
       open();
       await settle();
       expect(featured()).toEqual(["Entry 1", "Entry 2", "Entry 3"]);
-      expect(sectionHeadings()).toEqual(["Wyróżnione", "Okazje"]);
+      expect(sectionHeadings()).toEqual(["Wyróżnione", "Wszystkie okazje"]);
     });
 
     it("stops at the end with fewer than 3", async () => {

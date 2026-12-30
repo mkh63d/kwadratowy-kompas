@@ -2,6 +2,7 @@ import { useId, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Button } from "../../components/ui/Button";
 import { EntryList, type ListCopy } from "./EntryList";
+import { EntryRows } from "./EntryRows";
 import { Featured } from "./Featured";
 import { parseOpportunityType } from "./labels";
 import { QueryBoundary } from "./QueryBoundary";
@@ -39,11 +40,11 @@ export function Opportunities() {
           <div className="space-y-4">
             <Featured type={type} />
             <section aria-labelledby={heading} className="space-y-4">
-              <h2 id={heading} className="text-xl font-bold">
-                Okazje
+              <h2 id={heading} className="text-heading">
+                Wszystkie okazje
               </h2>
               <EntryList
-                headingLevel={3}
+                list={EntryRows}
                 type={type}
                 copy={
                   type ? { ...COPY, empty: "Brak okazji tego typu." } : COPY

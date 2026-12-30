@@ -1,51 +1,22 @@
 import { useQuery } from "convex/react";
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { Link } from "react-router";
+import { useLayoutEffect } from "react";
 import { api } from "../../../convex/_generated/api";
-import type { ArchiveReason } from "../../../convex/lib/enums";
-import { EntryDetails } from "./EntryDetails";
+import type { PublicEntry } from "../../../convex/lib/publicEntry";
 import { useNow } from "./useNow";
 
-const ARCHIVE_NOTICES: Record<ArchiveReason, string> = {
-  expired: "Ten wpis jest już nieaktualny: termin minął.",
-  cancelled: "Odwołane przez organizatora.",
-  manual: "Ten wpis jest w archiwum.",
+export type EntryData = {
+  /** `undefined` while loading, `null` for no such entry. */
+  entry: PublicEntry | null | undefined;
+  now: number;
 };
 
-/** Calls `onLost` when the returned element is removed while it holds the focus. */
-function useLostFocus(onLost: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  const latest = useRef(onLost);
-  useLayoutEffect(() => {
-    latest.current = onLost;
-  });
-  useLayoutEffect(() => {
-    const element = ref.current;
-    return () => {
-      if (element?.contains(document.activeElement)) latest.current();
-    };
-  }, []);
-  return ref;
-}
-
-function Found({
-  onLostFocus,
-  children,
-}: {
-  onLostFocus: () => void;
-  children: ReactNode;
-}) {
-  return <div ref={useLostFocus(onLostFocus)}>{children}</div>;
-}
-
+// Draws nothing: the page keeps its heading outside the error boundary around this.
 export function EntryView({
   slug,
-  onTitle,
-  onLostFocus,
+  onData,
 }: {
   slug: string;
-  onTitle: (title: string | undefined) => void;
-  onLostFocus: () => void;
+  onData: (data: EntryData | undefined) => void;
 }) {
   const entry = useQuery(api.entries.queries.getBySlug, {
     slug,
@@ -53,36 +24,10 @@ export function EntryView({
   });
   const now = useNow();
 
-  const title = entry === null ? "Wpis niedostępny" : entry?.title;
-  useEffect(() => {
-    onTitle(title);
-    return () => onTitle(undefined);
-  }, [title, onTitle]);
+  useLayoutEffect(() => {
+    onData({ entry, now });
+    return () => onData(undefined);
+  }, [entry, now, onData]);
 
-  return (
-    <div className="space-y-4">
-      {/* Stays mounted: screen readers often skip a region that appears with its text. */}
-      <div role="status">
-        {entry === undefined && <p>Wczytuję…</p>}
-        {entry === null && <p>Ten wpis jest niedostępny.</p>}
-        {entry?.archived && (
-          <p className="on-paper rounded-field border px-4 py-2">
-            {ARCHIVE_NOTICES[entry.archiveReason ?? "manual"]}
-          </p>
-        )}
-      </div>
-      {entry === null && (
-        <p>
-          <Link to="/" className="link-block">
-            Zobacz aktualne okazje
-          </Link>
-        </p>
-      )}
-      {entry && (
-        <Found onLostFocus={onLostFocus}>
-          <EntryDetails entry={entry} now={now} />
-        </Found>
-      )}
-    </div>
-  );
+  return null;
 }
