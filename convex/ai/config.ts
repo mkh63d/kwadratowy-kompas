@@ -3,6 +3,18 @@ import { AIProviderError } from "./types";
 
 export type StructuredMode = "json_schema" | "json_object" | "prompt";
 
+const REASONING_EFFORTS = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
 export type AIConfig =
   | { provider: "mock" }
   | {
@@ -13,6 +25,8 @@ export type AIConfig =
       timeoutMs: number;
       maxRetries: number;
       structuredMode: StructuredMode;
+      temperature?: number;
+      reasoningEffort?: ReasoningEffort;
     };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
@@ -48,6 +62,16 @@ const envNumber = (name: string, fallback: number, min: number, max: number) =>
       return parsed;
     });
 
+// Number(" ") is 0, so a blank value must not pass as a temperature.
+const temperature = z
+  .string()
+  .refine(
+    (value) => value.trim() !== "" && Number(value) >= 0 && Number(value) <= 1,
+    "AI_TEMPERATURE must be a number between 0 and 1",
+  )
+  .transform(Number)
+  .optional();
+
 const schema = z.discriminatedUnion("AI_PROVIDER", [
   z.object({ AI_PROVIDER: z.literal("mock") }),
   z.object({
@@ -60,6 +84,8 @@ const schema = z.discriminatedUnion("AI_PROVIDER", [
     AI_STRUCTURED_MODE: z
       .enum(["json_schema", "json_object", "prompt"])
       .default("json_schema"),
+    AI_TEMPERATURE: temperature,
+    AI_REASONING_EFFORT: z.enum(REASONING_EFFORTS).optional(),
   }),
 ]);
 
@@ -107,5 +133,11 @@ export function parseAIConfig(
     timeoutMs: data.AI_TIMEOUT_MS,
     maxRetries: data.AI_MAX_RETRIES,
     structuredMode: data.AI_STRUCTURED_MODE,
+    ...(data.AI_TEMPERATURE !== undefined && {
+      temperature: data.AI_TEMPERATURE,
+    }),
+    ...(data.AI_REASONING_EFFORT !== undefined && {
+      reasoningEffort: data.AI_REASONING_EFFORT,
+    }),
   };
 }

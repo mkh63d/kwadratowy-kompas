@@ -55,6 +55,35 @@ describe("parseAIConfig", () => {
     });
   });
 
+  it("leaves temperature and reasoning effort out when unset or empty", () => {
+    for (const env of [
+      valid,
+      { ...valid, AI_TEMPERATURE: "", AI_REASONING_EFFORT: "" },
+    ]) {
+      expect(parseAIConfig(env)).not.toHaveProperty("temperature");
+      expect(parseAIConfig(env)).not.toHaveProperty("reasoningEffort");
+    }
+  });
+
+  it.each([
+    ["0", 0],
+    ["0.3", 0.3],
+    ["1", 1],
+  ])("reads AI_TEMPERATURE=%s", (value, temperature) => {
+    expect(parseAIConfig({ ...valid, AI_TEMPERATURE: value })).toMatchObject({
+      temperature,
+    });
+  });
+
+  it.each(["none", "minimal", "low", "medium", "high", "xhigh", "max"])(
+    "reads AI_REASONING_EFFORT=%s",
+    (value) => {
+      expect(
+        parseAIConfig({ ...valid, AI_REASONING_EFFORT: value }),
+      ).toMatchObject({ reasoningEffort: value });
+    },
+  );
+
   it.each(["AI_BASE_URL", "AI_MODEL", "AI_API_KEY"])(
     "reports missing %s as config error",
     (name) => {
@@ -107,6 +136,11 @@ describe("parseAIConfig", () => {
     ["AI_MAX_RETRIES", "-1"],
     ["AI_MAX_RETRIES", "1.5"],
     ["AI_STRUCTURED_MODE", "xml"],
+    ["AI_TEMPERATURE", "-0.1"],
+    ["AI_TEMPERATURE", "1.1"],
+    ["AI_TEMPERATURE", "warm"],
+    ["AI_TEMPERATURE", " "],
+    ["AI_REASONING_EFFORT", "extreme"],
   ])("rejects %s=%s", (name, value) => {
     const error = failure({ ...valid, [name]: value });
     expect(error.code).toBe("config");
@@ -149,6 +183,8 @@ describe("parseAIConfig", () => {
       { ...valid, AI_MODEL: undefined },
       { ...valid, AI_TIMEOUT_MS: SECRET },
       { ...valid, AI_STRUCTURED_MODE: SECRET },
+      { ...valid, AI_TEMPERATURE: SECRET },
+      { ...valid, AI_REASONING_EFFORT: SECRET },
       { ...valid, AI_BASE_URL: SECRET },
     ];
     for (const env of envs) {

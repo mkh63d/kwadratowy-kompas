@@ -33,6 +33,7 @@ export interface AIProvider {
     system?: string;
     schema: z.ZodType<T>;
     schemaName: string;
+    maxTokens?: number;
   }): Promise<StructuredResult<T>>;
   getProviderInfo(): ProviderInfo;
 }

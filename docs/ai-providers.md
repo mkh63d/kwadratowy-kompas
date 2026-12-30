@@ -11,15 +11,17 @@ npx convex env set AI_PROVIDER mock
 npx convex env set AI_PROVIDER openai-compatible
 ```
 
-| Zmienna              | Domyślnie     | Opis                                                                                                                                                               |
-| -------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AI_PROVIDER`        | `mock`        | `mock` albo `openai-compatible`. Puste i brak oznaczają `mock`.                                                                                                    |
-| `AI_BASE_URL`        | brak          | Wymagana dla `openai-compatible`. Tylko `https`; `http` wyłącznie dla `localhost` i `127.0.0.1`. Adres z `user:hasło@` jest odrzucany. Zwykle kończy się na `/v1`. |
-| `AI_MODEL`           | brak          | Wymagana dla `openai-compatible`. Nazwa modelu na serwerze.                                                                                                        |
-| `AI_API_KEY`         | brak          | Wymagana dla `openai-compatible`. Token wysyłany jako `Authorization: Bearer`. **Sekret.**                                                                         |
-| `AI_TIMEOUT_MS`      | `20000`       | Limit jednej próby, liczba całkowita od 1 do 120000.                                                                                                               |
-| `AI_MAX_RETRIES`     | `1`           | Liczba powtórzeń, od 0 do 3.                                                                                                                                       |
-| `AI_STRUCTURED_MODE` | `json_schema` | `json_schema`, `json_object` albo `prompt` (tabela niżej).                                                                                                         |
+| Zmienna               | Domyślnie     | Opis                                                                                                                                                               |
+| --------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AI_PROVIDER`         | `mock`        | `mock` albo `openai-compatible`. Puste i brak oznaczają `mock`.                                                                                                    |
+| `AI_BASE_URL`         | brak          | Wymagana dla `openai-compatible`. Tylko `https`; `http` wyłącznie dla `localhost` i `127.0.0.1`. Adres z `user:hasło@` jest odrzucany. Zwykle kończy się na `/v1`. |
+| `AI_MODEL`            | brak          | Wymagana dla `openai-compatible`. Nazwa modelu na serwerze.                                                                                                        |
+| `AI_API_KEY`          | brak          | Wymagana dla `openai-compatible`. Token wysyłany jako `Authorization: Bearer`. **Sekret.**                                                                         |
+| `AI_TIMEOUT_MS`       | `20000`       | Limit jednej próby, liczba całkowita od 1 do 120000.                                                                                                               |
+| `AI_MAX_RETRIES`      | `1`           | Liczba powtórzeń, od 0 do 3.                                                                                                                                       |
+| `AI_STRUCTURED_MODE`  | `json_schema` | `json_schema`, `json_object` albo `prompt` (tabela niżej).                                                                                                         |
+| `AI_TEMPERATURE`      | brak          | Opcjonalna, liczba od 0 do 1. Wysyłana jako `temperature` tylko wtedy, gdy jest ustawiona.                                                                         |
+| `AI_REASONING_EFFORT` | brak          | Opcjonalna: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` albo `max`. Wysyłana jako `reasoning_effort` tylko wtedy, gdy jest ustawiona.                      |
 
 Klucze trafiają tylko do środowiska Convex. Nigdy do zmiennych `VITE_*` (wpadają do paczki przeglądarki) ani do `.env.local`. Konfiguracja jest parsowana przy wywołaniu akcji, nie przy starcie modułu, więc błędna zmienna daje błąd `config` tylko w tej akcji, a reszta aplikacji działa. Komunikaty o błędach konfiguracji nie zawierają wartości zmiennych.
 
@@ -37,7 +39,7 @@ Scenariusze wybiera znacznik w dowolnym miejscu promptu:
 | `[mock:variant=<nazwa>]` | wybiera wariant fixture `<schemaName>:<nazwa>`                 |
 | brak                     | zwykła odpowiedź                                               |
 
-`generateText` zwraca polskie podsumowanie z liczbą znaków i początkiem tekstu. Wynik strukturalny to gotowy fixture przypisany do `schemaName` i sprawdzony schematem. Są: `summary` oraz `entryExtraction` (z wariantami `irrelevant`, `lowconf` i `partial`). Nieznane `schemaName` albo wariant daje błąd `config`.
+`generateText` zwraca polskie podsumowanie z liczbą znaków i początkiem tekstu. Wynik strukturalny to gotowy fixture przypisany do `schemaName` i sprawdzony schematem. Są: `summary` oraz `entryExtraction` (z wariantami `irrelevant`, `lowconf`, `partial`, `doubtful` i `hostile`). Nieznane `schemaName` albo wariant daje błąd `config`.
 
 ## Dodanie własnego dostawcy
 
@@ -75,13 +77,21 @@ Przerwa przed powtórzeniem to `500 ms × 2ⁿ`. Wnioski:
 
 Serwery różnie traktują ustrukturyzowane odpowiedzi, dlatego jest `AI_STRUCTURED_MODE`. W każdym trybie odpowiedź jest parsowana (`JSON.parse`, w trybie `prompt` po zdjęciu ewentualnego bloku markdown) i walidowana schematem Zod. Porażka daje `bad_response`.
 
-| Tryb                     | Żądanie                                                                                                 | Znane wsparcie                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `json_schema` (domyślny) | `response_format: { type: "json_schema", json_schema: { name, schema } }`, schemat z `z.toJSONSchema()` | vLLM ([structured outputs](https://docs.vllm.ai/en/latest/features/structured_outputs/)), serwer llama.cpp ([README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)), Ollama: endpoint `/v1` mapuje `response_format` z `json_schema` ([kod](https://github.com/ollama/ollama/blob/main/openai/openai.go), [dokumentacja](https://docs.ollama.com/api/openai-compatibility)) |
-| `json_object`            | `response_format: { type: "json_object" }` i schemat w prompcie systemowym                              | vLLM ([serwer OpenAI-compatible](https://docs.vllm.ai/en/latest/serving/online_serving/openai_compatible_server/)), Ollama                                                                                                                                                                                                                                                                              |
-| `prompt`                 | sam schemat w prompcie systemowym                                                                       | każdy serwer                                                                                                                                                                                                                                                                                                                                                                                            |
+| Tryb                     | Żądanie                                                                                                               | Znane wsparcie                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `json_schema` (domyślny) | `response_format: { type: "json_schema", json_schema: { name, schema, strict: true } }`, schemat z `z.toJSONSchema()` | vLLM ([structured outputs](https://docs.vllm.ai/en/latest/features/structured_outputs/)), serwer llama.cpp ([README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)), Ollama: endpoint `/v1` mapuje `response_format` z `json_schema` ([kod](https://github.com/ollama/ollama/blob/main/openai/openai.go), [dokumentacja](https://docs.ollama.com/api/openai-compatibility)) |
+| `json_object`            | `response_format: { type: "json_object" }` i schemat w prompcie systemowym                                            | vLLM ([serwer OpenAI-compatible](https://docs.vllm.ai/en/latest/serving/online_serving/openai_compatible_server/)), Ollama                                                                                                                                                                                                                                                                              |
+| `prompt`                 | sam schemat w prompcie systemowym                                                                                     | każdy serwer                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Zacznij od domyślnego trybu i schodź w dół tylko przy błędach 400/422 lub `bad_response`.
+
+`strict: true` wymaga schematu, w którym każde pole jest wymagane, a każdy obiekt ma `additionalProperties: false`. Limity liczb i tekstów (`min`, `max`, `int`, wzorce) sprawdzaj w kodzie, bo część dostawców może odrzucić je w JSON Schema.
+
+### Opcjonalne parametry
+
+`temperature` i `reasoning_effort` pochodzą ze zmiennych środowiska i trafiają do każdego żądania. `max_tokens` ustawia kod wywołujący (`maxTokens`). Odpowiedź ucięta na tym limicie nie jest poprawnym JSON-em i daje `bad_response`.
+
+Mistral opisuje te parametry w [dokumentacji chat API](https://docs.mistral.ai/api/endpoint/chat) i [reasoning](https://docs.mistral.ai/capabilities/reasoning). Nie każdy model przyjmuje każdą wartość `reasoning_effort`. Dla Mistral Small ustaw `none`: odpowiedź jest wtedy zwykłym tekstem, a przy `high` listą fragmentów, której adapter nie przyjmuje (`bad_response`).
 
 ## Bielik i PLLuM
 
