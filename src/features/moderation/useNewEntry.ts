@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { hasEnded } from "../../../convex/lib/entryDates";
 import type { SuggestedField } from "../../../convex/lib/enums";
@@ -11,6 +11,7 @@ import {
   endingField,
   toEntryFields,
   type FieldErrors,
+  type FieldName,
   type FormValues,
 } from "./entryFormModel";
 import {
@@ -18,6 +19,7 @@ import {
   editFill,
   newFill,
   receiveResult,
+  UNIT_FIELDS,
   type FillResult,
   type FormFill,
 } from "./fillModel";
@@ -38,6 +40,16 @@ export function useNewEntry(item: RawItemDetails | undefined) {
   const [form, setForm] = useState<FormFill>(() => newFill(item?.url));
   const { values } = form;
   const [problem, setProblem] = useState<Problem>({ errors: {} });
+  // Errors of fields a result has filled since they were reported. `problem` itself
+  // stays, because a new object would move the focus.
+  const [outdated, setOutdated] = useState<{
+    of: Problem;
+    names: FieldName[];
+  }>();
+  const errors = { ...problem.errors };
+  if (outdated?.of === problem) {
+    for (const name of outdated.names) delete errors[name];
+  }
   const [done, setDone] = useState<Done | null>(null);
   const { busy, submit } = useSubmit();
 
@@ -45,11 +57,22 @@ export function useNewEntry(item: RawItemDetails | undefined) {
     setForm((previous) => editFill(previous, patch, incomplete));
   }
 
-  const takeResult = useCallback(
-    (result: FillResult, incomplete: FieldErrors) =>
-      setForm((previous) => receiveResult(previous, result, incomplete)),
-    [],
-  );
+  /** Returns whether the form changes. */
+  function takeResult(result: FillResult, incomplete: FieldErrors) {
+    const next = receiveResult(form, result, incomplete);
+    if (next === form) return false;
+    setForm(next);
+    if (next.takenAt !== form.takenAt) {
+      const filled = (Object.keys(next.marks) as SuggestedField[]).flatMap(
+        (unit) => UNIT_FIELDS[unit],
+      );
+      setOutdated((previous) => ({
+        of: problem,
+        names: [...(previous?.of === problem ? previous.names : []), ...filled],
+      }));
+    }
+    return true;
+  }
 
   const confirm = (unit: SuggestedField) =>
     setForm((previous) => confirmDoubt(previous, unit));
@@ -98,6 +121,7 @@ export function useNewEntry(item: RawItemDetails | undefined) {
     values,
     takeResult,
     confirm,
+    errors,
     change,
     save,
     dismissItem,

@@ -11,6 +11,7 @@ import { api } from "../../../convex/_generated/api";
 import type { RawItemState } from "../../../convex/lib/enums";
 import { SubmitButton } from "../account/SubmitButton";
 import { EntryForm } from "./EntryForm";
+import { holdFocus } from "./focusCover";
 import {
   incompleteDates,
   useProblemFocus,
@@ -88,13 +89,22 @@ function Editor({
     form.current?.querySelector<HTMLElement>("select, input")?.focus();
   }, [focusOnMount]);
 
-  const arrived = item?.fill.status === "filled" ? item.fill : undefined;
-  const { takeResult } = entry;
-  // Not while saving: the form would then show other values than the ones on their way.
+  const settle = useRef<() => void>(undefined);
+  // Declared first, so that it runs after the render that the next effect asks for.
   useLayoutEffect(() => {
-    if (!arrived || busy || !form.current) return;
-    takeResult(arrived, incompleteDates(form.current));
-  }, [arrived, busy, takeResult]);
+    settle.current?.();
+    settle.current = undefined;
+  });
+  // Not while saving: the form would then show other values than the ones on their way.
+  // Nor once someone has used the item.
+  useLayoutEffect(() => {
+    if (item?.fill.status !== "filled" || !isOpen(item.state)) return;
+    if (busy || !form.current) return;
+    const hold = holdFocus(form.current);
+    if (entry.takeResult(item.fill, incompleteDates(form.current))) {
+      settle.current = hold;
+    }
+  });
 
   const usedMeanwhile = !done && !busy && item && !isOpen(item.state);
   const save = (publish: boolean) =>
@@ -124,7 +134,7 @@ function Editor({
           )}
           <EntryForm
             values={entry.values}
-            errors={problem.errors}
+            errors={entry.errors}
             onChange={(patch) =>
               entry.change(patch, incompleteDates(form.current!))
             }

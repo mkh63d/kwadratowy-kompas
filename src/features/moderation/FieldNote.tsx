@@ -73,7 +73,9 @@ export function FieldNote({
       <p
         ref={text}
         id={id}
-        tabIndex={note.kind === "confirmed" ? -1 : undefined}
+        data-note
+        // Focusable from code only.
+        tabIndex={-1}
         className={`wrap-anywhere ${loud ? LOUD : QUIET}`}
       >
         {noteText(note, unit, undated)}

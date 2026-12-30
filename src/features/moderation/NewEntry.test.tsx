@@ -996,13 +996,11 @@ describe("what a result put in the form", () => {
         expect.stringMatching(/Z AI$|Dodane automatycznie/),
       );
     }
-    for (const stage of ["Pomysł", "MVP", "Skalowanie"]) {
-      expect(field(stage)).toHaveAccessibleDescription(
-        "Sprawdź: AI nie jest pewne.",
-      );
-    }
-    await userEvent.click(field("MVP"));
+    const stages = screen.getByRole("group", { name: "Etap projektu" });
+    expect(stages).toHaveAccessibleDescription("Sprawdź: AI nie jest pewne.");
     expect(field("Pomysł")).not.toHaveAttribute("aria-describedby");
+    await userEvent.click(field("MVP"));
+    expect(stages).not.toHaveAttribute("aria-describedby");
   });
 
   it("says what is missing, following the type", async () => {
@@ -1082,6 +1080,116 @@ describe("what a result put in the form", () => {
       return Promise.resolve();
     });
     expect(field("Tytuł")).toHaveValue("Inny");
+  });
+
+  // jsdom lays nothing out: each element is put where the test says.
+  const place = (element: Element, top: () => number) =>
+    vi
+      .spyOn(element, "getBoundingClientRect")
+      .mockImplementation(() => new DOMRect(0, top(), 100, 20));
+  const scrolls = () => {
+    const scrollBy = vi.fn();
+    vi.stubGlobal("scrollBy", scrollBy);
+    return scrollBy;
+  };
+
+  it("keeps the focused field in its place when the form fills by itself", async () => {
+    mocks.item = rawItem({ state: "waiting_ai" });
+    const view = openRaw();
+    const summary = await screen.findByLabelText("Streszczenie");
+    const scrollBy = scrolls();
+    summary.focus();
+    place(summary, () => (field("Tytuł").getAttribute("value") ? 356 : 300));
+    await arrive(view, filled(FOUND));
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({
+      top: 56,
+      behavior: "instant",
+    });
+    expect(summary).toHaveFocus();
+  });
+
+  it.each([
+    ["no field has the focus", false],
+    ["the person has changed something", true],
+  ])("scrolls nothing when %s", async (_, typed) => {
+    mocks.item = rawItem({ state: "waiting_ai" });
+    const view = openRaw();
+    const summary = await screen.findByLabelText("Streszczenie");
+    const scrollBy = scrolls();
+    let top = 300;
+    place(summary, () => (top += 50));
+    if (typed) await userEvent.type(summary, "a");
+    await arrive(view, filled(FOUND));
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "its note",
+      { tags: ["b"] },
+      () => screen.getByText("Z AI", { selector: '[data-unit="tags"] p' }),
+    ],
+    ["the field, when no note is left", {}, () => field("Tagi")],
+  ])(
+    "moves the focus of a button that a later result removes to %s",
+    async (_, patch, target) => {
+      const view = await openFilled({ ...FOUND, tags: ["a"] }, [
+        { field: "tags", reason: "unsure" },
+      ]);
+      agree("Tagi").focus();
+      await arrive(view, filled({ ...FOUND, ...patch }, [], 2));
+      expect(target()).toHaveFocus();
+    },
+  );
+
+  it("takes no result into the form once the item is used", async () => {
+    mocks.item = rawItem({ state: "waiting_ai" });
+    const view = openRaw();
+    await title();
+    await arrive(view, filled(FOUND), { state: "processed" });
+    expect(field("Tytuł")).toHaveValue("");
+  });
+
+  it("keeps typed text after a save that an error stopped", async () => {
+    mocks.item = rawItem({ state: "waiting_ai" });
+    const view = openRaw();
+    await userEvent.type(await title(), "Mój");
+    await userEvent.click(button("Opublikuj"));
+    expect(field("Rodzaj")).toHaveAttribute("aria-invalid", "true");
+    await arrive(view, filled(FOUND));
+    expect(field("Tytuł")).toHaveValue("Mój");
+  });
+
+  it("removes the errors of the fields it fills and keeps the others", async () => {
+    mocks.item = rawItem({ state: "waiting_ai" });
+    const view = openRaw();
+    await title();
+    await userEvent.click(button("Opublikuj"));
+    expect(field("Rodzaj")).toHaveFocus();
+    await arrive(view, filled({ type: "event", title: "Spotkanie" }));
+    expect(field("Tytuł")).not.toHaveAttribute("aria-invalid");
+    expect(field("Rodzaj")).not.toHaveAttribute("aria-invalid");
+    expect(field("Streszczenie")).toHaveAttribute("aria-invalid", "true");
+    // The result is no new failure, so the focus is not sent to one.
+    expect(field("Rodzaj")).toHaveFocus();
+  });
+
+  it("makes a missing note bold", async () => {
+    await openFilled({ title: "Nabór" });
+    expect(
+      screen.getAllByText("AI nie znalazło tego w tekście.")[0],
+    ).toHaveClass("font-bold");
+    expect(screen.getByText("Z AI")).not.toHaveClass("font-bold");
+  });
+
+  it("keeps the link and the amount inputs as they were", async () => {
+    open();
+    await title();
+    expect(field("Link do strony organizatora")).toHaveAttribute("type", "url");
+    expect(field("Maksymalna kwota w złotych")).toHaveAttribute(
+      "inputmode",
+      "numeric",
+    );
   });
 
   it("saves the fields and nothing about the result", async () => {

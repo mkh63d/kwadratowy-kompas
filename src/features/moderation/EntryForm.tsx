@@ -110,7 +110,7 @@ export function EntryForm({
   }
   // The wrapper stays without a note: a field moved into it would be remounted.
   const noted = (unit: SuggestedField, field: ReactNode) => (
-    <div className="space-y-2">
+    <div data-unit={unit} className="space-y-2">
       {field}
       {note(unit)}
     </div>
@@ -226,14 +226,17 @@ export function EntryForm({
       )}
 
       {text("tags", "Oddziel przecinkami.")}
-      <fieldset className="space-y-2">
+      <fieldset
+        data-unit="stages"
+        aria-describedby={noteId("stages")}
+        className="space-y-2"
+      >
         <legend className="text-sm font-medium">{UNIT_LABELS.stages}</legend>
         {stageValidator.members.map(({ value }) => (
           <Checkbox
             key={value}
             label={STAGE_LABELS[value]}
             name="stages"
-            aria-describedby={noteId("stages")}
             checked={values.stages.includes(value)}
             onChange={(event) =>
               onChange({
