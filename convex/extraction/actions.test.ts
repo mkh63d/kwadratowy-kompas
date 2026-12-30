@@ -2,10 +2,9 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../_generated/api";
-import configSource from "../ai/config.ts?raw";
 import { EntryExtraction } from "../ai/schemas/entryExtraction";
 import schema from "../schema";
-import { AI_ENV_NAMES, SAMPLE_TEXT } from "./actions";
+import { SAMPLE_TEXT } from "./actions";
 import { EXTRACTION_SYSTEM_PROMPT } from "./prompt";
 
 declare const process: { env: Record<string, string | undefined> };
@@ -168,7 +167,7 @@ describe("preview", () => {
     expect(body).not.toHaveProperty("tools");
   });
 
-  it("reads the configuration where process.env lists no keys", async () => {
+  it("picks the real provider where process.env lists no keys", async () => {
     const values: Record<string, string> = {
       AI_PROVIDER: "openai-compatible",
       AI_BASE_URL: "https://llm.example.com/v1",
@@ -186,12 +185,6 @@ describe("preview", () => {
     await preview();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("reads every variable the AI config knows", () => {
-    const known = new Set(configSource.match(/\bAI_[A-Z_]+\b/g));
-
-    expect([...AI_ENV_NAMES].sort()).toEqual([...known].sort());
   });
 
   it("replaces a lone surrogate, which Convex could not return", async () => {

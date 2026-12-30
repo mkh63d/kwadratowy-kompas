@@ -18,23 +18,6 @@ export const extract = internalAction({
 
 const MAX_TEXT_LENGTH = 20_000;
 
-export const AI_ENV_NAMES = [
-  "AI_PROVIDER",
-  "AI_BASE_URL",
-  "AI_MODEL",
-  "AI_API_KEY",
-  "AI_TIMEOUT_MS",
-  "AI_MAX_RETRIES",
-  "AI_STRUCTURED_MODE",
-  "AI_TEMPERATURE",
-  "AI_REASONING_EFFORT",
-];
-
-// The Convex runtime lists no keys of process.env, so handing it to parseAIConfig whole
-// would always select the mock. Each variable has to be read by name.
-const readAIEnv = () =>
-  Object.fromEntries(AI_ENV_NAMES.map((name) => [name, process.env[name]]));
-
 export const SAMPLE_TEXT = `Rusza nabór do programu mikrograntów „Zielony Próg” dla młodych firm z Łodzi! Można dostać do 15 000 zł na pierwszy prototyp ekologicznego rozwiązania. Organizatorem jest Fundacja Przykładowy Most. Wnioski przyjmujemy do 14 marca, do godz. 16:00. Udział jest bezpłatny. Szczegóły i formularz: https://example.org/zielony-prog`;
 
 // Convex cannot return a string with a lone surrogate, and a model can produce one.
@@ -75,7 +58,7 @@ export const preview = internalAction({
     }
     const startedAt = Date.now();
     try {
-      const provider = getProvider(parseAIConfig(readAIEnv()));
+      const provider = getProvider(parseAIConfig(process.env));
       const { data, usage } = await provider.generateStructuredOutput(
         extractionRequest(text),
       );
