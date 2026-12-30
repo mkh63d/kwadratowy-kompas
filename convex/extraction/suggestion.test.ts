@@ -256,6 +256,7 @@ describe("a single date", () => {
     ["godz. 9 do 17.01.2027", 17, "2027-01-17"],
     ["godz. 9–17.01.2027", 9, "2027-01-09 not_in_source"],
     ["5, 18.01.2027", 5, "2027-01-05 not_in_source"],
+    ["od 16 do 18.01.2027", 16, "2027-01-16 not_in_source"],
     ["o 16.01.2027", 16, "2027-01-16 not_in_source"],
     ["o 16 stycznia 2027", 16, "2027-01-16 not_in_source"],
     ["10.00–12.00, 20 stycznia 2027", 12, "2027-01-12 not_in_source"],
@@ -300,6 +301,172 @@ describe("a single date", () => {
     },
   );
 
+  it.each([
+    ["godziny: 9-17, 20 stycznia 2027", [9, 17]],
+    ["godz.: 17, 20 stycznia 2027", [17]],
+    ["godz: 17, 20 stycznia 2027", [17]],
+    ["godz.: 9 do 17, 20 stycznia 2027", [9, 17]],
+    ["godz. ok. 17, 20 stycznia 2027", [17]],
+    ["godz. około 17, 20 stycznia 2027", [17]],
+    ["ok. 17, 20 stycznia 2027", [17]],
+    ["około 17, 20 stycznia 2027", [17]],
+    ["po 17, 20 stycznia 2027", [17]],
+    ["g. 17, 20 stycznia 2027", [17]],
+    ["9:30-17, 20 stycznia 2027", [17]],
+    ["od 9.30 do 17, 20 stycznia 2027", [17]],
+    ["10:00-12, 20 stycznia 2027", [12]],
+    ["10.00-12, 20 stycznia 2027", [12]],
+    ["9-17:30, 20 stycznia 2027", [9]],
+    ["9:30-17 i 20 stycznia 2027", [17]],
+    ["o godz. 9 i 17, 20 stycznia 2027", [9, 17]],
+    ["godz. 9, 17, 20 stycznia 2027", [9, 17]],
+    ["godz. 9, 12 i 17, 20 stycznia 2027", [9, 12, 17]],
+    ["o 10:30 i 12, 20 stycznia 2027", [12]],
+    ["godz. 9 i 17 - 20 stycznia 2027", [9, 17]],
+    ["9-17 - 16.01.2027", [17]],
+  ])("%s: hours %j are not days", (quote, hours) => {
+    for (const hour of hours)
+      expect(single(quote, hour, 1)).toMatch(/ not_in_source$/);
+    const day = quote.includes("16.01") ? 16 : 20;
+    expect(single(quote, day, 1)).toBe(`2027-01-${day}`);
+  });
+
+  it.each([
+    ["9:30-17 stycznia 2027", 17, null],
+    ["17:00 - 16-18 stycznia 2027", 16, "17:00"],
+    ["17:00 - 16-18.01.2027", 16, "17:00"],
+    ["godz. 17, 16-18 stycznia 2027", 16, "17:00"],
+    ["godz. 17, 16 i 18 stycznia 2027", 16, "17:00"],
+    ["godz. 17, 16.01.2027", 16, "17:00"],
+    ["godz. 9, 16-18 stycznia 2027", 16, "09:00"],
+    ["godz. 9-17 - 18, 19 stycznia 2027", 18, "17:00"],
+    ["godz. 9 i 17 - 16-18 stycznia 2027", 16, "17:00"],
+    ["Data i godzina: 16.01.2027, 17:00", 16, "17:00"],
+    ["Data i godzina: 15, 16 i 18 stycznia 2027", 16, null],
+    ["Godzina: 16 stycznia 2027, 17:00", 16, "17:00"],
+    ["g. 16 stycznia 2027", 16, null],
+    ["po 16 stycznia 2027", 16, null],
+    ["po 16 i 17 stycznia 2027", 16, null],
+    ["po 16.01.2027", 16, null],
+  ])("%s keeps the day %i with the time %s", (quote, day, time) => {
+    expect(single(quote, day, 1, { time })).toBe(
+      ["2027-01-" + day, time].filter(Boolean).join(" "),
+    );
+  });
+
+  it.each([
+    ["po 16.01", 16],
+    ["Data i godzina: 16.01, 17:00", 16],
+    ["godzina: 17:00 - 16.01", 16],
+    ["godz. 17, 16.01", 16],
+    ["godz. 9 i 17 - 16.01", 16],
+    ["o 17, 15, 16 i 17 stycznia", 15],
+  ])("%s keeps the day %i without a year", (quote, day) => {
+    expect(single(quote, day, 1)).toBe(`2027-01-${day} year_added`);
+  });
+
+  it.each([
+    ["do 20 osób", "20:00"],
+    ["do 20 tys. zł", "20:00"],
+    ["do 20 tyś. zł", "20:00"],
+    ["do 20k zł", "20:00"],
+    ["do 20%", "20:00"],
+    ["od 18 lat", "18:00"],
+    ["od 18+", "18:00"],
+    ["od 18 roku życia", "18:00"],
+    ["od 16. roku życia", "16:00"],
+    ["do 4 osoby", "04:00"],
+    ["10-15 osób", "10:00"],
+    ["10-15 osób", "15:00"],
+    ["ok. 10 – 15 osób", "10:00"],
+    ["ok. 20 osób", "20:00"],
+    ["od 10 do 15 miejsc", "10:00"],
+    ["cena 17.50 zł", "17:50"],
+    ["10.50-17.50 zł", "10:50"],
+    ["do 20,50 zł", "20:00"],
+    ["o 20% taniej", "20:00"],
+    ["o 10-15% taniej", "10:00"],
+    ["godz. 17, 20 osób", "20:00"],
+    ["godz. 17, 10-15 osób", "10:00"],
+    ["godz. 17 – 20 miejsc", "20:00"],
+    ["17 lub 18", "18:00"],
+  ])("%s is not the time %s", (words, time) => {
+    expect(single(`16 stycznia 2027, ${words}`, 16, 1, { time })).toBe(
+      `2027-01-16 ${time} not_in_source`,
+    );
+  });
+
+  it.each([
+    ["godz.: 17", "17:00"],
+    ["godziny: 9-17", "09:00"],
+    ["godziny: 9-17", "17:00"],
+    ["godz. ok. 17", "17:00"],
+    ["godz. ok. 17.10", "17:10"],
+    ["godz. 9.10-17.10", "17:10"],
+    ["o 17 k. Łodzi", "17:00"],
+    ["g. 17", "17:00"],
+    ["ok. 17", "17:00"],
+    ["około 17", "17:00"],
+    ["po 17", "17:00"],
+    ["9:30-17", "17:00"],
+    ["od 9.30 do 17", "17:00"],
+    ["godz. 9 i 17", "17:00"],
+    ["godz. 9, 17", "17:00"],
+    ["godz. 9, 17, 20 osób", "17:00"],
+    ["godz. 9 i 17 – 20 miejsc", "17:00"],
+    ["o 17 – 20 miejsc", "17:00"],
+    ["po 17 – 20 miejsc", "17:00"],
+    ["od 9 do 17 – 20 miejsc", "17:00"],
+    ["o 17 Osoby chętne zapraszamy", "17:00"],
+    ["od 9 do 17 Miejsca ograniczone", "17:00"],
+    ["godz. 17 osób 20", "17:00"],
+    ["17:30 zł", "17:30"],
+  ])("%s is the time %s", (words, time) => {
+    expect(single(`16 stycznia 2027, ${words}`, 16, 1, { time })).toBe(
+      `2027-01-16 ${time}`,
+    );
+  });
+
+  it.each([
+    ["31 marca 2050 uczestników", "2027-03-31 year_added"],
+    ["31 marca 2050 osób", "2027-03-31 year_added"],
+    ["31 marca 2050 miejsc", "2027-03-31 year_added"],
+    ["31 marca 2027 osoby zainteresowane", "2027-03-31"],
+    ["31 marca 2027 roku", "2027-03-31"],
+  ])("reads the year of %s", (quote, expected) => {
+    expect(single(quote, 31, 3)).toBe(expected);
+  });
+
+  it.each([
+    ["16 list. 2027", 11],
+    ["16 sier. 2027", 8],
+    ["16 czer. 2027", 6],
+    ["16 marz. 2027", 3],
+    ["16 wrzes 2027", 9],
+    ["16.12.2027", 12],
+  ])("knows the month in %s", (quote, month) => {
+    expect(single(quote, 16, month)).not.toMatch(/ /);
+  });
+
+  it.each([
+    "16/17 stycznia 2027",
+    "10/11 stycznia 2027",
+    "16 albo 17 stycznia 2027",
+    "16 lub 17 stycznia 2027",
+  ])("reads both days of %s", (quote) => {
+    const [first, second] = quote.match(/\d+/g)!.map(Number);
+
+    expect(single(quote, first!, 1)).toBe(`2027-01-${first}`);
+    expect(single(quote, second!, 1)).toBe(`2027-01-${second}`);
+    expect(single(quote, first!, second!) ?? "not_in_source").toMatch(
+      /not_in_source$/,
+    );
+  });
+
+  it("does not take the days of o 16/17 stycznia", () => {
+    expect(single("o 16/17 stycznia 2027", 16, 1)).toMatch(/ not_in_source$/);
+  });
+
   it("does not invent a time the reply leaves out", () => {
     expect(single("16 stycznia 2027 o 17:00", 16, 1)).toBe("2027-01-16");
   });
@@ -310,6 +477,20 @@ describe("a quote against the source", () => {
     const text = "Nabór  do 16\u00a0STYCZNIA\n2027";
 
     expect(single("do 16 stycznia 2027", 16, 1, { text })).toBe("2027-01-16");
+  });
+
+  it("does not depend on how accents are encoded", () => {
+    const quote = "Zażółć: 16 września 2027 o 17:00";
+    const decomposed = quote.normalize("NFD");
+
+    for (const [reply, text] of [
+      [quote, decomposed],
+      [decomposed, quote],
+      [decomposed, decomposed],
+    ] as const)
+      expect(single(reply, 16, 9, { text, time: "17:00" })).toBe(
+        "2027-09-16 17:00",
+      );
   });
 
   it.each([
@@ -346,6 +527,12 @@ describe("a quote against the source", () => {
     ],
   ])("is not confirmed when %s", (_name, quote, text, day, time) => {
     expect(single(quote, day, 1, { text, time })).toMatch(/ not_in_source$/);
+  });
+
+  it("is confirmed from the second day of a pair", () => {
+    const text = "Warsztaty 16/17 stycznia 2027";
+
+    expect(single("17 stycznia 2027", 17, 1, { text })).toBe("2027-01-17");
   });
 
   it("is confirmed by any of its places", () => {
@@ -490,6 +677,15 @@ describe("start and end together", () => {
     },
   );
 
+  it("sees no conflict in one and the same hour", () => {
+    const hour: Part = [16, 1, { time: "17:00" }];
+
+    expect(range("16 stycznia 2027 o 17:00", hour, hour)).toEqual([
+      "2027-01-16 17:00",
+      "2027-01-16 17:00",
+    ]);
+  });
+
   it("sees no conflict on one day when a time is missing", () => {
     expect(
       range("16 stycznia 2027 o 17:00", [16, 1, { time: "17:00" }], [16, 1]),
@@ -612,6 +808,8 @@ describe("amounts", () => {
     ["500 zł", "do 1 500 zł", "not_in_source"],
     ["50", "do 50 tys. zł", "not_in_source"],
     ["500 zł", "1 500 zł albo 500 zł", undefined],
+    ["10", "10–15 tys. zł", "not_in_source"],
+    ["10–15 tys. zł", "10–15 tys. zł", undefined],
   ])("amountText %s in %s", (amountText, text, reason) => {
     const result = suggest({ amountText }, text);
 
@@ -639,6 +837,18 @@ describe("amounts", () => {
     [50_000, "50 tys. zł", "not_in_source"],
     [50, "50 tys. zł", "not_in_source"],
     [2, "2 mln zł", "not_in_source"],
+    [50, "50k zł", "not_in_source"],
+    [50, "50 K PLN", "not_in_source"],
+    [2, "2 M zł", "not_in_source"],
+    [100, "100 tyś. zł", "not_in_source"],
+    [50, "50-tysięczna nagroda", "not_in_source"],
+    [10, "10–15 tys. zł", "not_in_source"],
+    [10, "od 10 do 15 tys. zł", "not_in_source"],
+    [10_000, "10 000 – 15 tys. zł", undefined],
+    [10, "10 zł i 15 tys. zł", undefined],
+    [10, "10–15 zł", undefined],
+    [10, "10, 15 tys. zł", undefined],
+    [50, "50 kart", undefined],
     [15_000, "15 000,50 zł", "not_in_source"],
     [1_500, "1,500", "not_in_source"],
     [500, "", "not_in_source"],
@@ -830,6 +1040,12 @@ describe("hostile sizes", () => {
     "!",
     " ",
     "a",
+    "ok ",
+    "godz. ok. ",
+    "po 1 i ",
+    "9:30-",
+    "1/2 maja ",
+    "1-1 tys ",
   ])("a text full of %j stays fast", (piece) => {
     const text = fill(piece);
     const quote = text.slice(0, 10_000);

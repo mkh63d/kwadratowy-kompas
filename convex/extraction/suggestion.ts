@@ -36,10 +36,12 @@ const RENAMED_FIELDS = new Map<string, SuggestedField>([
   ["endsAt", "end"],
 ]);
 
+const RANGE_SIGN = /^ ?(?:[-‐‑‒–—−]|do) ?$/;
+
 const isWellFormed = (value: string) => !/\p{Surrogate}/u.test(value);
 
 const comparable = (value: string) =>
-  value.replace(/\s+/g, " ").trim().toLowerCase();
+  value.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
 
 function* occurrences(text: string, part: string): Generator<number> {
   if (part === "") return;
@@ -70,16 +72,26 @@ class Source {
     this.readNumbers();
   }
 
-  // "150 000,00" is one whole number; "50 tys." is not the number 50.
+  // "150 000,00" is one whole number; "50 tys." is not the number 50, nor is "10–15 tys." 10.
   private readNumbers(): void {
     const numbers =
-      /(\d{1,3}(?:[ .]\d{3})+(?!\d)|\d+)([.,]\d+)?( ?(?:tys|mln|mld|milion|miliard))?/g;
-    for (const match of this.text.matchAll(numbers)) {
-      const [, whole = "", fraction = "", multiplier = ""] = match;
-      const end = match.index + match[0].length;
+      /(\d{1,3}(?:[ .]\d{3})+(?!\d)|\d+)([.,]\d+)?( ?-? ?(?:tys|tyś|mln|mld|milion|miliard)| ?[km](?!\p{L}))?/gu;
+    let next = { start: -1, isMultiplied: false };
+    for (const match of [...this.text.matchAll(numbers)].reverse()) {
+      const [all, whole = "", fraction = "", multiplier = ""] = match;
+      const end = match.index + all.length;
+      const value = Number(whole.replace(/[ .]/g, ""));
+      const sharesMultiplier =
+        next.isMultiplied &&
+        value < 1000 &&
+        next.start - end <= 4 &&
+        RANGE_SIGN.test(this.text.slice(end, next.start));
+      const isMultiplied = multiplier !== "" || sharesMultiplier;
       for (let at = match.index + 1; at < end; at++) this.insideNumber.add(at);
-      if (multiplier === "" && /^(?:[.,]0{1,2})?$/.test(fraction))
-        this.wholeNumbers.add(Number(whole.replace(/[ .]/g, "")));
+      if (sharesMultiplier) this.insideNumber.add(end);
+      if (!isMultiplied && /^(?:[.,]0{1,2})?$/.test(fraction))
+        this.wholeNumbers.add(value);
+      next = { start: match.index, isMultiplied };
     }
   }
 
