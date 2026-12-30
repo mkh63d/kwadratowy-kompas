@@ -1,64 +1,64 @@
-import {
-  useConvexAuth,
-  useQueries,
-  type RequestForQueries,
-} from "convex/react";
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import { NavLink, Outlet } from "react-router";
-import { api } from "../../convex/_generated/api";
 import type { Role } from "../../convex/lib/enums";
+import { AccountMenu } from "./AccountMenu";
 import { BackendStatus } from "./BackendStatus";
 import { BrandLink } from "./BrandLink";
 import { MENU_LINK_CLASS } from "./menuLinkClass";
 import { OfflineBanner } from "./OfflineBanner";
 import { PanelLinksProvider, RoleLinks } from "./PanelPage";
+import { canSee } from "./roleRank";
 import type { FeatureLink } from "./router";
 import { MAIN_ID, SkipLink } from "./SkipLink";
 import { SourceLink } from "./SourceLink";
 import { useHeaderHeight } from "./useHeaderHeight";
+import { useViewer, type Viewer } from "./useViewer";
 
 export type NavItem = { path: string; label: string };
 export type RouteLink = FeatureLink & { path: string };
 
-function FooterLinks({ links, role }: { links: RouteLink[]; role?: Role }) {
-  return (
-    <RoleLinks
-      label="Menu w stopce"
-      links={links}
-      role={role}
-      className="mb-2"
-    />
-  );
-}
-
-function SignedInFooterLinks({ links }: { links: RouteLink[] }) {
-  const { isAuthenticated } = useConvexAuth();
-  // useQueries: a failed `me` must hide the links, not take down the whole layout.
-  const queries = useMemo(() => {
-    const request: RequestForQueries = {};
-    if (isAuthenticated) {
-      request.me = { query: api.accounts.queries.me, args: {} };
-    }
-    return request;
-  }, [isAuthenticated]);
-  const me = useQueries(queries).me as
-    typeof api.accounts.queries.me._returnType | Error | undefined;
-  const role = me instanceof Error ? undefined : me?.role;
-  return <FooterLinks links={links} role={role} />;
-}
-
-export function Layout({
-  nav,
-  links,
-  offline,
-}: {
+type Props = {
   nav: NavItem[];
   links: RouteLink[];
   offline: boolean;
-}) {
-  const footerLinks = links.filter((link) => link.place === "footer");
-  // Readers ask who they are only when some footer link depends on the answer.
-  const needsRole = !offline && footerLinks.some((link) => link.minRole);
+};
+
+function OnlineFrame(props: Props) {
+  const viewer = useViewer();
+  return <Frame {...props} viewer={viewer} />;
+}
+
+export function Layout(props: Props) {
+  // The account entry and links with a role depend on who is signed in. Nothing else
+  // asks, and offline there is no provider to ask.
+  const asks = props.links.some(
+    ({ place, minRole }) =>
+      place === "account" || (place !== "panel" && minRole !== undefined),
+  );
+  return !props.offline && asks ? (
+    <OnlineFrame {...props} />
+  ) : (
+    <Frame {...props} />
+  );
+}
+
+function MenuLinks({ links, role }: { links: RouteLink[]; role?: Role }) {
+  // Not `end`: the entry stays current on the pages below its address.
+  return links
+    .filter((link) => canSee(link, role))
+    .map((link) => (
+      <NavLink
+        key={`${link.path} ${link.label}`}
+        to={link.path}
+        className={MENU_LINK_CLASS}
+      >
+        {link.label}
+      </NavLink>
+    ));
+}
+
+function Frame({ nav, links, offline, viewer }: Props & { viewer?: Viewer }) {
+  const account = links.find((link) => link.place === "account");
   const header = useRef<HTMLElement>(null);
   const main = useRef<HTMLElement>(null);
   useHeaderHeight(header);
@@ -74,7 +74,7 @@ export function Layout({
           <BrandLink />
           <nav
             aria-label="Główna nawigacja"
-            className="ml-auto flex flex-wrap justify-end gap-1 md:ml-0 md:justify-start"
+            className="ml-auto flex flex-wrap justify-end gap-1 md:ml-0 md:flex-1 md:justify-start"
           >
             <NavLink to="/" end className={MENU_LINK_CLASS}>
               Start
@@ -88,6 +88,13 @@ export function Layout({
                 {item.label}
               </NavLink>
             ))}
+            <MenuLinks
+              links={links.filter((link) => link.place === "menu")}
+              role={viewer?.role}
+            />
+            {account && viewer && (
+              <AccountMenu account={account} viewer={viewer} />
+            )}
           </nav>
         </div>
       </header>
@@ -103,11 +110,12 @@ export function Layout({
         </PanelLinksProvider>
       </main>
       <footer className="max-w-page px-gutter text-muted mx-auto py-4 text-sm">
-        {needsRole ? (
-          <SignedInFooterLinks links={footerLinks} />
-        ) : (
-          <FooterLinks links={footerLinks} />
-        )}
+        <RoleLinks
+          label="Menu w stopce"
+          links={links.filter((link) => link.place === "footer")}
+          role={viewer?.role}
+          className="mb-2"
+        />
         <SourceLink />
       </footer>
     </>

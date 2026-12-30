@@ -11,7 +11,7 @@ export default [
     path: "/panel",
     order: 100,
     links: [
-      { place: "footer", label: "Panel", minRole: "moderator" },
+      { place: "menu", label: "Panel", minRole: "moderator" },
       { place: "panel", label: "Kolejka", minRole: "moderator" },
     ],
     element: (
