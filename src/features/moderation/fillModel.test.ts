@@ -447,6 +447,30 @@ describe("8: notes belong to the values in the form", () => {
   });
 });
 
+describe("filling again", () => {
+  it("fills the online box, which is off until then", () => {
+    expect(opened({ isOnline: true }).values.isOnline).toBe(true);
+  });
+
+  it("does nothing for the result it already holds", () => {
+    const form = opened();
+
+    expect(fillEmpty(form, result(EVENT))).toBe(form);
+  });
+
+  it("adds the end when the start arrives for a typed type", () => {
+    const form = fillEmpty(
+      editFill(newFill(), { type: "event" }),
+      result({ start: { date: "2027-05-10" } }),
+    );
+
+    expect(form.values).toMatchObject({
+      endDate: "2027-05-10",
+      endImplied: true,
+    });
+  });
+});
+
 describe("what is missing", () => {
   const gaps = (form: FormFill) => unitsToComplete(form);
   const ALWAYS = ["title", "summary", "organizer"];
@@ -473,6 +497,18 @@ describe("what is missing", () => {
 
     const online = editFill(event, { isOnline: true });
     expect(gaps(online)).not.toContain("location");
+  });
+
+  it("gives no note to a field the person typed in and cleared", () => {
+    const typed = editFill(opened({ type: "konkurs" }), { title: "a" });
+
+    expect(noteFor(editFill(typed, { title: "" }), "title")).toBeNull();
+  });
+
+  it("gives no note to the item's own link", () => {
+    const form = receiveResult(newFill(OWN_URL), result({ title: "Nabór" }));
+
+    expect(noteFor(form, "url")).toBeNull();
   });
 
   it("says nothing before a result is taken", () => {

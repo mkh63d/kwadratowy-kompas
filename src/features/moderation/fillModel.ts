@@ -58,8 +58,6 @@ export type FormFill = {
   touched: ReadonlySet<FieldName>;
   /** One for each value in the form that came from a result and was not edited since. */
   marks: Partial<Record<SuggestedField, Mark>>;
-  /** What the last taken result had no value for. */
-  absent: ReadonlySet<SuggestedField>;
   takenAt: number | null;
   /** How many suggested fields the last taken result filled. */
   filledCount: number;
@@ -79,7 +77,6 @@ export function newFill(ownUrl?: string): FormFill {
     blank,
     touched: new Set(),
     marks: {},
-    absent: new Set(),
     takenAt: null,
     filledCount: 0,
   };
@@ -135,8 +132,8 @@ export function suggestedValues(fields: FillResult["fields"]): FormValues {
 function isBlank(values: FormValues, unit: SuggestedField) {
   return UNIT_FIELDS[unit].every((name) => {
     const value = values[name];
-    if (Array.isArray(value)) return value.length === 0;
-    return value === false || String(value).trim() === "";
+    // An empty list reads as "".
+    return value === false || String(value) === "";
   });
 }
 
@@ -209,7 +206,6 @@ export function fillEmpty(
     ...current,
     values,
     marks,
-    absent: new Set(UNITS.filter((unit) => isBlank(offered, unit))),
     takenAt: result.at,
     filledCount: units.length,
   };
@@ -288,8 +284,8 @@ export function noteFor(form: FormFill, unit: SuggestedField): Note | null {
   // Without a result the form stays as it is when filled by hand.
   if (form.takenAt === null) return null;
   if (unit === "end" && form.values.endImplied) return { kind: "implied" };
+  // Whatever a taken result had a value for is filled, so what stays empty it did not have.
   const missing =
-    form.absent.has(unit) &&
     !isTouched(form, unit) &&
     isEmpty(form.values, unit) &&
     matters(unit, form.values);
