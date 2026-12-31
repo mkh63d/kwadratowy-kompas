@@ -28,6 +28,7 @@ import type * as entries_crons from "../entries/crons.js";
 import type * as entries_queries from "../entries/queries.js";
 import type * as entries_tables from "../entries/tables.js";
 import type * as extraction_actions from "../extraction/actions.js";
+import type * as extraction_prompt from "../extraction/prompt.js";
 import type * as health_queries from "../health/queries.js";
 import type * as http from "../http.js";
 import type * as ingest_cli from "../ingest/cli.js";
@@ -99,6 +100,7 @@ declare const fullApi: ApiFromModules<{
   "entries/queries": typeof entries_queries;
   "entries/tables": typeof entries_tables;
   "extraction/actions": typeof extraction_actions;
+  "extraction/prompt": typeof extraction_prompt;
   "health/queries": typeof health_queries;
   http: typeof http;
   "ingest/cli": typeof ingest_cli;
