@@ -314,7 +314,7 @@ npx convex run ingest/cli:eraseRawItem '{"sourceKey":"example-scraper","external
 - `text` zostaje zastąpiony przez `[usunięto na prośbę źródła]`, a `contentHash` przez `erased`.
 - Wiersz zostaje, więc ta sama wiadomość przysłana ponownie to duplikat i tekst nie wraca.
 - Wiadomość czekająca na analizę albo na moderatora dostaje stan `discarded` i nie trafi już do analizy. Komenda wypisuje stan po zmianie. Stan `processed` oznacza, że z wiadomości powstał wpis: jeśli nie jest jeszcze wycofany, wróć do kroku 1.
-- Propozycja AI do formularza (`suggestion`, czyli wartości wyczytane z tekstu) znika razem z tekstem. Zostaje `extraction`: nazwa modelu, czas i kod błędu, bez treści ze źródła.
+- Propozycja AI do formularza (`suggestion`, czyli wartości wyczytane z tekstu) znika razem z tekstem. Zostaje `extraction`, bez treści ze źródła: nazwa dostawcy i modelu, czas, kod błędu, a po udanej analizie także ocena modelu, czy wiadomość pasuje do Kompasu (`relevant`), i jak bardzo jest tego pewien (`confidence`).
 - Trwająca analiza niczego już nie zapisze.
 - Tekst usunięty wcześniej może mieć jeszcze propozycję AI. Ta sama komenda usunie ją przy ponownym uruchomieniu.
 - Nieznana para `sourceKey` i `externalId` daje `not_found`. Ponowne uruchomienie niczego nie psuje.

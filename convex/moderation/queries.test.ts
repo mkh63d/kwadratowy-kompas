@@ -13,7 +13,7 @@ import {
 import type { EntryStatus, RawItemState } from "../lib/enums";
 import type { AppErrorCode } from "../lib/errors";
 import { logModeration } from "../lib/moderationLog";
-import { transitionRawItem } from "../lib/rawItems";
+import { CLAIM_TTL_MS, transitionRawItem } from "../lib/rawItems";
 import { createUser } from "../lib/testing/fixtures";
 import schema from "../schema";
 
@@ -223,6 +223,7 @@ describe("listRawItems", () => {
         postedAt: NOW - DAY,
         receivedAt: NOW,
         erased: false,
+        filled: false,
       },
     ]);
   });
@@ -353,6 +354,8 @@ describe("getRawItem", () => {
       erased: false,
       attribution: { name: "Example site", url: "https://example.org" },
       noCrosspostLocked: false,
+      fill: { status: "none" },
+      canFill: true,
       history: [
         { action: "reopen", at: reopenedAt, byEmail: "mod@example.org" },
         { action: "dismiss", at: dismissedAt, byEmail: "mod@example.org" },
@@ -657,9 +660,10 @@ describe("getEntry", () => {
 
     const entry = await s.moderator.query(getEntry, { entryId });
 
-    expect(entry!.rawItem).toStrictEqual(
-      (await rawPage(s)).page.find((row) => row._id === rawItemId),
-    );
+    const { page } = await rawPage(s);
+    const { filled, ...row } = page.find((each) => each._id === rawItemId)!;
+    expect(filled).toBe(false);
+    expect(entry!.rawItem).toStrictEqual(row);
   });
 
   it("leaves out a raw item that no longer exists", async () => {
@@ -976,5 +980,135 @@ describe("searchEntries", () => {
     expect(await titles(s, `${"ß".repeat(194)} grant`)).toStrictEqual([
       "grant",
     ]);
+  });
+});
+
+describe("what the form gets from the model", () => {
+  const AT = NOW - 1000;
+  const reply = {
+    ok: true as const,
+    provider: "openai-compatible",
+    model: "example-model",
+    relevant: true,
+    confidence: 0.9,
+    processedAt: AT,
+  };
+  const suggestion = {
+    fields: { title: "Nabór", start: { date: "2027-02-01" } },
+    doubts: [
+      { field: "start" as const, reason: "year_added" as const, quote: "1.02" },
+    ],
+  };
+  const failed = {
+    ok: false as const,
+    provider: "none",
+    model: "none",
+    errorCode: "daily_limit",
+    processedAt: AT,
+  };
+
+  async function shown(stored: Partial<Doc<"rawItems">>, { ai = true } = {}) {
+    const s = await setup();
+    const rawItemId = await addRawItem(s.t);
+    await s.t.run((ctx) => ctx.db.patch(rawItemId, stored));
+    if (!ai)
+      await s.t.mutation(internal.switches.cli.set, {
+        key: "ai",
+        enabled: false,
+      });
+    const item = await s.moderator.query(getRawItem, { rawItemId });
+    const rows = await rawPage(s, first(), item!.state);
+    return { fill: item!.fill, row: rows.page[0]! };
+  }
+
+  it.each([
+    ["off", "waiting with ai off", {}, false],
+    ["waiting", "waiting with ai on", {}, true],
+    ["running", "claimed", { extractionStartedAt: NOW }, true],
+    ["running", "claimed, ai since off", { extractionStartedAt: NOW }, false],
+    [
+      "waiting",
+      "claimed too long ago",
+      { extractionStartedAt: NOW - CLAIM_TTL_MS },
+      true,
+    ],
+    ["none", "manual, never read", { state: "manual" as const }, true],
+    [
+      "none",
+      "read without a suggestion",
+      { state: "manual" as const, extraction: reply },
+      true,
+    ],
+    [
+      "none",
+      "erased while waiting",
+      { contentHash: "erased", extractionStartedAt: NOW },
+      true,
+    ],
+    [
+      "none",
+      "erased with a result left over",
+      {
+        state: "discarded" as const,
+        contentHash: "erased",
+        extraction: reply,
+        suggestion,
+      },
+      true,
+    ],
+    [
+      "none",
+      "erased after a failure",
+      {
+        state: "discarded" as const,
+        contentHash: "erased",
+        extraction: failed,
+      },
+      true,
+    ],
+  ] as const)("says %s for an item %s", async (status, _name, stored, ai) => {
+    const { fill, row } = await shown(stored, { ai });
+
+    expect(fill).toStrictEqual({ status });
+    expect(row.filled).toBe(false);
+  });
+
+  it.each(["manual", "processed", "discarded"] as const)(
+    "gives the suggestion of a %s item, and only a mark in the queue",
+    async (state) => {
+      const { fill, row } = await shown(
+        { state, extraction: reply, suggestion },
+        { ai: false },
+      );
+
+      expect(fill).toStrictEqual({
+        status: "filled",
+        at: AT,
+        ...suggestion,
+        unsureRelevant: false,
+        test: false,
+      });
+      expect(row.filled).toBe(true);
+      expect(row).not.toHaveProperty("suggestion");
+      expect(row).not.toHaveProperty("fill");
+      expect(JSON.stringify(row)).not.toContain("2027-02-01");
+    },
+  );
+
+  it("marks a reply that called the item irrelevant, and test data", async () => {
+    const { fill } = await shown({
+      state: "manual",
+      extraction: { ...reply, provider: "mock", relevant: false },
+      suggestion,
+    });
+
+    expect(fill).toMatchObject({ unsureRelevant: true, test: true });
+  });
+
+  it("gives the error code of a failed run and nothing else about it", async () => {
+    const { fill, row } = await shown({ state: "manual", extraction: failed });
+
+    expect(fill).toStrictEqual({ status: "failed", errorCode: "daily_limit" });
+    expect(row.filled).toBe(false);
   });
 });
