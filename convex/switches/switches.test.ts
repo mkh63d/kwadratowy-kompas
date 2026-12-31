@@ -1,9 +1,11 @@
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { AppErrorCode } from "../lib/errors";
 import type { OutboxAction, OutboxStatus, Role } from "../lib/enums";
+import { CLAIM_TTL_MS } from "../lib/rawItems";
 import { pauseInScope } from "../lib/discordOutbox";
 import { createUser } from "../lib/testing/fixtures";
 import schema from "../schema";
@@ -18,7 +20,9 @@ const modules = import.meta.glob(["/convex/**/*.*s", "!/convex/**/*.test.*s"]);
 type T = ReturnType<typeof setup>;
 
 function setup() {
-  return convexTest(schema, modules);
+  const t = convexTest(schema, modules);
+  rateLimiterTest.register(t);
+  return t;
 }
 
 async function appErrorCode(promise: Promise<unknown>): Promise<AppErrorCode> {
@@ -835,7 +839,7 @@ describe("ai backlog chains (§6.3)", () => {
   }
 
   const batches = (t: T) => jobs(t, "switches/backlog:processBatch");
-  const extractions = (t: T) => jobs(t, "extraction/actions:extract");
+  const starts = (t: T) => jobs(t, "extraction/mutations:start");
 
   // Runs what is due now, not what those runs schedule in turn.
   async function step(t: T) {
@@ -847,13 +851,13 @@ describe("ai backlog chains (§6.3)", () => {
     return t.finishAllScheduledFunctions(vi.runAllTimers);
   }
 
-  it("schedules one extract per waiting item, 2 s apart across batches", async () => {
+  it("schedules one start per waiting item, 2 s apart across batches", async () => {
     const t = setup();
     await set(t, false);
     const ids = await seed(t, 250);
 
     await set(t, true, "process");
-    await expect(extractions(t)).resolves.toStrictEqual([]);
+    await expect(starts(t)).resolves.toStrictEqual([]);
     const { switchLog } = await tables(t);
     const start = switchLog.at(-1)!.at;
     // A late batch must not shift the schedule.
@@ -861,7 +865,7 @@ describe("ai backlog chains (§6.3)", () => {
     await finish(t);
 
     await expect(batches(t)).resolves.toHaveLength(5);
-    const calls = await extractions(t);
+    const calls = await starts(t);
     expect(
       calls.map(({ args, scheduledTime }) => ({
         args: args[0] as unknown,
@@ -888,7 +892,50 @@ describe("ai backlog chains (§6.3)", () => {
     expect(items.filter((item) => item.state === "manual")).toHaveLength(250);
     expect(items.some((item) => "extraction" in item)).toBe(false);
     await expect(batches(t)).resolves.toHaveLength(5);
-    await expect(extractions(t)).resolves.toStrictEqual([]);
+    await expect(starts(t)).resolves.toStrictEqual([]);
+  });
+
+  const claim = (t: T, ids: Awaited<ReturnType<typeof seed>>, at: number) =>
+    t.run(async (ctx) => {
+      for (const id of ids) await ctx.db.patch(id, { extractionStartedAt: at });
+    });
+
+  it("onlyNew leaves a claimed item alone and moves one whose claim ran out", async () => {
+    const t = setup();
+    await set(t, false);
+    const [claimed, ranOut, free] = await seed(t, 3);
+    await claim(t, [claimed!], Date.now() - CLAIM_TTL_MS + 1000);
+    await claim(t, [ranOut!], Date.now() - CLAIM_TTL_MS);
+
+    await set(t, true, "onlyNew");
+    await step(t);
+
+    const states = new Map(
+      (await rawItems(t)).map((item) => [item._id, item.state]),
+    );
+    expect(states.get(claimed!)).toBe("waiting_ai");
+    expect(states.get(ranOut!)).toBe("manual");
+    expect(states.get(free!)).toBe("manual");
+  });
+
+  it("onlyNew passes whole pages of claimed items and ends", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const t = setup();
+    await set(t, false);
+    const ids = await seed(t, 120);
+    await claim(t, ids.slice(0, 100), Date.now());
+
+    await set(t, true, "onlyNew");
+    await finish(t);
+
+    const items = await rawItems(t);
+    expect(
+      items.filter((item) => item.state === "manual").map((item) => item._id),
+    ).toStrictEqual(ids.slice(100));
+    const runs = await batches(t);
+    expect(runs).toHaveLength(3);
+    expect(runs.every((job) => job.state.kind === "success")).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it.each(["process", "onlyNew"] as const)(
@@ -906,9 +953,7 @@ describe("ai backlog chains (§6.3)", () => {
       expect(items.find((item) => item.externalId === "new")?.state).toBe(
         "waiting_ai",
       );
-      await expect(extractions(t)).resolves.toHaveLength(
-        mode === "process" ? 1 : 0,
-      );
+      await expect(starts(t)).resolves.toHaveLength(mode === "process" ? 1 : 0);
     },
   );
 
@@ -923,10 +968,9 @@ describe("ai backlog chains (§6.3)", () => {
       await finish(t);
 
       const [item] = await rawItems(t);
-      expect(item?.state).toBe(mode === "process" ? "waiting_ai" : "manual");
-      await expect(extractions(t)).resolves.toHaveLength(
-        mode === "process" ? 1 : 0,
-      );
+      expect(item?.state).toBe("manual");
+      expect("extraction" in item!).toBe(mode === "process");
+      await expect(starts(t)).resolves.toHaveLength(mode === "process" ? 1 : 0);
     },
   );
 

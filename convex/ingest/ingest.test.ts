@@ -12,7 +12,8 @@ const SCRAPER = "example-scraper";
 const NOW = Date.UTC(2026, 11, 24, 10, 0, 0);
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  // Nothing scheduled runs by itself.
+  vi.useFakeTimers();
   vi.setSystemTime(NOW);
 });
 
@@ -53,12 +54,13 @@ function rows(t: T) {
   return t.run((ctx) => ctx.db.query("rawItems").collect());
 }
 
-async function extractJobs(t: T) {
-  const jobs = await t.run((ctx) =>
-    ctx.db.system.query("_scheduled_functions").collect(),
-  );
-  return jobs
-    .filter((job) => job.name === "extraction/actions:extract")
+function scheduled(t: T) {
+  return t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+}
+
+async function startJobs(t: T) {
+  return (await scheduled(t))
+    .filter((job) => job.name === "extraction/mutations:start")
     .map((job) => job.args[0] as { rawItemId: string });
 }
 
@@ -104,7 +106,7 @@ describe("ingestBatch", () => {
 
     expect(results).toEqual([{ externalId: "a", status: "duplicate" }]);
     expect(await rows(t)).toEqual(before);
-    expect(await extractJobs(t)).toHaveLength(1);
+    expect(await startJobs(t)).toHaveLength(1);
   });
 
   it("stores one row when an id repeats inside a request", async () => {
@@ -177,7 +179,7 @@ describe("ingestBatch", () => {
 
     expect(results.every(({ status }) => status === "created")).toBe(true);
     expect(await rows(t)).toHaveLength(50);
-    expect(await extractJobs(t)).toHaveLength(50);
+    expect(await startJobs(t)).toHaveLength(50);
   });
 });
 
@@ -204,7 +206,7 @@ describe("item validation", () => {
     });
     await expect(code(call)).resolves.toBe("invalid");
     expect(await rows(t)).toEqual([]);
-    expect(await extractJobs(t)).toEqual([]);
+    expect(await startJobs(t)).toEqual([]);
   });
 
   it("stores nothing when only the last item of a batch is bad", async () => {
@@ -258,7 +260,7 @@ describe("switches", () => {
         "switch_off",
       );
       expect(await rows(t)).toEqual([]);
-      expect(await extractJobs(t)).toEqual([]);
+      expect(await startJobs(t)).toEqual([]);
     },
   );
 
@@ -297,18 +299,48 @@ describe("switches", () => {
   });
 });
 
-describe("extract scheduling", () => {
-  it("schedules one extract per created item and none for duplicates", async () => {
+describe("run scheduling", () => {
+  it("schedules one start per created item and none for duplicates", async () => {
     const t = await newTest();
     await ingest(t, SCRAPER, [item("a"), item("b")]);
     await ingest(t, SCRAPER, [item("a"), item("c")]);
 
     const stored = await rows(t);
-    const jobs = await extractJobs(t);
+    const jobs = await startJobs(t);
     expect(jobs.map((job) => job.rawItemId).sort()).toEqual(
       stored.map((row) => row._id as string).sort(),
     );
     expect(jobs).toHaveLength(3);
+  });
+
+  it("starts created item n of a batch after n × 2 s, not counting duplicates", async () => {
+    const t = await newTest();
+    await ingest(t, SCRAPER, [item("b")]);
+    const earlier = (await scheduled(t)).length;
+
+    const results = await ingest(
+      t,
+      SCRAPER,
+      ["a", "b", "c", "d"].map((id) => item(id)),
+    );
+
+    const jobs = (await scheduled(t)).slice(earlier);
+    const created = results.filter(({ status }) => status === "created");
+    expect(
+      jobs.map(({ name, args, scheduledTime }) => ({
+        name,
+        args,
+        after: Math.round(scheduledTime - jobs[0]!.scheduledTime),
+      })),
+    ).toEqual(
+      created.map(({ rawItemId }, n) => ({
+        name: "extraction/mutations:start",
+        args: [{ rawItemId }],
+        after: n * 2000,
+      })),
+    );
+    expect(jobs).toHaveLength(3);
+    expect(jobs[0]!.scheduledTime - NOW).toBeLessThan(100);
   });
 
   it("schedules nothing while ai is off, and keeps the items waiting", async () => {
@@ -317,7 +349,7 @@ describe("extract scheduling", () => {
 
     await ingest(t, SCRAPER, [item("a"), item("b")]);
 
-    expect(await extractJobs(t)).toEqual([]);
+    expect(await startJobs(t)).toEqual([]);
     expect((await rows(t)).map((row) => row.state)).toEqual([
       "waiting_ai",
       "waiting_ai",

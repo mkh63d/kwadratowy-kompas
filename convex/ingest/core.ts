@@ -1,6 +1,7 @@
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { EXTRACT_SPACING_MS } from "../extraction/pacing";
 import { appError } from "../lib/errors";
 import { transitionRawItem } from "../lib/rawItems";
 import { getSourceByKey } from "../lib/sources";
@@ -88,11 +89,13 @@ export async function ingestRaw(
   }
 
   if (await isEnabled(ctx, "ai")) {
-    for (const { rawItemId } of results) {
-      if (rawItemId === undefined) continue;
-      await ctx.scheduler.runAfter(0, internal.extraction.actions.extract, {
-        rawItemId,
-      });
+    const created = results.flatMap(({ rawItemId }) => rawItemId ?? []);
+    for (const [index, rawItemId] of created.entries()) {
+      await ctx.scheduler.runAfter(
+        index * EXTRACT_SPACING_MS,
+        internal.extraction.mutations.start,
+        { rawItemId },
+      );
     }
   }
   return results;

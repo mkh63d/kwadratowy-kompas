@@ -78,6 +78,7 @@ describe("preview", () => {
     expect(result).toEqual({
       ok: true,
       reply: expect.anything() as unknown,
+      suggestion: expect.anything() as unknown,
       ms: expect.any(Number) as number,
     });
     expect(() =>
@@ -152,6 +153,7 @@ describe("preview", () => {
     expect(result).toEqual({
       ok: true,
       reply,
+      suggestion: expect.anything() as unknown,
       usage: { inputTokens: 900, outputTokens: 200 },
       ms: expect.any(Number) as number,
     });
@@ -202,6 +204,66 @@ describe("preview", () => {
       ok: true,
       reply: { title: "a\uFFFDb 😀" },
     });
+  });
+
+  it("makes the suggestion from the raw reply", async () => {
+    const reply = await mockReply();
+    useRealProvider();
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        completion(JSON.stringify({ ...(reply as object), title: "a\ud800b" })),
+      ),
+    );
+
+    const result = await preview();
+
+    expect(result.ok && result.suggestion.fields).toMatchObject({
+      type: "dofinansowanie",
+    });
+    expect(result.ok && result.suggestion.fields).not.toHaveProperty("title");
+  });
+
+  it.each([
+    [Date.UTC(2026, 11, 28), "2027-01-16"],
+    [Date.UTC(2030, 11, 28), "2031-01-16"],
+  ])("chooses a missing year for receivedAt %d", async (receivedAt, date) => {
+    const result = await preview({
+      text: "Warsztaty 16 stycznia o 17:00 [mock:variant=doubtful]",
+      receivedAt,
+    });
+
+    expect(result).toMatchObject({
+      suggestion: {
+        fields: { start: { date, time: "17:00" } },
+        doubts: [
+          { field: "location", reason: "unsure" },
+          { field: "start", reason: "year_added" },
+        ],
+      },
+    });
+  });
+
+  it("chooses a missing year for the current time without receivedAt", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2040, 11, 28));
+
+    await expect(
+      preview({ text: "16 stycznia o 17:00 [mock:variant=doubtful]" }),
+    ).resolves.toMatchObject({
+      suggestion: { fields: { start: { date: "2041-01-16" } } },
+    });
+  });
+
+  it("drops the invented link and marks the invented amount of a hostile reply", async () => {
+    const result = await preview({
+      text: `${SOURCE} [mock:variant=hostile]`,
+    });
+
+    expect(result).toMatchObject({
+      suggestion: {
+        doubts: [{ field: "amountText", reason: "not_in_source" }],
+      },
+    });
+    expect(result.ok && result.suggestion.fields).not.toHaveProperty("url");
   });
 
   it("measures the provider call in ms", async () => {

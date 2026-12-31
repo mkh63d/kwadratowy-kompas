@@ -1,19 +1,76 @@
 import { v } from "convex/values";
+import { internal } from "../_generated/api";
 import { internalAction } from "../_generated/server";
 import { parseAIConfig } from "../ai/config";
 import { getProvider } from "../ai/index";
 import { AIProviderError } from "../ai/types";
+import { suggestionValidator } from "../ingest/tables";
 import { appError } from "../lib/errors";
 import { extractionRequest } from "./prompt";
+import { toSuggestion } from "./suggestion";
 
 // Convex provides process.env, but convex/tsconfig.json loads no Node types.
 declare const process: { env: Record<string, string | undefined> };
 
-// Stub: extraction is implemented by 3.4.
 export const extract = internalAction({
-  args: { rawItemId: v.id("rawItems") },
+  args: { rawItemId: v.id("rawItems"), claimedAt: v.number() },
   returns: v.null(),
-  handler: () => null,
+  handler: async (ctx, run): Promise<null> => {
+    const startedAt = Date.now();
+    let model = { provider: "none", model: "none" };
+    try {
+      const input = await ctx.runQuery(
+        internal.extraction.queries.getInput,
+        run,
+      );
+      if (input === null) return null;
+
+      const provider = getProvider(parseAIConfig(process.env));
+      const info = provider.getProviderInfo();
+      model = { provider: info.id, model: info.model };
+      const { data, usage } = await provider.generateStructuredOutput(
+        extractionRequest(input.text),
+      );
+      const result: string = await ctx.runMutation(
+        internal.extraction.mutations.finish,
+        {
+          ...run,
+          outcome: {
+            ok: true,
+            ...model,
+            relevant: data.relevant,
+            confidence: data.confidence,
+            suggestion: toSuggestion(data, input),
+          },
+        },
+      );
+      console.info("Extraction finished", {
+        rawItemId: run.rawItemId,
+        result,
+        ms: Date.now() - startedAt,
+        ...usage,
+      });
+    } catch (error) {
+      const errorCode =
+        error instanceof AIProviderError ? error.code : "internal";
+      let result = "not_stored";
+      try {
+        result = await ctx.runMutation(internal.extraction.mutations.finish, {
+          ...run,
+          outcome: { ok: false, ...model, errorCode },
+        });
+      } finally {
+        // The error itself is not logged: it may quote the source text or the reply.
+        console.warn("Extraction failed", {
+          rawItemId: run.rawItemId,
+          errorCode,
+          result,
+          ms: Date.now() - startedAt,
+        });
+      }
+    }
+    return null;
+  },
 });
 
 const MAX_TEXT_LENGTH = 20_000;
@@ -32,6 +89,7 @@ const previewResult = v.union(
   v.object({
     ok: v.literal(true),
     reply: v.any(),
+    suggestion: suggestionValidator,
     usage: v.optional(
       v.object({
         inputTokens: v.optional(v.number()),
@@ -52,7 +110,7 @@ const previewResult = v.union(
 export const preview = internalAction({
   args: { text: v.optional(v.string()), receivedAt: v.optional(v.number()) },
   returns: previewResult,
-  handler: async (_ctx, { text = SAMPLE_TEXT }) => {
+  handler: async (_ctx, { text = SAMPLE_TEXT, receivedAt }) => {
     if (text.length > MAX_TEXT_LENGTH) {
       appError("invalid", `text is longer than ${MAX_TEXT_LENGTH} characters`);
     }
@@ -62,11 +120,16 @@ export const preview = internalAction({
       const { data, usage } = await provider.generateStructuredOutput(
         extractionRequest(text),
       );
+      const ms = Date.now() - startedAt;
       return {
         ok: true as const,
         reply: wellFormed(data),
+        suggestion: toSuggestion(data, {
+          text,
+          referenceAt: receivedAt ?? startedAt,
+        }),
         ...(usage && { usage }),
-        ms: Date.now() - startedAt,
+        ms,
       };
     } catch (error) {
       // Only AIProviderError messages are known to hold no key, prompt or reply.
