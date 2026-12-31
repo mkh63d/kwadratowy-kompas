@@ -1,10 +1,18 @@
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { api } from "../../../convex/_generated/api";
 import type { RawItemState } from "../../../convex/lib/enums";
 import { SubmitButton } from "../account/SubmitButton";
 import { EntryForm } from "./EntryForm";
+import { FillSummary } from "./FillSummary";
+import { holdFocus } from "./focusCover";
 import {
   incompleteDates,
   useProblemFocus,
@@ -13,6 +21,7 @@ import {
 import { LINK_CLASS } from "./linkClass";
 import { RawItem, type RawItemDetails } from "./RawItem";
 import { SourceText } from "./SourceText";
+import { useAskAi } from "./useAskAi";
 import { useNewEntry, type Done } from "./useNewEntry";
 
 const isOpen = (state: RawItemState) =>
@@ -60,6 +69,8 @@ function Editor({
   onSourceOpenChange?: (open: boolean) => void;
 }) {
   const entry = useNewEntry(item);
+  const ai = useAskAi(item);
+  const [openedAt] = useState(() => Date.now());
   const [focusOnMount] = useState(takeFocus);
   const { problem, done, busy } = entry;
   const { isWebSocketConnected } = useConvexConnectionState();
@@ -82,6 +93,23 @@ function Editor({
     form.current?.querySelector<HTMLElement>("select, input")?.focus();
   }, [focusOnMount]);
 
+  const settle = useRef<() => void>(undefined);
+  // Declared first, so that it runs after the render that the next effect asks for.
+  useLayoutEffect(() => {
+    settle.current?.();
+    settle.current = undefined;
+  });
+  // Not while saving: the form would then show other values than the ones on their way.
+  // Nor once someone has used the item.
+  useLayoutEffect(() => {
+    if (item?.fill.status !== "filled" || !isOpen(item.state)) return;
+    if (busy || !form.current) return;
+    const hold = holdFocus(form.current);
+    if (entry.takeResult(item.fill, incompleteDates(form.current))) {
+      settle.current = hold;
+    }
+  });
+
   const usedMeanwhile = !done && !busy && item && !isOpen(item.state);
   const save = (publish: boolean) =>
     entry.save(publish, incompleteDates(form.current!));
@@ -101,6 +129,27 @@ function Editor({
           onSubmit={(event) => event.preventDefault()}
           className="space-y-4"
         >
+          {item && (
+            <FillSummary
+              formRef={form}
+              item={item}
+              form={entry.form}
+              open={isOpen(item.state)}
+              used={!!usedMeanwhile}
+              now={openedAt}
+              saving={busy}
+              asking={ai.asking}
+              offline={ai.asking && !isWebSocketConnected}
+              refusal={ai.refusal}
+              onAsk={() => {
+                if (!busy) ai.ask();
+              }}
+              onFillEmpty={() => {
+                if (item.fill.status !== "filled") return;
+                entry.fillBlanks(item.fill, incompleteDates(form.current!));
+              }}
+            />
+          )}
           {item && !item.erased && onSourceOpenChange && (
             <SourceText
               text={item.text}
@@ -110,13 +159,18 @@ function Editor({
           )}
           <EntryForm
             values={entry.values}
-            errors={problem.errors}
+            errors={entry.errors}
             onChange={(patch) =>
               entry.change(patch, incompleteDates(form.current!))
             }
             sponsoring={entry.sponsoring}
             noCrosspostLocked={entry.noCrosspostLocked}
             disabled={busy}
+            marks={{
+              form: entry.form,
+              undated: item?.postedAt === undefined,
+              onConfirm: entry.confirm,
+            }}
           />
           <div
             ref={message}

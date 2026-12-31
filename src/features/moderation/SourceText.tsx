@@ -59,6 +59,7 @@ export function SourceText({
   return (
     <div
       ref={strip}
+      data-strip
       className="bg-canvas sticky top-(--header-height) z-5 space-y-2 py-2"
     >
       <div ref={toggle}>

@@ -352,6 +352,7 @@ inputs, never as HTML. A bad link that **is** in the text can appear in the fiel
    otherwise replace it.
 5. **Empty** also means: an end that `applyDateOnlyRule` added (`endImplied`). The suggested end replaces it. While it stands, its note is
    "Dodane automatycznie: ten sam dzień co początek."
+   The note shows only after a result was taken; without one the form looks as today.
 6. The link: the item's own `url` if allowed, else the suggested one.
 7. Saving sends the form's fields as today. Nothing about AI is stored in the entry.
 8. **Notes belong to the values in the form, not to the stored suggestion.** The form keeps its own copy of the values it took and of
@@ -381,7 +382,8 @@ Editing either one removes the note.
 **"Zgadza się"** is a button beside every note that starts with "Sprawdź"; its accessible name adds the field's name. It removes the doubt from the field and from
 "Do sprawdzenia". The button then disappears, so focus moves to the note "Sprawdzone" (not to the input, which would open the keyboard on a phone).
 Editing the field later removes the note, as for any other. A date and its time are confirmed together. For `conflict` the form's own check still
-blocks saving. Reloading the page brings the doubts back.
+blocks saving. Its words stand only while both dates in the form are the model's own from one result; otherwise the date
+that is left keeps a doubt as `unsure`. Reloading the page brings the doubts back.
 
 **Missing** is shown only where an empty field matters: `type`, `title` and `summary` always; `organizer` and the link always; start
 date and place (unless online) for events; the deadline for calls. News needs no date. It follows a change of type.
@@ -389,6 +391,9 @@ date and place (unless online) for events; the deadline for calls. News needs no
 **Summary**, above the form: one status sentence in a `role="status"` region that is mounted from the start, and **outside** that region two
 lists, "Do sprawdzenia" and "Do uzupełnienia". Each list item is a button that moves focus to its field. The lists shrink as the person works.
 "Uzupełnij puste pola", "Wypełnij przez AI" and "Spróbuj ponownie" disappear after a click, so focus then moves to the status sentence.
+A refusal of the button goes when `fill.status` or `canFill` changes after it was shown, or when a newer result
+comes. Once someone else has used the
+item, the summary says nothing: no status sentence, no refusal, no button and no lists.
 
 ### 6.3 Source text within reach
 
@@ -415,13 +420,16 @@ The button sticks at `top-(--header-height)`, below the header's `z-10`. Its hei
 | `off`                                                   | AI jest wyłączone. Wypełnij formularz ręcznie.                                                                                                                                                                                                        |
 | `none`, can be filled                                   | button "Wypełnij przez AI"                                                                                                                                                                                                                            |
 | `filled`, taken into the form                           | AI wypełniło pola: {n}. Porównaj je z tekstem źródła. ({n}: fields filled from this result)                                                                                                                                                           |
+| `filled`, taken into the form, no field filled          | AI nie dodało żadnego pola. Wypełnij formularz ręcznie.                                                                                                                                                                                               |
 | `filled`, not taken, because the form was changed first | AI skończyło czytać tekst. — button "Uzupełnij puste pola"                                                                                                                                                                                            |
 | `filled`, `unsureRelevant`                              | AI nie jest pewne, czy ta pozycja pasuje do Kompasu.                                                                                                                                                                                                  |
 | `filled`, `test`                                        | To dane testowe, a nie odczyt z tekstu. Nie publikuj ich. — button "Wypełnij przez AI"                                                                                                                                                                |
 | item has ended                                          | Daty tej pozycji już minęły.                                                                                                                                                                                                                          |
 | `failed`                                                | AI nie wypełniło formularza: {powód}. Wypełnij go ręcznie albo spróbuj ponownie. — button "Spróbuj ponownie"                                                                                                                                          |
+| `failed`, cannot be filled                              | AI nie wypełniło formularza: {powód}. Wypełnij go ręcznie.                                                                                                                                                                                            |
 | reasons                                                 | `timeout`, `unavailable`, `rate_limited`: model nie odpowiada · `bad_response`: odpowiedź była nieczytelna · `auth`, `config`: błąd ustawień, daj znać administratorowi · `daily_limit`: wykorzystano dzienny limit · others: praca została przerwana |
 | button refused                                          | `rate_limited`: Dzienny limit AI jest wykorzystany. Wypełnij formularz ręcznie. · `conflict`: Tę pozycję właśnie czyta AI albo ktoś już ją obsłużył.                                                                                                  |
+| the request waits without a connection                  | Nie ma połączenia z serwerem. Zapytamy AI, gdy wróci. (until the connection is back)                                                                                                                                                                  |
 | doubt `unsure`                                          | Sprawdź: AI nie jest pewne.                                                                                                                                                                                                                           |
 | doubt `year_added`                                      | Sprawdź rok, bo nie wynika wprost z tekstu: „{cytat}”. — without `postedAt` also: Nie znamy daty publikacji.                                                                                                                                          |
 | doubt `not_in_source`                                   | Sprawdź: tekst nie potwierdza tego dosłownie. — on a date also: AI wskazało: „{cytat}”.                                                                                                                                                               |
@@ -650,7 +658,7 @@ test data.
 **PO** marks what the product owner does by hand. Before step 6 production sends nothing to a model; step 6 sends one invented message, and
 source texts go out only from step 7.
 
-1. All PRs except F2 merged and deployed, `ai` still off. Open an old item: the form works by hand.
+1. All PRs except F2 merged and deployed, `ai` still off. Open an old item: the form works by hand. `ai` is on by default: check that it is off before merging.
 2. **PO** Mistral account on pay-as-you-go. In Admin → Privacy turn off "Anonymous improvement data" for the API. Set a monthly spending limit.
 3. **PO** Read the data processing addendum. Ask support for zero data retention and for the default storage time.
 4. **PO** Name the AI provider in the privacy policy (plan item 0.7), and say that text already sent to it cannot be erased from Kompas. Without this, stop here.
