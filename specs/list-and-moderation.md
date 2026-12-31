@@ -66,7 +66,8 @@ P4 and P5 replace the two "Open product decision before 3.1" items in F §12.
 3. Undated opportunities come last, newest first.
 4. Moderators see each other's e-mail address in the history. Users with role `user` see nothing of it.
 5. Moderators do everything with entries and raw items. Switches and accounts are for admins only.
-6. The panel link is in the footer; the main menu stays for readers ("Start", "Newsy").
+6. The panel link is in the main menu, for moderators and admins only; readers see "Start", "Newsy" and the
+   account items.
 7. `body` is plain text with line breaks. No Markdown, no HTML, no automatic links.
 8. A slug is made from the first title and is not editable in the UI.
 9. Production had no `entries` rows on 2026-12-28 (checked, read-only), so changing how `sortAt` is
@@ -234,8 +235,9 @@ check `state` first, as F §10.5 says, and treat anything but `waiting_ai` as "a
 - `searchText` (F §12 note): the copy without diacritics holds only the words that change.
 - `src/app/router.tsx`: the default export of `feature.tsx` may be one feature **or an array** of them,
   because the glob allows one file per folder and the panel has several routes. A feature may also have
-  **new** `links?: { place: "footer" | "panel"; label: string; minRole?: "moderator" | "admin" }[]`.
-  `navLabel` stays for the main menu. Footer and panel-menu links are built **only** from registered
+  **new** `links?: { place: "menu" | "account" | "footer" | "panel"; label: string; minRole?: "moderator" | "admin" }[]`.
+  `navLabel` stays for the public main menu; `menu` adds a main-menu link that may need a role, `account`
+  is the entry at its right end. All of these links are built **only** from registered
   features, so no link can lead to a route that is not deployed yet.
 
 ---
@@ -589,7 +591,7 @@ announce it or post `/w/…` links on social media before 3.7.** 3.7 depends onl
   all-day events on the right date with the process in UTC, a two-day all-day event ending on the exclusive
   date, reading on when a page is mostly filtered out, the page limit, 503 path.
 - **Offline Playwright smoke** proves: the bundle starts, `/`, `/newsy`, `/w/x`, `/konto` and `/panel`
-  render their offline state, the menu and footer links that exist at that point work. It **cannot**
+  render their offline state, the menu links that exist at that point work. It **cannot**
   prove sign-in, permissions, real data, live updates or e-mail, because there is no backend.
 - **By hand, on a local backend with `npm run seed` done, before M1 is called done:** sign in → create
   from a raw item → publish → see it in a private window without reloading the list → edit → withdraw →
@@ -681,7 +683,7 @@ PR checkbox "Zmiana plików wspólnych uzgodniona z zespołem" ticked by a human
 | F1  | T19  | Entry page                                                                               | archived, unavailable, attribution, promo line, site-only news                                                                                                                                                                         | `src/features/entries/**`, `e2e/smoke.spec.ts`                                    | T18         |
 | F2  | T20  | `/konto`: sign in, sign out, code step, reset, sign-up while `registration` is on        | flows 1–4 of §5.4; `powrot` accepts only `/panel…`; sign-up hidden when off                                                                                                                                                            | `src/features/account/**`, `e2e/smoke.spec.ts`                                    | C2          |
 | F3  | T21  | Entry form with the `noCrosspost` checkbox, new-entry page with raw text and its history | validation, date-only convention, hint for an event without a start, a time that does not exist, locked checkbox, input kept after an error                                                                                            | `src/features/moderation/**`                                                      | B2, C2      |
-| F3  | T22  | Queue and entry list; footer link "Panel" and panel menu links through `links`           | three queue sections; dismiss and reopen; the links appear                                                                                                                                                                             | `src/features/moderation/**`, `e2e/smoke.spec.ts`                                 | T21         |
+| F3  | T22  | Queue and entry list; menu link "Panel" and panel menu links through `links`             | three queue sections; dismiss and reopen; the links appear                                                                                                                                                                             | `src/features/moderation/**`, `e2e/smoke.spec.ts`                                 | T21         |
 | F3  | T23  | Entry page in the panel: edit                                                            | only changed fields are sent; `conflict` keeps the text; a type change fills in the end; form follows live data as in §5.1                                                                                                             | `src/features/moderation/**`                                                      | T22         |
 | F3  | T24  | Same page: status actions, reject and withdraw sections, history                         | actions match the status; disabled with a note while there are unsaved changes; reject and withdraw need confirming                                                                                                                    | `src/features/moderation/**`                                                      | T23         |
 | F3  | T25  | Docs and the hand test                                                                   | runbook §7 step 1 describes the screen; **M1 hand test of §8 done** and its result in the PR                                                                                                                                           | `docs/runbook-bootstrap.md` (§7), `docs/architecture.md`                          | T24, F1, F2 |

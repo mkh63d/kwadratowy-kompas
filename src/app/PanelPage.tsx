@@ -14,7 +14,7 @@ import { PageHeading } from "../components/ui/PageHeading";
 import { getEnv } from "../lib/env";
 import type { RouteLink } from "./Layout";
 import { MENU_LINK_CLASS } from "./menuLinkClass";
-import { hasRole } from "./roleRank";
+import { canSee, hasRole } from "./roleRank";
 
 type PanelRole = Exclude<Role, "user">;
 
@@ -51,10 +51,7 @@ export function RoleLinks({
   role: Role | undefined;
   className?: string;
 }) {
-  const visible = links.filter(
-    ({ minRole }) =>
-      minRole === undefined || (role !== undefined && hasRole(role, minRole)),
-  );
+  const visible = links.filter((link) => canSee(link, role));
   if (visible.length === 0) return null;
   return (
     <nav aria-label={label} className={`flex flex-wrap gap-1 ${className}`}>

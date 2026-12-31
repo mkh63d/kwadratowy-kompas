@@ -1021,8 +1021,9 @@ mismatch; otherwise XOR over every character, no early exit).
 Frontend routes: a feature's `navLabel` is optional; without it the route exists but has no menu link.
 Not built yet ([list-and-moderation.md](list-and-moderation.md) §3.6): the default export of
 `feature.tsx` may be one feature or an array of them, and a feature may have
-`links?: { place: "footer" | "panel"; label: string; minRole?: "moderator" | "admin" }[]`. `navLabel`
-stays for the main menu; footer and panel-menu links are built only from registered features.
+`links?: { place: "menu" | "account" | "footer" | "panel"; label: string; minRole?: "moderator" | "admin" }[]`.
+`navLabel` stays for the public main menu; `menu` is a main-menu link that may need a role, `account` the
+entry at its right end. All of these links are built only from registered features.
 A page that throws (in offline mode any Convex hook does, as there is no provider) is replaced by
 `RouteError` inside the layout, so the banner, menu and source link stay.
 

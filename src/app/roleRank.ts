@@ -10,3 +10,12 @@ export const ROLE_RANK: Record<Role, number> = {
 export function hasRole(role: Role, minRole: Role) {
   return ROLE_RANK[role] >= ROLE_RANK[minRole];
 }
+
+export function canSee(
+  { minRole }: { minRole?: Role },
+  role: Role | undefined,
+) {
+  return (
+    minRole === undefined || (role !== undefined && hasRole(role, minRole))
+  );
+}

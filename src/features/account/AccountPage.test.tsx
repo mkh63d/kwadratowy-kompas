@@ -120,7 +120,9 @@ function deferred() {
 const field = (label: string) => screen.getByLabelText(label);
 const heading = (name: string) =>
   screen.getByRole("heading", { level: 2, name });
-const button = (name: string) => screen.getByRole("button", { name });
+// The menu has a sign-out button of its own.
+const button = (name: string) =>
+  within(screen.getByRole("main")).getByRole("button", { name });
 const click = (name: string) => userEvent.click(button(name));
 const sent = () => mocks.signIn.mock.calls.map((call) => call[1]);
 const announced = (text: string) =>

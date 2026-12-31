@@ -93,7 +93,7 @@ Nowy ekran panelu:
 
 1. Komponent ładowany leniwie, jak w `LazyScreens.tsx`.
 2. Wpis w `feature.tsx` (nowej funkcji albo `moderation`, gdzie domyślny eksport jest tablicą): `path` pod `/panel`, `order` i `element` owinięty w `PanelPage` z `title` i `minRole`.
-3. Link w menu panelu: `links: [{ place: "panel", label: "…", minRole: "moderator" }]`. `place: "footer"` daje link w stopce. Bez `links` ekran ma tylko adres.
+3. Link w menu panelu: `links: [{ place: "panel", label: "…", minRole: "moderator" }]`. `place: "menu"` daje link w menu głównym, `place: "footer"` w stopce, a `place: "account"` to wejście na konto po prawej stronie menu (przed zalogowaniem „Zaloguj się”). Bez `links` ekran ma tylko adres.
 
 `PanelPage` tylko ukrywa ekran. Dane chronią wrappery w `convex/`.
 
@@ -161,7 +161,7 @@ Podział na dwa PR-y wynika z pliku wspólnego `convex/schema.ts`: kontrakt dany
    };
    ```
 
-   `src/app/router.tsx` zbiera takie pliki przez `import.meta.glob("../features/*/feature.tsx")`, waliduje Zodem (`path` zaczyna się od `/`, `navLabel` niepusty, jeśli jest, `order` liczba) i sam buduje trasy oraz menu. Nie edytujesz routera ani layoutu. Trasę bez linku w menu (np. `/w/:slug`, wpisanie kodu, ekran moderatora) rejestrujesz bez `navLabel`. Domyślny eksport może też być tablicą takich obiektów, a `links` dodaje linki w stopce i w menu panelu (patrz [Panel i kolejny ekran](#panel-i-kolejny-ekran)).
+   `src/app/router.tsx` zbiera takie pliki przez `import.meta.glob("../features/*/feature.tsx")`, waliduje Zodem (`path` zaczyna się od `/`, `navLabel` niepusty, jeśli jest, `order` liczba) i sam buduje trasy oraz menu. Nie edytujesz routera ani layoutu. Trasę bez linku w menu (np. `/w/:slug`, wpisanie kodu, ekran moderatora) rejestrujesz bez `navLabel`. Domyślny eksport może też być tablicą takich obiektów, a `links` dodaje linki w menu głównym, w stopce i w menu panelu (patrz [Panel i kolejny ekran](#panel-i-kolejny-ekran)).
 
    W trybie offline (brak `VITE_CONVEX_URL`) nie ma providera Convex, więc `useQuery` i pozostałe hooki rzucają błąd, a w miejscu strony pojawia się komunikat (layout zostaje). Strona z danymi sprawdza `getEnv().convexUrl` i komponent z zapytaniem renderuje tylko, gdy adres jest ustawiony.
 

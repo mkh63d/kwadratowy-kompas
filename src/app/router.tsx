@@ -7,7 +7,7 @@ import { Layout, type NavItem, type RouteLink } from "./Layout";
 import { RouteError } from "./RouteError";
 
 const linkSchema = z.object({
-  place: z.enum(["footer", "panel"]),
+  place: z.enum(["menu", "account", "footer", "panel"]),
   label: z.string().min(1),
   minRole: z.enum(["moderator", "admin"]).optional(),
 });

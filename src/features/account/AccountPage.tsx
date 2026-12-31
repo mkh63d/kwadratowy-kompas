@@ -1,9 +1,9 @@
-import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useQuery } from "convex/react";
 import { Navigate, useSearchParams } from "react-router";
 import { api } from "../../../convex/_generated/api";
 import type { Role } from "../../../convex/lib/enums";
 import { PanelMenu } from "../../app/PanelPage";
+import { SIGN_OUT_FAILED, useSignOut } from "../../app/useSignOut";
 import { PageHeading } from "../../components/ui/PageHeading";
 import { getEnv } from "../../lib/env";
 import { panelReturnPath } from "./returnPath";
@@ -11,7 +11,6 @@ import { SignInFlow } from "./SignInFlow";
 import { StepHeading } from "./StepHeading";
 import { SubmitButton } from "./SubmitButton";
 import { useFocusOnChange } from "./useFocusOnChange";
-import { useSubmit } from "./useSubmit";
 
 const ROLE_NAMES: Record<Role, string> = {
   user: "użytkownik",
@@ -20,8 +19,7 @@ const ROLE_NAMES: Record<Role, string> = {
 };
 
 function SignedIn({ me }: { me: { role: Role; email?: string } | null }) {
-  const { signOut } = useAuthActions();
-  const { busy, submit } = useSubmit();
+  const { busy, failed, signOut } = useSignOut();
   return (
     <div className="space-y-4">
       <StepHeading title="Zalogowano" />
@@ -42,17 +40,10 @@ function SignedIn({ me }: { me: { role: Role; email?: string } | null }) {
         <p>Coś poszło nie tak. Spróbuj ponownie.</p>
       )}
       <PanelMenu role={me?.role} />
-      <SubmitButton
-        type="button"
-        busy={busy}
-        onClick={() =>
-          void submit(
-            signOut,
-            () => {},
-            () => {},
-          )
-        }
-      >
+      <div role="status">
+        {failed && <p className="error-text px-3 text-sm">{SIGN_OUT_FAILED}</p>}
+      </div>
+      <SubmitButton type="button" busy={busy} onClick={() => void signOut()}>
         Wyloguj
       </SubmitButton>
     </div>
